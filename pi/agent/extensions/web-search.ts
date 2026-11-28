@@ -4,6 +4,8 @@
 // URL in its context. Every hop (the first request and each redirect) must resolve
 // to public addresses only, checked at connect time through a custom DNS lookup,
 // so a page cannot make pi reach localhost, the LAN or cloud metadata endpoints.
+// A public URL can still carry data out in its path or query, so web_fetch reads
+// without a prompt only a URL the user typed or web_search returned, exactly.
 import { randomUUID } from "node:crypto";
 import { lookup as dnsLookup, type LookupAddress, type LookupAllOptions } from "node:dns";
 import http, { type IncomingMessage } from "node:http";
@@ -11,7 +13,7 @@ import https from "node:https";
 import { BlockList, isIP } from "node:net";
 import { pipeline, type Readable } from "node:stream";
 import zlib from "node:zlib";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 const SEARXNG_URL = process.env.SEARXNG_URL ?? "http://127.0.0.1:8888";
@@ -317,7 +319,36 @@ async function fetchPage(rawUrl: string, maxChars: number, signal?: AbortSignal)
   return [`URL: ${url.href}`, fenceUntrusted(page), ...notes].join("\n");
 }
 
+const URL_IN_TEXT = /https?:\/\/[^\s<>"'`]+/gi;
+
+function toHref(raw: string): string | undefined {
+  return URL.canParse(raw) ? new URL(raw).href : undefined;
+}
+
+function findUrls(text: string): string[] {
+  return [...text.matchAll(URL_IN_TEXT)]
+    .map((m) => toHref(m[0].replace(/[.,;:!?)\]]+$/, "")))
+    .filter((href) => href !== undefined);
+}
+
+async function confirmFetch(href: string, ctx: ExtensionContext): Promise<void> {
+  if (!ctx.hasUI) {
+    throw new Error(`web_fetch needs approval for ${href}, which neither the user nor web_search gave`);
+  }
+  if (!(await ctx.ui.confirm("Fetch a URL the model wrote?", href))) {
+    throw new Error(`The user did not allow web_fetch of ${href}`);
+  }
+}
+
 export default function (pi: ExtensionAPI) {
+  const knownUrls = new Set<string>();
+
+  pi.on("input", (event) => {
+    if (event.source !== "extension") {
+      findUrls(event.text).forEach((href) => knownUrls.add(href));
+    }
+  });
+
   pi.registerTool({
     name: "web_search",
     label: "Web Search",
@@ -332,6 +363,12 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_toolCallId, params, signal) {
       const { results, unresponsive } = await searchSearxng(params.query, params.max_results ?? 5, signal);
+      for (const r of results) {
+        const href = toHref(r.url);
+        if (href) {
+          knownUrls.add(href);
+        }
+      }
       return { content: [{ type: "text", text: formatResults(params.query, results, unresponsive) }], details: {} };
     },
   });
@@ -340,7 +377,8 @@ export default function (pi: ExtensionAPI) {
     name: "web_fetch",
     label: "Web Fetch",
     description:
-      "Download a public web page and return its readable text. Only public http and https addresses are allowed.",
+      "Download a public web page and return its readable text. Only public http and https addresses are allowed. " +
+      "A URL that the user did not give and web_search did not return needs the user's approval.",
     promptSnippet: "Read the text of a public web page",
     parameters: Type.Object({
       url: Type.String({ description: "The http or https URL to read" }),
@@ -348,7 +386,15 @@ export default function (pi: ExtensionAPI) {
         Type.Integer({ minimum: 1000, maximum: 50_000, description: `Maximum characters to return, default ${DEFAULT_MAX_CHARS}` }),
       ),
     }),
-    async execute(_toolCallId, params, signal) {
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+      const href = toHref(params.url);
+      if (!href) {
+        throw new Error(`${params.url} is not a valid URL`);
+      }
+      if (!knownUrls.has(href)) {
+        await confirmFetch(href, ctx);
+        knownUrls.add(href);
+      }
       const text = await fetchPage(params.url, params.max_chars ?? DEFAULT_MAX_CHARS, signal);
       return { content: [{ type: "text", text }], details: {} };
     },
