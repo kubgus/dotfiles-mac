@@ -201,12 +201,69 @@ function openTag(name: string): RegExp {
   return new RegExp(`<(?:${name})\\b${ATTRS}>`, "gi");
 }
 
+const TAG = new RegExp(`<(/?)([a-z][\\w-]*)\\b${ATTRS}>`, "gi");
+const ATTR = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+const HIDDEN_STYLE =
+  /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|(?:opacity|font-size)\s*:\s*0(?![.\d]*[1-9]))/i;
+const VOID_TAGS = new Set([
+  "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
+]);
+
+function parseAttrs(tag: string): Map<string, string> {
+  const attrs = new Map<string, string>();
+  const body = tag.replace(/^<[a-z][\w-]*/i, "").replace(/\/?>$/, "");
+  for (const m of body.matchAll(ATTR)) {
+    attrs.set(m[1].toLowerCase(), m[2] ?? m[3] ?? m[4] ?? "");
+  }
+  return attrs;
+}
+
+function isHiddenTag(tag: string): boolean {
+  const attrs = parseAttrs(tag);
+  return (
+    attrs.has("hidden") ||
+    attrs.get("aria-hidden")?.toLowerCase() === "true" ||
+    HIDDEN_STYLE.test(attrs.get("style") ?? "")
+  );
+}
+
+// Injected instructions usually hide in elements a reader never sees. Depth is counted so a nested close tag
+// cannot end a hidden element early; an unclosed hidden element runs to the end of the page.
+function removeHidden(html: string): string {
+  let out = "";
+  let kept = 0;
+  let hidden: { name: string; depth: number } | undefined;
+  for (const m of html.matchAll(TAG)) {
+    const [tag, slash, rawName] = m;
+    const name = rawName.toLowerCase();
+    if (hidden) {
+      if (name === hidden.name) {
+        hidden.depth += slash ? -1 : 1;
+      }
+      if (hidden.depth === 0) {
+        hidden = undefined;
+        kept = m.index + tag.length;
+      }
+      continue;
+    }
+    if (slash || VOID_TAGS.has(name) || !isHiddenTag(tag)) {
+      continue;
+    }
+    out += html.slice(kept, m.index);
+    hidden = { name, depth: 1 };
+  }
+  return hidden ? out : out + html.slice(kept);
+}
+
 function htmlToText(html: string): { title: string; text: string } {
   const title = decodeEntities(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").trim();
-  const main = html.match(new RegExp(`<(article|main)\\b${ATTRS}>([\\s\\S]*?)</\\1>`, "i"))?.[2] ?? html;
+  const visible = removeHidden(
+    html
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<(script|style|noscript|svg|template|head|nav|footer)\b[\s\S]*?<\/\1>/gi, ""),
+  );
+  const main = visible.match(new RegExp(`<(article|main)\\b${ATTRS}>([\\s\\S]*?)</\\1>`, "i"))?.[2] ?? visible;
   const text = main
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<(script|style|noscript|svg|template|head|nav|footer)\b[\s\S]*?<\/\1>/gi, "")
     .replace(openTag("h[1-6]"), "\n\n# ")
     .replace(openTag("li"), "\n- ")
     .replace(openTag("br|hr"), "\n")
