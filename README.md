@@ -34,7 +34,7 @@ whenever; it repairs a missing or misdirected symlink rather than complaining.
 | `claude/` | Claude Code: the operator context (`operator.md`) and the status line. |
 | `claude/kubgus/` | The `kubgus` plugin - output style, skills, MCP servers. |
 | `.archive/` | Retired files at their old paths. Tracked, never loaded. |
-| `pi/` | Pi agent config. |
+| `pi/` | Pi agent config, its extensions, and the SearXNG that `web_search` uses. |
 | `zprofile` | Linked to `~/.zprofile`. |
 
 ## Domains
@@ -64,7 +64,17 @@ unchanged, so the terminal matches the Neovim colorscheme.
 
 **`~/.claude` and `~/.pi/agent` are linked file by file.** Both are mostly
 session state, telemetry and caches. Only the portable files are tracked;
-`auth.json`, `sessions/` and `npm/` stay machine-local.
+`auth.json`, `sessions/` and `npm/` stay machine-local. The one directory
+linked whole is `~/.pi/agent/extensions`, because everything in it is ours.
+
+**Pi's web search is a local extension, not a package.** The model runs in LM
+Studio, which has no provider-side search, so `web_search` queries a SearXNG
+container (`pi/searxng/`) and `web_fetch` reads pages. `web_fetch` takes URLs
+from the model, so every hop must resolve to a public address, checked at
+connect time - a page cannot point it at `localhost` or the LAN. Start SearXNG
+with `docker compose -f pi/searxng/compose.yaml up -d`; its secret lives in an
+untracked `.env` that `./_setup.sh pi` generates. Docker Desktop's VM competes
+with the model for memory, so keep its limit low.
 
 **`settings.json` is deliberately not tracked.** Claude Code owns that file and
 rewrites it in place - `/config`, `/model`, `/effort` and `/output-style` all write

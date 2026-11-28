@@ -1,0 +1,14 @@
+# Only what differs from SearXNG's defaults. The secret key comes from
+# SEARXNG_SECRET in the environment, never from this file.
+use_default_settings: true
+
+server:
+  # Bound to 127.0.0.1 and used by one client, so no rate limiter or Valkey.
+  limiter: false
+  image_proxy: false
+
+search:
+  # web_search reads JSON; SearXNG answers 403 without it.
+  formats:
+    - html
+    - json

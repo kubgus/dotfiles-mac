@@ -7,6 +7,9 @@ config/*
 
 /tmp
 
+# per-machine SearXNG secret, created by ./_setup.sh pi
+pi/searxng/.env
+
 # 😭
 .DS_Store
 
