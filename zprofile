@@ -142,3 +142,4 @@ _export_secret() {
 
 # call, variable, service:
 _export_secret TEABLE_API_KEY teable-mcp-api-key
+_export_secret MODRYOBLAK_CLIENT_SECRET modryoblak-client-secret
