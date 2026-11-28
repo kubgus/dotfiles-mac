@@ -28,8 +28,9 @@ const BLOCKED_V4: [string, number][] = [
 ];
 // BlockList already applies the IPv4 rules to IPv4-mapped addresses (::ffff:a.b.c.d);
 // a ::ffff:0:0/96 rule would match every IPv4 address. NAT64 can embed a private one.
+// ::/96 holds ::, ::1 and the deprecated IPv4-compatible range (::a.b.c.d).
 const BLOCKED_V6: [string, number][] = [
-  ["::", 128], ["::1", 128], ["64:ff9b::", 96],
+  ["::", 96], ["64:ff9b::", 96],
   ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
 ];
 
