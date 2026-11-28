@@ -1,6 +1,5 @@
 local home = os.getenv("HOME")
 
--- Returns "<prefix>-<n>" with the lowest n that no session uses.
 local function next_label(sessions, prefix)
   local taken = {}
   for _, session in ipairs(sessions) do
