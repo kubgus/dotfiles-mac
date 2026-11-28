@@ -1,5 +1,22 @@
 {
-  "lastChangelogVersion": "1.5.1",
-  "theme": "dark",
-  "enableInstallTelemetry": false
+  "lastChangelogVersion": "1.6.0",
+  "theme": "system",
+  "enableInstallTelemetry": false,
+  "compaction": {
+    "enabled": false
+  },
+  "autocompleteMaxVisible": 3,
+  "terminal": {
+    "showTerminalProgress": true
+  },
+  "cacheWarming": "idle",
+  "markdown": {
+    "mermaid": "streaming"
+  },
+  "collapseChangelog": true,
+  "warnings": {
+    "anthropicExtraUsage": true
+  },
+  "fullscreenCopyOnSelect": false,
+  "showHardwareCursor": true
 }
