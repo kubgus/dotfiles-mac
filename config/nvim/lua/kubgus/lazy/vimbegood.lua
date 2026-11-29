@@ -1,4 +1,4 @@
--- A Vim motion practice game (`:VimBeGood`)
+-- a Vim motion practice game (`:VimBeGood`)
 return {
     "theprimeagen/vim-be-good",
     dependencies = {

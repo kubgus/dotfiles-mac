@@ -8,7 +8,7 @@ local kubgus_group = augroup('Kubgus', {})
 
 local autocmd = vim.api.nvim_create_autocmd
 
--- Briefly highlight text that was just yanked
+-- briefly highlight text that was just yanked
 autocmd('TextYankPost', {
     group = kubgus_group,
     pattern = '*',
@@ -20,7 +20,7 @@ autocmd('TextYankPost', {
     end,
 })
 
--- Strip trailing whitespace on every save
+-- strip trailing whitespace on every save
 autocmd('BufWritePre', {
     group = kubgus_group,
     pattern = "*",

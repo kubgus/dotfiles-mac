@@ -4,13 +4,13 @@ return {
         "nvim-lua/plenary.nvim",
         name = "plenary",
         init = function()
-            -- Global helper to hot-reload a Lua module while debugging
+            -- global helper to hot-reload a Lua module while debugging
             function R(name)
                 require("plenary.reload").reload_module(name)
             end
         end,
     },
-    -- Turns your code into Conway's Game of Life (`:CellularAutomaton`)
+    -- turns your code into Conway's Game of Life (`:CellularAutomaton`)
     {
         "eandrju/cellular-automaton.nvim",
         keys = {

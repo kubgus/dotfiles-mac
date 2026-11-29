@@ -1,4 +1,4 @@
--- Distraction-free writing mode: centers the buffer and hides UI clutter
+-- distraction-free writing mode: centers the buffer and hides UI clutter
 return {
     "folke/zen-mode.nvim",
     opts = {
@@ -13,7 +13,7 @@ return {
         on_open = function()
             vim.diagnostic.enable(false) -- silence diagnostics while focused
 
-            -- Note: Hard coded for nightfly colorscheme
+            -- note: hard coded for nightfly colorscheme
             vim.api.nvim_set_hl(0, "ZenBg", { bg = "#051321", blend = 90 })
         end,
 
@@ -22,7 +22,7 @@ return {
         end,
     },
     keys = {
-        -- Wide window, with line numbers (good for code)
+        -- wide window, with line numbers (good for code)
         {
             "<leader>zz",
             function()
@@ -35,7 +35,7 @@ return {
             end,
             desc = "Zen Mode (code)",
         },
-        -- Narrow window, no numbers or wrapping (good for prose)
+        -- narrow window, no numbers or wrapping (good for prose)
         {
             "<leader>zZ",
             function()

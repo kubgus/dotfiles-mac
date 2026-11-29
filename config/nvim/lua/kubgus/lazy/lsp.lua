@@ -1,4 +1,4 @@
--- Language Server setup: Mason installs servers, lspconfig wires them up
+-- language server setup: Mason installs servers, lspconfig wires them up
 return {
     "neovim/nvim-lspconfig",
     dependencies = {
@@ -11,7 +11,7 @@ return {
     config = function()
         local cmp_lsp = require("cmp_nvim_lsp")
 
-        -- Tell servers which completion features the client (cmp) supports
+        -- tell servers which completion features the client (cmp) supports
         local capabilities = vim.tbl_deep_extend(
             "force",
             {},
@@ -25,7 +25,7 @@ return {
         require("mason-lspconfig").setup({
             ensure_installed = {},
             handlers = {
-                -- Default handler: set up every installed server with our capabilities
+                -- default handler: set up every installed server with our capabilities
                 function(server_name)
                     require("lspconfig")[server_name].setup({
                         capabilities = capabilities
@@ -51,11 +51,11 @@ return {
         -- C# LSP needs this to find dotnet installed via homebrew
         vim.env.DOTNET_ROOT = "/opt/homebrew/opt/dotnet/libexec"
 
-        -- Global LSP mappings
+        -- global LSP mappings
         vim.keymap.set("n", "<leader>zig", "<cmd>LspRestart<cr>", { desc = "LSP: Restart server" })
         vim.keymap.set("n", "<leader>f", vim.lsp.buf.format, { desc = "LSP: Format buffer" })
 
-        -- Buffer-local mappings, set whenever a language server attaches
+        -- buffer-local mappings, set whenever a language server attaches
         vim.api.nvim_create_autocmd("LspAttach", {
             group = vim.api.nvim_create_augroup("UserLspAttach", {}),
             callback = function(e)

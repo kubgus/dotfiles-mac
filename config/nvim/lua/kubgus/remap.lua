@@ -1,12 +1,12 @@
--- Leader key (set before plugins load so their <leader> mappings resolve)
+-- leader key (set before plugins load so their <leader> mappings resolve)
 vim.g.mapleader = " "
 
--- What the mappings below call. Anything with a body worth reading lives in
+-- what the mappings below call. anything with a body worth reading lives in
 -- kubgus.util; this file is the keys and nothing else.
 local claude = require("kubgus.util.claude")
 local richtext = require("kubgus.util.richtext")
 
--- Move the visual selection up/down a line and re-indent it
+-- move the visual selection up/down a line and re-indent it
 vim.keymap.set("v", "J", ":m '>+1<CR>gv=gv")
 vim.keymap.set("v", "K", ":m '<-2<CR>gv=gv")
 
@@ -31,22 +31,22 @@ vim.keymap.set("x", "<leader>p", [["_dP]])
 vim.keymap.set({"n", "v"}, "<leader>y", [["+y]])
 vim.keymap.set("n", "<leader>Y", [["+Y]])
 
--- Delete into the black hole register (don't overwrite the yank register)
+-- delete into the black hole register (don't overwrite the yank register)
 vim.keymap.set({"n", "v"}, "<leader>d", "\"_d")
 
--- Copy markdown as rich text, for pasting into a document or a mail client
+-- copy markdown as rich text, for pasting into a document or a mail client
 vim.keymap.set("n", "<leader>mc", richtext.copy_buffer, { desc = "Copy buffer as rich text" })
 vim.keymap.set("v", "<leader>mc", richtext.copy_selection, { desc = "Copy selection as rich text" })
 
--- Copy a Claude Code @-reference to this file, for pasting into a prompt.
--- Capitalised, the selected lines ride along with it; in normal mode, where
+-- copy a Claude Code @-reference to this file, for pasting into a prompt.
+-- capitalised, the selected lines ride along with it; in normal mode, where
 -- there is no selection to send, the two are the same.
 vim.keymap.set("n", "<leader>ac", claude.copy_reference, { desc = "Copy Claude reference to this file" })
 vim.keymap.set("v", "<leader>ac", claude.copy_range, { desc = "Copy Claude reference to the selected lines" })
 vim.keymap.set("n", "<leader>aC", claude.copy_reference, { desc = "Copy Claude reference to this file" })
 vim.keymap.set("v", "<leader>aC", claude.copy_range_with_lines, { desc = "Copy Claude reference and the selected lines" })
 
--- This is going to get me cancelled
+-- this is going to get me cancelled
 --vim.keymap.set("i", "<C-c>", "<Esc>")
 
 --vim.keymap.set("n", "Q", "<nop>")
@@ -84,11 +84,11 @@ vim.keymap.set("v", "<leader>aC", claude.copy_range_with_lines, { desc = "Copy C
 --    "oif err != nil {<CR>}<Esc>O.logger.Error(\"error\", \"error\", err)<Esc>F.;i"
 --)
 
--- Re-source the current file
+-- re-source the current file
 vim.keymap.set("n", "<leader><leader>", function()
     vim.cmd("so")
 end)
 
--- Professional vim keymaps -- drop in eslint-disable comments
+-- professional vim keymaps -- drop in eslint-disable comments
 vim.keymap.set("n", "<leader>fuckyou", "O/* eslint-disable-next-line */<Esc>j")
 vim.keymap.set("n", "<leader>fuckthis", "ggO/* eslint-disable */<Esc>o<Esc><C-o>")

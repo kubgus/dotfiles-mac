@@ -1,4 +1,4 @@
--- Fuzzy finder for files, grep, help tags, and more
+-- fuzzy finder for files, grep, help tags, and more
 return {
     "nvim-telescope/telescope.nvim",
     branch = "master",
@@ -9,7 +9,7 @@ return {
         defaults = {
             -- ripgrep skips hidden and gitignored files unless told otherwise.
             -- --no-ignore-vcs drops .gitignore only, so a noisy project can
-            -- still hide its build output with a .ignore file. The glob keeps
+            -- still hide its build output with a .ignore file. the glob keeps
             -- .git's own contents out, which rg otherwise walks here.
             vimgrep_arguments = {
                 "rg",
@@ -29,9 +29,9 @@ return {
             find_files = {
                 hidden = true,
                 -- telescope has no flag for --no-ignore-vcs, so the command is
-                -- spelled out. It has to be a function: telescope appends
+                -- spelled out. it has to be a function: telescope appends
                 -- --hidden to the table it is handed, and would append again on
-                -- every subsequent call to a shared one. Dropping .gitignore
+                -- every subsequent call to a shared one. dropping .gitignore
                 -- lets dependencies, caches and build output back in, so they
                 -- are excluded by name; rg prunes a directory instead of
                 -- filtering its files after.
@@ -55,19 +55,19 @@ return {
         },
     },
     keys = {
-        -- Find files in the current directory
+        -- find files in the current directory
         {
             "<leader>pf",
             function() require("telescope.builtin").find_files() end,
             desc = "Telescope: Find files",
         },
-        -- Find files tracked by git
+        -- find files tracked by git
         {
             "<C-p>",
             function() require("telescope.builtin").git_files() end,
             desc = "Telescope: Git files",
         },
-        -- Grep for the word under the cursor
+        -- grep for the word under the cursor
         {
             "<leader>pws",
             function()
@@ -76,7 +76,7 @@ return {
             end,
             desc = "Telescope: Grep word under cursor",
         },
-        -- Grep for the WORD under the cursor (includes punctuation)
+        -- grep for the WORD under the cursor (includes punctuation)
         {
             "<leader>pWs",
             function()
@@ -85,7 +85,7 @@ return {
             end,
             desc = "Telescope: Grep WORD under cursor",
         },
-        -- Grep for a prompted search term
+        -- grep for a prompted search term
         {
             "<leader>ps",
             function()
@@ -93,7 +93,7 @@ return {
             end,
             desc = "Telescope: Grep prompt",
         },
-        -- Search Neovim help tags
+        -- search Neovim help tags
         {
             "<leader>vh",
             function() require("telescope.builtin").help_tags() end,

@@ -1,4 +1,4 @@
--- Git wrapper: run git commands and view status from inside Neovim
+-- git wrapper: run git commands and view status from inside Neovim
 return {
     "tpope/vim-fugitive",
     keys = {
@@ -9,7 +9,7 @@ return {
 
         local autocmd = vim.api.nvim_create_autocmd
 
-        -- Add push/pull mappings only inside the fugitive status buffer
+        -- add push/pull mappings only inside the fugitive status buffer
         autocmd("BufWinEnter", {
             group = fugitive_group,
             pattern = "*",
@@ -28,7 +28,7 @@ return {
                     vim.cmd.Git("pull")
                 end, opts)
 
-                -- NOTE: It allows me to easily set the branch i am pushing and any tracking
+                -- NOTE: it allows me to easily set the branch i am pushing and any tracking
                 -- needed if i did not set the branch up correctly
                 vim.keymap.set("n", "<leader>gg", ":Git push -u origin ", opts);
             end,

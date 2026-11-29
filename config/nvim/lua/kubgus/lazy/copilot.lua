@@ -3,7 +3,7 @@
 -- copilot.lua draws the suggestion as one extmark in this namespace
 local SUGGESTION_NS = vim.api.nvim_create_namespace("copilot.suggestion")
 
--- Inline virtual text pushes the cursor past itself, so an overflowing suggestion scrolls the window right
+-- inline virtual text pushes the cursor past itself, so an overflowing suggestion scrolls the window right
 local function fits_inline(width)
     local view = vim.fn.winsaveview()
     local text_width = vim.fn.winwidth(0) - vim.fn.getwininfo(vim.api.nvim_get_current_win())[1].textoff
@@ -32,7 +32,7 @@ local function count_fitting_virt_lines(row)
     return math.max(0, free_rows - rows_after)
 end
 
--- Redraws the suggestion so that it never changes the window's topline or leftcol
+-- redraws the suggestion so that it never changes the window's topline or leftcol
 local function fit_preview()
     local mark = vim.api.nvim_buf_get_extmarks(0, SUGGESTION_NS, 0, -1, { details = true })[1]
     if not mark then
@@ -95,7 +95,7 @@ return {
     },
     config = function(_, opts)
         require("copilot").setup(opts)
-        -- Every redraw of the suggestion goes through this table field, so the wrapper sees all of them
+        -- every redraw of the suggestion goes through this table field, so the wrapper sees all of them
         local suggestion = require("copilot.suggestion")
         local update_preview = suggestion.update_preview
         suggestion.update_preview = function(...)

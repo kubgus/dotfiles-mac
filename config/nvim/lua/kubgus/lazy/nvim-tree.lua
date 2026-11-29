@@ -1,4 +1,4 @@
--- File explorer sidebar
+-- file explorer sidebar
 return {
     "nvim-tree/nvim-tree.lua",
     lazy = false,
@@ -8,7 +8,7 @@ return {
     keys = {
         { "<leader>pv", "<cmd>NvimTreeToggle<CR>", desc = "Toggle file explorer" },
     },
-    -- The line-count decorator is a class from nvim-tree's own API, so it can
+    -- the line-count decorator is a class from nvim-tree's own API, so it can
     -- only join the decorator list once the plugin has loaded, not in opts.
     config = function(_, opts)
         local tree_metric = require("kubgus.util.tree_metric")
@@ -21,9 +21,9 @@ return {
     end,
     opts = {
         hijack_cursor = true, -- keep the cursor on the filename, not the start of the line
-        -- Keep <leader>ac working here. The tree is a listing, not a file, so
+        -- keep <leader>ac working here. the tree is a listing, not a file, so
         -- the global mapping has no path to read off the buffer - it has to
-        -- come from the node under the cursor. Supplying on_attach replaces
+        -- come from the node under the cursor. supplying on_attach replaces
         -- nvim-tree's own mappings, hence re-applying the defaults first.
         on_attach = function(bufnr)
             local api = require("nvim-tree.api")
@@ -34,7 +34,7 @@ return {
                 require("kubgus.util.claude").copy_path(node and node.absolute_path)
             end
 
-            -- No selection exists here, so the capitalised one has nothing
+            -- no selection exists here, so the capitalised one has nothing
             -- extra to send and is deliberately the same key twice.
             for _, lhs in ipairs({ "<leader>ac", "<leader>aC" }) do
                 vim.keymap.set("n", lhs, copy_reference, {
@@ -77,8 +77,8 @@ return {
             sorter = "case_sensitive",
         },
         notify = {
-            -- Info notices (copy, cut, create, rename) stop for a press-enter
-            -- prompt; the tree itself shows the result. Warnings and errors stay.
+            -- info notices (copy, cut, create, rename) stop for a press-enter
+            -- prompt; the tree itself shows the result. warnings and errors stay.
             threshold = vim.log.levels.WARN,
         },
         view = {

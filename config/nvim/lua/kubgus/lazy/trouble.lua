@@ -1,4 +1,4 @@
--- A pretty, navigable list for diagnostics, references, quickfix, etc.
+-- a pretty, navigable list for diagnostics, references, quickfix, etc.
 return {
     "folke/trouble.nvim",
     opts = {}, -- for default options, refer to the configuration section for custom setup.

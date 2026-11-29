@@ -1,4 +1,4 @@
--- Autocompletion engine and its sources (LSP, buffer, path, cmdline)
+-- autocompletion engine and its sources (LSP, buffer, path, cmdline)
 return {
     "hrsh7th/nvim-cmp",
     dependencies = {
@@ -19,7 +19,7 @@ return {
                 ["<C-l>"] = cmp.mapping.confirm({ select = true }),   -- accept
                 ["<C-Space>"] = cmp.mapping.complete(),               -- trigger completion
             }),
-            -- Sources are ranked by group: LSP/copilot first, buffer as fallback
+            -- sources are ranked by group: LSP/copilot first, buffer as fallback
             sources = cmp.config.sources({
                 { name = "copilot", group_index = 2 },
                 { name = "nvim_lsp" },

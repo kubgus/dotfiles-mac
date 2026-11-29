@@ -1,10 +1,10 @@
 -- Treesitter: syntax-aware highlighting, indentation, and the sticky context
 --
 -- nvim-treesitter's `main` branch only installs parsers and queries; nothing
--- turns on by itself. The FileType autocmd below starts highlighting and
+-- turns on by itself. the FileType autocmd below starts highlighting and
 -- indentation per buffer, and installs a missing parser on first use.
 
--- One install per language, shared by every buffer waiting on it
+-- one install per language, shared by every buffer waiting on it
 local installing = {}
 
 local function attach(buf, lang)
@@ -24,12 +24,12 @@ local function attach(buf, lang)
         vim.treesitter.start(buf, lang)
     end
 
-    -- Run Vim's regex highlighting alongside treesitter for markdown
+    -- run Vim's regex highlighting alongside treesitter for markdown
     if lang == "markdown" then
         vim.bo[buf].syntax = "ON"
     end
 
-    -- Without indent queries the indentexpr has nothing to go on, and Vim's own
+    -- without indent queries the indentexpr has nothing to go on, and Vim's own
     -- indent script does better
     if #vim.treesitter.query.get_files(lang, "indents") > 0 then
         vim.bo[buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
@@ -44,7 +44,7 @@ return {
         lazy = false, -- `main` does not support lazy-loading
         config = function()
             local treesitter = require("nvim-treesitter")
-            -- Includes the languages other files embed, which the autocmd below
+            -- includes the languages other files embed, which the autocmd below
             -- cannot see are missing
             treesitter.install({
                 "vimdoc", "bash", "lua", "luadoc", "javascript", "jsdoc",
@@ -66,7 +66,7 @@ return {
                         return
                     end
 
-                    -- No parser yet: install it if nvim-treesitter has one, then attach
+                    -- no parser yet: install it if nvim-treesitter has one, then attach
                     if not require("nvim-treesitter.parsers")[lang] then
                         return
                     end
@@ -81,7 +81,7 @@ return {
             })
         end,
     },
-    -- Pins the enclosing scope (function/class) to the top of the window
+    -- pins the enclosing scope (function/class) to the top of the window
     {
         "nvim-treesitter/nvim-treesitter-context",
         dependencies = { "nvim-treesitter/nvim-treesitter" },

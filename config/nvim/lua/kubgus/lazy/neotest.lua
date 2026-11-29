@@ -1,4 +1,4 @@
--- Test runner UI; configured here for Go via the neotest-golang adapter
+-- test runner UI; configured here for Go via the neotest-golang adapter
 return {
     "nvim-neotest/neotest",
     enabled = false,

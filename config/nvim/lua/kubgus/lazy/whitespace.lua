@@ -1,4 +1,4 @@
--- Highlights trailing whitespace and can strip it on demand
+-- highlights trailing whitespace and can strip it on demand
 return {
     "johnfrankmorgan/whitespace.nvim",
     main = "whitespace-nvim", -- module name differs from the repo name

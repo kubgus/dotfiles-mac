@@ -1,13 +1,13 @@
 -- Debug Adapter Protocol: debugging support, its UI, and adapter installation.
--- Module-level autocmd group, shared by the dap-ui spec below.
+-- module-level autocmd group, shared by the dap-ui spec below.
 vim.api.nvim_create_augroup("DapGroup", { clear = true })
 
--- Jump the cursor to the window already showing the given buffer
+-- jump the cursor to the window already showing the given buffer
 local function navigate(args)
     local buffer = args.buf
 
     local wid = nil
-    local win_ids = vim.api.nvim_list_wins() -- Get all window IDs
+    local win_ids = vim.api.nvim_list_wins() -- get all window IDs
     for _, win_id in ipairs(win_ids) do
         local win_bufnr = vim.api.nvim_win_get_buf(win_id)
         if win_bufnr == buffer then
@@ -35,7 +35,7 @@ local function create_nav_options(name)
 end
 
 return {
-    -- The debugger core: stepping, breakpoints, and run control
+    -- the debugger core: stepping, breakpoints, and run control
     {
         "mfussenegger/nvim-dap",
         enabled = false,
@@ -56,8 +56,8 @@ return {
             require("dap").set_log_level("DEBUG")
         end
     },
-    -- The debugger UI: scopes, watches, repl, stacks, breakpoints panels.
-    -- Each panel gets its own single-element layout so it can be toggled solo.
+    -- the debugger UI: scopes, watches, repl, stacks, breakpoints panels.
+    -- each panel gets its own single-element layout so it can be toggled solo.
     {
         "rcarriga/nvim-dap-ui",
         enabled = false,
@@ -134,7 +134,7 @@ return {
                 enter = true,
             })
 
-            -- Close the UI automatically when the debug session ends
+            -- close the UI automatically when the debug session ends
             dap.listeners.before.event_terminated.dapui_config = function()
                 dapui.close()
             end
@@ -144,12 +144,12 @@ return {
 
             dap.listeners.after.event_output.dapui_config = function(_, body)
                 if body.category == "console" then
-                    dapui.eval(body.output) -- Sends stdout/stderr to Console
+                    dapui.eval(body.output) -- sends stdout/stderr to Console
                 end
             end
         end,
     },
-    -- Installs and wires up debug adapters via Mason
+    -- installs and wires up debug adapters via Mason
     {
         "jay-babu/mason-nvim-dap.nvim",
         enabled = false,
@@ -164,7 +164,7 @@ return {
             },
             automatic_installation = true,
             handlers = {
-                -- Default handler: set up each adapter with Mason's defaults
+                -- default handler: set up each adapter with Mason's defaults
                 function(config)
                     require("mason-nvim-dap").default_setup(config)
                 end,

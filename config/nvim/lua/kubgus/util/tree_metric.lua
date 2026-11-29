@@ -1,21 +1,21 @@
--- A right-aligned value on each nvim-tree row, from a pluggable metric.
+-- a right-aligned value on each nvim-tree row, from a pluggable metric.
 --
--- A metric only measures files. This module sums those values into every
+-- a metric only measures files. this module sums those values into every
 -- ancestor directory, keeps them cached, and redraws the tree when a scan
 -- lands - so a new metric (sizes, say) is a scan and a format, nothing more.
--- Nothing shows for a node until its value is known: no placeholder.
+-- nothing shows for a node until its value is known: no placeholder.
 local api = require("nvim-tree.api")
 
 local M = {}
 
 ---@class kubgus.TreeMetric
----Calls done with a value for each file under path (path may be one file); returns a cancel.
+---calls done with a value for each file under path (path may be one file); returns a cancel.
 ---@field scan fun(path: string, done: fun(values: table<string, integer>)): fun()
 ---@field format fun(value: integer): string
 
 local HIGHLIGHT = "NvimTreeMetric"
 
--- Floored, so a value never reads larger than it is and never rounds up into
+-- floored, so a value never reads larger than it is and never rounds up into
 -- the next unit: 1000 -> 1k, 2450 -> 2.4k, 12900 -> 12k.
 local function compact(n)
   for _, unit in ipairs({ { 1e6, "M" }, { 1e3, "k" } }) do
@@ -30,8 +30,8 @@ local function compact(n)
   return tostring(n)
 end
 
--- Comments count too: tokei files Markdown and plain-text prose under comments,
--- so code alone leaves a README at 0. An embedded language - a fenced block in
+-- comments count too: tokei files Markdown and plain-text prose under comments,
+-- so code alone leaves a README at 0. an embedded language - a fenced block in
 -- Markdown, the script in a .vue - is a blob beside the file's own stats.
 local function counted_lines(stats)
   local total = stats.code + stats.comments
@@ -41,7 +41,7 @@ local function counted_lines(stats)
   return total
 end
 
--- The excludes match the `linesofcode` alias in zprofile. --hidden because the
+-- the excludes match the `linesofcode` alias in zprofile. --hidden because the
 -- tree shows dotfiles, which tokei skips by default; .git then needs excluding.
 local TOKEI = { "tokei", "--files", "--hidden", "--output", "json" }
 for _, dir in ipairs({ "target", "node_modules", ".git", ".next", ".vercel", ".cache", "dist" }) do
@@ -114,7 +114,7 @@ local function scan_root(root)
   end
   state.root = root
   state.cancel = state.metric.scan(root, function(files)
-    -- Reset only now: a save during the scan has already moved the old values,
+    -- reset only now: a save during the scan has already moved the old values,
     -- and this scan counts that file again.
     state.cancel = nil
     state.values = {}
@@ -125,7 +125,7 @@ local function scan_root(root)
   end)
 end
 
--- One saved file is cheap to measure again; only its difference moves up the tree.
+-- one saved file is cheap to measure again; only its difference moves up the tree.
 local function rescan_file(file)
   if not (state.is_enabled and state.root and vim.startswith(file, state.root .. "/")) then
     return
@@ -139,7 +139,7 @@ local function rescan_file(file)
   end)
 end
 
--- Creates, removes and renames come in bursts (a paste, a multi-delete); wait
+-- creates, removes and renames come in bursts (a paste, a multi-delete); wait
 -- for the burst to end, then scan the whole root once.
 local debounce = assert(vim.uv.new_timer())
 local function rescan_root_soon()

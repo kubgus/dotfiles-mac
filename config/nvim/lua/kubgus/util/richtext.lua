@@ -1,5 +1,5 @@
 -- Markdown onto the system clipboard as rich text, so pasting into a document
--- or a mail client keeps the formatting instead of arriving as source. Needs
+-- or a mail client keeps the formatting instead of arriving as source. needs
 -- pandoc for the conversion; only the clipboard call is platform-specific.
 local M = {}
 
@@ -37,7 +37,7 @@ local function copy(markdown)
   end
 end
 
--- Read out of the buffer rather than off disk, so an unsaved edit still counts.
+-- read out of the buffer rather than off disk, so an unsaved edit still counts.
 function M.copy_buffer()
   copy(table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"))
 end

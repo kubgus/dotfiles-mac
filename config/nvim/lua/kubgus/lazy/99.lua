@@ -3,9 +3,9 @@ return {
     config = function()
         local _99 = require("99")
 
-        -- For logging that is to a file if you wish to trace through requests
+        -- for logging that is to a file if you wish to trace through requests
         -- for reporting bugs, i would not rely on this, but instead the provided
-        -- logging mechanisms within 99.  This is for more debugging purposes
+        -- logging mechanisms within 99.  this is for more debugging purposes
         local cwd = vim.uv.cwd()
         local basename = vim.fs.basename(cwd)
         _99.setup({
@@ -16,30 +16,30 @@ return {
                 path = "/tmp/" .. basename .. ".99.debug",
                 print_on_error = true,
             },
-            -- When setting this to something that is not inside the CWD tools
+            -- when setting this to something that is not inside the CWD tools
             -- such as claude code or opencode will have permission issues
             -- and generation will fail refer to tool documentation to resolve
             -- https://opencode.ai/docs/permissions/#external-directories
             -- https://code.claude.com/docs/en/permissions#read-and-edit
             tmp_dir = "./tmp",
 
-            --- Completions: #rules and @files in the prompt buffer
+            --- completions: #rules and @files in the prompt buffer
             completion = {
                 -- I am going to disable these until i understand the
-                -- problem better.  Inside of cursor rules there is also
+                -- problem better.  inside of cursor rules there is also
                 -- application rules, which means i need to apply these
                 -- differently
                 -- cursor_rules = "<custom path to cursor rules>"
 
-                --- A list of folders where you have your own SKILL.md
-                --- Expected format:
+                --- a list of folders where you have your own SKILL.md
+                --- expected format:
                 --- /path/to/dir/<skill_name>/SKILL.md
                 ---
-                --- Example:
-                --- Input Path:
+                --- example:
+                --- input path:
                 --- "scratch/custom_rules/"
                 ---
-                --- Output Rules:
+                --- output rules:
                 --- {path = "scratch/custom_rules/vim/SKILL.md", name = "vim"},
                 --- ... the other rules in that dir ...
                 ---
@@ -47,19 +47,19 @@ return {
                     -- "scratch/custom_rules/",
                 },
 
-                --- Configure @file completion (all fields optional, sensible defaults)
+                --- configure @file completion (all fields optional, sensible defaults)
                 files = {
                     -- enabled = true,
                     -- max_file_size = 102400,     -- bytes, skip files larger than this
                     -- max_files = 5000,            -- cap on total discovered files
                     -- exclude = { ".env", ".env.*", "node_modules", ".git", ... },
                 },
-                --- File Discovery:
-                --- - In git repos: Uses `git ls-files` which automatically respects .gitignore
-                --- - Non-git repos: Falls back to filesystem scanning with manual excludes
-                --- - Both methods apply the configured `exclude` list on top of gitignore
+                --- file discovery:
+                --- - in git repos: uses `git ls-files` which automatically respects .gitignore
+                --- - non-git repos: falls back to filesystem scanning with manual excludes
+                --- - both methods apply the configured `exclude` list on top of gitignore
 
-                --- What autocomplete engine to use. Defaults to native (built-in) if not specified.
+                --- what autocomplete engine to use. defaults to native (built-in) if not specified.
                 source = "native", -- "native" (default), "cmp", or "blink"
             },
 
@@ -67,7 +67,7 @@ return {
             --- ill likely fix this in a later change
             ---
             --- md_files is a list of files to look for and auto add based on the location
-            --- of the originating request.  That means if you are at /foo/bar/baz.lua
+            --- of the originating request.  that means if you are at /foo/bar/baz.lua
             --- the system will automagically look for:
             --- /foo/bar/AGENT.md
             --- /foo/AGENT.md

@@ -1,4 +1,4 @@
--- Live Markdown preview in the browser (rendered via Deno)
+-- live Markdown preview in the browser (rendered via Deno)
 return {
     "toppair/peek.nvim",
     event = { "VeryLazy" },

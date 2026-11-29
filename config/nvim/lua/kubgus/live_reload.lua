@@ -1,15 +1,15 @@
--- Reload a buffer the moment its file changes on disk, flash the lines that
--- changed and say how many. Nothing here knows about any agent: every agent
+-- reload a buffer the moment its file changes on disk, flash the lines that
+-- changed and say how many. nothing here knows about any agent: every agent
 -- ends by writing a file, so watching the filesystem covers all of them.
 --
--- The watch is on the file's directory, not the file. Agents and formatters
+-- the watch is on the file's directory, not the file. agents and formatters
 -- write atomically - a temp file renamed over the target - and a watch on the
--- file follows the old inode into the void after the first such write. A
+-- file follows the old inode into the void after the first such write. a
 -- directory watch sees the rename and keeps working.
 --
--- The watcher only asks Nvim to :checktime. Nvim compares the file's stat with
+-- the watcher only asks Nvim to :checktime. Nvim compares the file's stat with
 -- what it last read or wrote, so a stray event and our own :w both do nothing.
--- With 'autoread' an unmodified buffer reloads without a prompt, and one with
+-- with 'autoread' an unmodified buffer reloads without a prompt, and one with
 -- unsaved edits still gets the W12 prompt, so nothing typed is lost silently.
 -- 'autoread' also means FileChangedShell never fires for the silent reload, so
 -- the old lines are taken just before :checktime, which reloads synchronously.
@@ -82,7 +82,7 @@ local function detach(buf)
     end
 end
 
--- The resolved path, because a dotfile opened through its ~/.config link is
+-- the resolved path, because a dotfile opened through its ~/.config link is
 -- written through that link into the repo, and the event fires there.
 local function attach(buf)
     if vim.bo[buf].buftype ~= "" then
@@ -120,7 +120,7 @@ local function attach(buf)
     watched_dir[buf] = dir
 end
 
--- A deletion has no line of its own left to colour, so it is marked at the end
+-- a deletion has no line of its own left to colour, so it is marked at the end
 -- of the line it now follows, or the first line when it was at the top.
 local function flash(buf, hunks)
     local token = (flash_token[buf] or 0) + 1
