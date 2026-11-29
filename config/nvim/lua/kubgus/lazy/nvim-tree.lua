@@ -8,6 +8,17 @@ return {
     keys = {
         { "<leader>pv", "<cmd>NvimTreeToggle<CR>", desc = "Toggle file explorer" },
     },
+    -- The line-count decorator is a class from nvim-tree's own API, so it can
+    -- only join the decorator list once the plugin has loaded, not in opts.
+    config = function(_, opts)
+        local tree_metric = require("kubgus.util.tree_metric")
+        opts.renderer.decorators = {
+            "Git", "Open", "Hidden", "Modified", "Bookmark", "Diagnostics", "Copied", "Cut",
+            tree_metric.Decorator,
+        }
+        require("nvim-tree").setup(opts)
+        tree_metric.setup()
+    end,
     opts = {
         hijack_cursor = true, -- keep the cursor on the filename, not the start of the line
         -- Keep <leader>ac working here. The tree is a listing, not a file, so
@@ -53,6 +64,13 @@ return {
             vim.keymap.set("n", "A", create_with_epoch, {
                 buffer = bufnr,
                 desc = "Create file or directory with an epoch prefix",
+            })
+
+            vim.keymap.set("n", "T", function()
+                require("kubgus.util.tree_metric").toggle()
+            end, {
+                buffer = bufnr,
+                desc = "Toggle line counts",
             })
         end,
         sort = {
