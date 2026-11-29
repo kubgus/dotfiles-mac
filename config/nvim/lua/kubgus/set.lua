@@ -29,3 +29,8 @@ vim.opt.isfname:append("@-@")
 vim.opt.updatetime = 50
 
 vim.opt.colorcolumn = "96"
+
+-- netrw (the built-in file explorer) appearance
+vim.g.netrw_browse_split = 0 -- open selected files in the current window
+vim.g.netrw_banner = 0       -- hide the help banner at the top
+vim.g.netrw_winsize = 25     -- take up 25% of the window width
