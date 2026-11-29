@@ -31,12 +31,13 @@ local function compact(n)
   return tostring(n)
 end
 
--- tokei counts an embedded language - a fenced block in Markdown, the script in
--- a .vue - as a blob beside the file's own stats, so the file total needs them.
-local function code_lines(stats)
-  local total = stats.code
+-- Comments count too: tokei files Markdown and plain-text prose under comments,
+-- so code alone leaves a README at 0. An embedded language - a fenced block in
+-- Markdown, the script in a .vue - is a blob beside the file's own stats.
+local function counted_lines(stats)
+  local total = stats.code + stats.comments
   for _, blob in pairs(stats.blobs) do
-    total = total + code_lines(blob)
+    total = total + counted_lines(blob)
   end
   return total
 end
@@ -75,7 +76,7 @@ M.lines = {
         for language, report in pairs(vim.json.decode(result.stdout)) do
           if language ~= "Total" then
             for _, file in ipairs(report.reports) do
-              values[file.name] = code_lines(file.stats)
+              values[file.name] = counted_lines(file.stats)
             end
           end
         end
@@ -160,11 +161,9 @@ function M.Decorator:new()
   self.icon_placement = "right_align"
 end
 
--- Zero is hidden: tokei counts Markdown prose as comments, and a 0 beside every
--- README says nothing.
 function M.Decorator:icons(node)
   local value = state.values[node.absolute_path]
-  if not value or value == 0 then
+  if not value then
     return nil
   end
   return { { str = state.metric.format(value), hl = { HIGHLIGHT } } }
