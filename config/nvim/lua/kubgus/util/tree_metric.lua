@@ -14,6 +14,7 @@ local M = {}
 ---@field format fun(value: integer): string
 
 local HIGHLIGHT = "NvimTreeMetric"
+local DIMMING = 0.3 -- 0 is Comment's colour, 1 is the background
 
 -- Floored, so a value never reads larger than it is and never rounds up into
 -- the next unit: 1000 -> 1k, 2450 -> 2.4k, 12900 -> 12k.
@@ -86,9 +87,7 @@ M.lines = {
       proc:kill("sigterm")
     end
   end,
-  format = function(value)
-    return compact(value) .. " \u{f0cb}" -- nf-fa-list_ol
-  end,
+  format = compact,
 }
 
 local state = {
@@ -184,8 +183,21 @@ end
 
 function M.setup()
   local group = vim.api.nvim_create_augroup("KubgusTreeMetric", {})
+  -- Comment's gray moved part of the way to the background, so it follows the
+  -- theme. A theme with no background colour has nothing to blend toward.
   local function set_highlight()
-    vim.api.nvim_set_hl(0, HIGHLIGHT, { link = "Comment", default = true })
+    local fg = vim.api.nvim_get_hl(0, { name = "Comment", link = false }).fg
+    local bg = vim.api.nvim_get_hl(0, { name = "Normal", link = false }).bg
+    if not (fg and bg) then
+      vim.api.nvim_set_hl(0, HIGHLIGHT, { link = "Comment" })
+      return
+    end
+    local blended = 0
+    for shift = 0, 16, 8 do
+      local f, b = bit.band(bit.rshift(fg, shift), 0xff), bit.band(bit.rshift(bg, shift), 0xff)
+      blended = blended + bit.lshift(math.floor(f + (b - f) * DIMMING + 0.5), shift)
+    end
+    vim.api.nvim_set_hl(0, HIGHLIGHT, { fg = blended })
   end
   set_highlight()
   vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = set_highlight })
