@@ -1,16 +1,16 @@
--- The @-references Claude Code parses out of a prompt, built from the current
+-- the @-references Claude Code parses out of a prompt, built from the current
 -- buffer so a path never has to be read off the screen and retyped.
 --
--- Two details are load-bearing, both taken from how Claude Code itself writes
+-- two details are load-bearing, both taken from how Claude Code itself writes
 -- and reads a mention: a path is quoted exactly when it holds whitespace, and
 -- the #L range sits inside those quotes, because the parser strips the quotes
--- before splitting the range off the end. Quoting the path alone loses the line
+-- before splitting the range off the end. quoting the path alone loses the line
 -- numbers silently; leaving a spaced path bare truncates it at the space, just
 -- as silently, into a reference to a file that does not exist.
 local M = {}
 
 -- Claude resolves @-paths against its own cwd, so a cwd-relative path is the
--- useful spelling. Try the buffer name and its symlink target and keep
+-- useful spelling. try the buffer name and its symlink target and keep
 -- whichever lands inside the cwd: reaching a dotfile through ~/.config finds it
 -- under a name that does not, and the repo it really lives in is where Claude
 -- is running. fnamemodify hands back the absolute path unchanged when it cannot
@@ -26,8 +26,8 @@ local function shortest_spelling(path)
   return best
 end
 
--- Any whitespace ends an unquoted mention, not only the space Claude Code's own
--- completion tests for, so quote on all of it. A path holding both a space and
+-- any whitespace ends an unquoted mention, not only the space Claude Code's own
+-- completion tests for, so quote on all of it. a path holding both a space and
 -- a quote has no spelling the parser accepts, so say so rather than hand over
 -- something that will not resolve.
 local function quote(path)
@@ -40,7 +40,7 @@ local function quote(path)
   return '"' .. path .. '"'
 end
 
--- Nil when there is nothing to point at, having said so.
+-- nil when there is nothing to point at, having said so.
 local function reference(path, first, last)
   if path == nil or path == "" then
     vim.notify("Nothing here to reference", vim.log.levels.ERROR)
@@ -54,7 +54,7 @@ local function reference(path, first, last)
   return "@" .. quote(ref)
 end
 
--- The file behind the current buffer, or nil when there is not one. Everything
+-- the file behind the current buffer, or nil when there is not one. everything
 -- that is not a file carries a buftype, and several of those are named after
 -- the window rather than a path - a nvim-tree listing is NvimTree_1 - so
 -- without this they would reference a file that does not exist.
@@ -65,8 +65,8 @@ local function current_file()
   return vim.api.nvim_buf_get_name(0)
 end
 
--- The lines the visual selection covers, ordered, and the selection dropped the
--- way a yank would drop it. Read from the live anchor and cursor because '< and
+-- the lines the visual selection covers, ordered, and the selection dropped the
+-- way a yank would drop it. read from the live anchor and cursor because '< and
 -- '> only settle on leaving visual mode, and a Lua callback mapping behaves
 -- like <Cmd> and never leaves it.
 local function take_selection()
@@ -91,15 +91,15 @@ function M.copy_range()
   put(reference(current_file(), take_selection()))
 end
 
--- For somewhere that knows a path the buffer does not, such as the node under
--- the cursor in a file tree. Directories are as referenceable as files: Claude
+-- for somewhere that knows a path the buffer does not, such as the node under
+-- the cursor in a file tree. directories are as referenceable as files: Claude
 -- stats the path and lists it rather than reading it.
 function M.copy_path(path)
   put(reference(path))
 end
 
--- The reference and the lines themselves, for a question that is easier to ask
--- with the code in front of it than with a pointer to it. The fence is grown
+-- the reference and the lines themselves, for a question that is easier to ask
+-- with the code in front of it than with a pointer to it. the fence is grown
 -- past the longest backtick run in the selection, so copying a markdown file
 -- cannot close the block early.
 function M.copy_range_with_lines()
