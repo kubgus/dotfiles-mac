@@ -31,7 +31,7 @@ return {
 
             local function copy_reference()
                 local node = api.tree.get_node_under_cursor()
-                require("kubgus.util.claude").copy_path(node and node.absolute_path)
+                require("kubgus.util.references").copy_path(node and node.absolute_path)
             end
 
             -- no selection exists here, so the capitalised one has nothing
@@ -39,7 +39,7 @@ return {
             for _, lhs in ipairs({ "<leader>ac", "<leader>aC" }) do
                 vim.keymap.set("n", lhs, copy_reference, {
                     buffer = bufnr,
-                    desc = "Copy Claude reference to this node",
+                    desc = "Copy reference to this node",
                 })
             end
 

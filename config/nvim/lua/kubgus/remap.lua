@@ -3,7 +3,7 @@ vim.g.mapleader = " "
 
 -- what the mappings below call. anything with a body worth reading lives in
 -- kubgus.util; this file is the keys and nothing else.
-local claude = require("kubgus.util.claude")
+local references = require("kubgus.util.references")
 local richtext = require("kubgus.util.richtext")
 
 -- move the visual selection up/down a line and re-indent it
@@ -41,10 +41,10 @@ vim.keymap.set("v", "<leader>mc", richtext.copy_selection, { desc = "Copy select
 -- copy a Claude Code @-reference to this file, for pasting into a prompt.
 -- capitalised, the selected lines ride along with it; in normal mode, where
 -- there is no selection to send, the two are the same.
-vim.keymap.set("n", "<leader>ac", claude.copy_reference, { desc = "Copy Claude reference to this file" })
-vim.keymap.set("v", "<leader>ac", claude.copy_range, { desc = "Copy Claude reference to the selected lines" })
-vim.keymap.set("n", "<leader>aC", claude.copy_reference, { desc = "Copy Claude reference to this file" })
-vim.keymap.set("v", "<leader>aC", claude.copy_range_with_lines, { desc = "Copy Claude reference and the selected lines" })
+vim.keymap.set("n", "<leader>ac", references.copy_reference, { desc = "Copy reference to this file" })
+vim.keymap.set("v", "<leader>ac", references.copy_range, { desc = "Copy reference to the selected lines" })
+vim.keymap.set("n", "<leader>aC", references.copy_reference, { desc = "Copy reference to this file" })
+vim.keymap.set("v", "<leader>aC", references.copy_range_with_lines, { desc = "Copy reference and the selected lines" })
 
 -- this is going to get me cancelled
 --vim.keymap.set("i", "<C-c>", "<Esc>")
