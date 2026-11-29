@@ -7,14 +7,13 @@ local augroup = vim.api.nvim_create_augroup
 local kubgus_group = augroup('Kubgus', {})
 
 local autocmd = vim.api.nvim_create_autocmd
-local yank_group = augroup('HighlightYank', {})
 
 -- Briefly highlight text that was just yanked
 autocmd('TextYankPost', {
-    group = yank_group,
+    group = kubgus_group,
     pattern = '*',
     callback = function()
-        vim.highlight.on_yank({
+        vim.hl.on_yank({
             higroup = 'IncSearch',
             timeout = 40,
         })
