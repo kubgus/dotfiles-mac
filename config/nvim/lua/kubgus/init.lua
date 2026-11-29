@@ -4,7 +4,7 @@ require("kubgus.lazy_init")
 require("kubgus.live_reload").setup()
 
 local augroup = vim.api.nvim_create_augroup
-local KubgusGroup = augroup('Kubgus', {})
+local kubgus_group = augroup('Kubgus', {})
 
 local autocmd = vim.api.nvim_create_autocmd
 local yank_group = augroup('HighlightYank', {})
@@ -23,7 +23,7 @@ autocmd('TextYankPost', {
 
 -- Strip trailing whitespace on every save
 autocmd('BufWritePre', {
-    group = KubgusGroup,
+    group = kubgus_group,
     pattern = "*",
     command = [[%s/\s\+$//e]],
 })

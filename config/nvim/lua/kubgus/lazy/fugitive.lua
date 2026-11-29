@@ -5,13 +5,13 @@ return {
         { "<leader>gs", vim.cmd.Git, desc = "Fugitive: Git status" },
     },
     config = function()
-        local Kubgus_Fugitive = vim.api.nvim_create_augroup("Kubgus_Fugitive", {})
+        local fugitive_group = vim.api.nvim_create_augroup("KubgusFugitive", {})
 
         local autocmd = vim.api.nvim_create_autocmd
 
         -- Add push/pull mappings only inside the fugitive status buffer
         autocmd("BufWinEnter", {
-            group = Kubgus_Fugitive,
+            group = fugitive_group,
             pattern = "*",
             callback = function()
                 if vim.bo.ft ~= "fugitive" then
