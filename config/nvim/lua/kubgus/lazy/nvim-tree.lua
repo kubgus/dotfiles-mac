@@ -63,14 +63,14 @@ return {
 
             vim.keymap.set("n", "A", create_with_epoch, {
                 buffer = bufnr,
-                desc = "Create file or directory with an epoch prefix",
+                desc = "Create Epoch-Prefixed File Or Directory",
             })
 
             vim.keymap.set("n", "T", function()
                 require("kubgus.util.tree_metric").toggle()
             end, {
                 buffer = bufnr,
-                desc = "Toggle line counts",
+                desc = "Toggle Line Counts",
             })
         end,
         sort = {
