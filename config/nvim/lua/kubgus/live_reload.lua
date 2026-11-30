@@ -157,7 +157,14 @@ local function report(buf, hunks)
         added = added + h[4]
     end
     local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":~:.")
-    vim.notify(("Reloaded %s  +%d -%d"):format(name, added, removed))
+    local ok, fidget = pcall(require, "fidget")
+    if ok then
+        fidget.notify(("Reloaded %s"):format(name), vim.log.levels.INFO, {
+            annote = ("+%d -%d"):format(added, removed),
+        })
+    else
+        vim.notify(("Reloaded %s  +%d -%d"):format(name, added, removed))
+    end
 end
 
 local function on_changed_shell_post(args)
