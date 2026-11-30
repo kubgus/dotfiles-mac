@@ -117,17 +117,6 @@ local function render(cell)
   return { glyph, cell.is_selected and { edge_group(color), "KubgusTsOverviewSelected" } or edge_group(color) }
 end
 
--- the columns right of the longest label that the busiest row's lines take
-function M.measure(nets)
-  local count = {}
-  for _, net in ipairs(nets) do
-    for _, row in ipairs({ net.source, unpack(net.targets) }) do
-      count[row] = (count[row] or 0) + 1
-    end
-  end
-  return math.max(0, unpack(vim.tbl_values(count))) * 2 + 1
-end
-
 -- column 0 is the first one right of the longest label; a row's own label
 -- ends slack[row] columns before that, so its stubs start at -slack[row]
 ---@return table<integer, { col: integer, chunks: string[][] }> lines row -> virtual text from col

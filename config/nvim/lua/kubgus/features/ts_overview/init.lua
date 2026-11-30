@@ -113,31 +113,25 @@ end
 local MAX_PREVIEW_WIDTH = 80
 local MIN_SIDE_BY_SIDE_SCREEN = 80
 
--- the list and the code side by side, past a one-column gap; the code takes
--- at most 80 columns. the list is as wide as its labels and the busiest row's
--- arrows, so it never moves as the cursor does - unless that leaves the code
--- under 80 columns, when it narrows to the arrows on show (gutter_width) and
--- the code widens and narrows with it. on a screen under 80 columns the code
--- goes above the list, as in telescope's vertical layout. each border adds a
--- column or a row on both sides, and the caret column adds two.
+-- the list and the code side by side, past a one-column gap. the code takes
+-- 80 columns and the list the rest, unless the labels and the arrows on show
+-- (gutter_width) need more; then the code gives up what the list needs. on a
+-- screen under 80 columns the code goes above the list, as in telescope's
+-- vertical layout. each border adds a column or a row on both sides, and the
+-- caret column adds two.
 local function place_windows(view, gutter_width)
   local width, height = math.floor(vim.o.columns * 0.9), math.floor(vim.o.lines * 0.8)
-  local row = math.floor((vim.o.lines - height) / 2) - 1
-  local list_width = view.label_width + 1 + view.max_gutter + 2
+  local row, col = math.floor((vim.o.lines - height) / 2) - 1, math.floor((vim.o.columns - width) / 2)
   local list, preview
   if vim.o.columns < MIN_SIDE_BY_SIDE_SCREEN then
-    local col = math.floor((vim.o.columns - width) / 2)
     local preview_height = math.floor((height - 2) / 2)
     preview = { row = row, col = col, width = width - 2, height = preview_height }
     list = { row = row + preview_height + 2, col = col, width = width - 2, height = height - 2 - preview_height }
   else
-    if width - list_width - 5 < MAX_PREVIEW_WIDTH then
-      list_width = view.label_width + 1 + gutter_width + 2
-    end
-    local preview_width = math.max(math.min(width - list_width - 5, MAX_PREVIEW_WIDTH), 1)
-    local col = math.floor((vim.o.columns - (list_width + preview_width + 5)) / 2)
+    local needed = view.label_width + 1 + gutter_width + 2
+    local list_width = math.max(width - MAX_PREVIEW_WIDTH - 5, needed)
     list = { row = row, col = col, width = list_width, height = height }
-    preview = { row = row, col = col + list_width + 3, width = preview_width, height = height }
+    preview = { row = row, col = col + list_width + 3, width = math.max(width - list_width - 5, 1), height = height }
   end
   vim.api.nvim_win_set_config(view.win, vim.tbl_extend("force", list, { relative = "editor" }))
   vim.api.nvim_win_set_config(view.preview_win, vim.tbl_extend("force", preview, { relative = "editor" }))
@@ -265,7 +259,6 @@ local function render(view, layout, nets)
   view.slack = vim.tbl_map(function(width)
     return view.label_width - width
   end, widths)
-  view.max_gutter = graph.measure(nets)
   draw_edges(view)
 end
 
