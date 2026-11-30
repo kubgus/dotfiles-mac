@@ -94,8 +94,20 @@ local function draw_stubs(canvas, net, index, slack)
   return starts
 end
 
--- a selected edge shows by its two ends, inverted: the first cell of the
--- source's stub and the arrowhead
+-- marks the cells of the one edge from source to target, in the net on track:
+-- both stubs and the stretch of line between them
+local function mark_edge(canvas, track, edge, starts)
+  for _, row in ipairs({ edge.source, edge.target }) do
+    for col = starts[row], track do
+      canvas[row][col].is_selected = true
+    end
+  end
+  for row = math.min(edge.source, edge.target), math.max(edge.source, edge.target) do
+    canvas[row][track].is_selected = true
+  end
+end
+
+-- the cells of a selected edge are inverted
 local function render(cell)
   local glyph, color = "◀", cell.arrow
   if not cell.arrow then
@@ -170,8 +182,7 @@ function M.draw(nets, focus, slack, selected)
   for index, net in ipairs(shown) do
     local starts = draw_stubs(canvas, net, index, slack)
     if selected and net.source == selected.source and vim.list_contains(net.targets, selected.target) then
-      canvas[selected.source][starts[selected.source]].is_selected = true
-      canvas[selected.target][starts[selected.target]].is_selected = true
+      mark_edge(canvas, index * 2, selected, starts)
     end
   end
 
