@@ -99,6 +99,8 @@ return {
         filters = {
             dotfiles = false, -- show dotfiles (toggle with H)
             git_ignored = false, -- show gitignored files (toggle with I)
+            -- hide test files (toggle with U); Vim regexes on the name
+            custom = { "\\.test\\.", "\\.spec\\.", "_test\\.", "^test_" },
         },
         renderer = {
             group_empty = false,
