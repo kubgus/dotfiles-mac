@@ -117,25 +117,6 @@ local function render(cell)
   return { glyph, cell.is_selected and { edge_group(color), "KubgusTsOverviewSelected" } or edge_group(color) }
 end
 
--- the edges of focus, ordered by the row at their other end: "from" the rows
--- focus uses, or "to" the rows that use it
-function M.list_edges(nets, focus, kind)
-  local edges = {}
-  for _, net in ipairs(nets) do
-    if kind == "from" and vim.list_contains(net.targets, focus) then
-      table.insert(edges, { source = net.source, target = focus, other = net.source })
-    elseif kind == "to" and net.source == focus then
-      vim.list_extend(edges, vim.tbl_map(function(target)
-        return { source = focus, target = target, other = target }
-      end, net.targets))
-    end
-  end
-  table.sort(edges, function(a, b)
-    return a.other < b.other
-  end)
-  return edges
-end
-
 -- the columns right of the longest label that the busiest row's lines take
 function M.measure(nets)
   local count = {}
@@ -151,6 +132,7 @@ end
 -- ends slack[row] columns before that, so its stubs start at -slack[row]
 ---@return table<integer, { col: integer, chunks: string[][] }> lines row -> virtual text from col
 ---@return integer width the columns right of column 0 that the tracks take
+---@return table[] heads the edges, as { source, target, other }, in the reading order of their arrowheads
 function M.draw(nets, focus, slack, selected)
   -- of what focus uses, only the line to focus
   local outgoing, shown = nil, {}
@@ -175,16 +157,27 @@ function M.draw(nets, focus, slack, selected)
   end
 
   -- a blank column between tracks keeps them apart, so net i runs in column 2i
-  local canvas = {}
+  local canvas, heads = {}, {}
   for index, net in ipairs(shown) do
     draw_line(canvas, net, index)
   end
   for index, net in ipairs(shown) do
     local starts = draw_stubs(canvas, net, index, slack)
+    for _, target in ipairs(net.targets) do
+      local other = target == focus and net.source or target
+      table.insert(heads, { source = net.source, target = target, other = other, col = starts[target] })
+    end
     if selected and net.source == selected.source and vim.list_contains(net.targets, selected.target) then
       mark_edge(canvas, index * 2, selected, starts)
     end
   end
+  -- top to bottom, and along a row left to right
+  table.sort(heads, function(a, b)
+    if a.target ~= b.target then
+      return a.target < b.target
+    end
+    return a.col < b.col
+  end)
 
   local width = #shown * 2 + 1
   local lines = {}
@@ -196,7 +189,7 @@ function M.draw(nets, focus, slack, selected)
     end
     lines[row] = { col = first, chunks = chunks }
   end
-  return lines, width
+  return lines, width, heads
 end
 
 return M

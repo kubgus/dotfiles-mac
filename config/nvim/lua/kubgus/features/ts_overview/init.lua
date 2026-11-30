@@ -100,15 +100,8 @@ local function show_preview(view, target)
   end)
 end
 
--- the selected arrow, if any. its position counts out from the row: left
--- through the arrows from what the row uses, right through those to what uses it
 local function find_selected_edge(view)
-  local selection = view.selection
-  if not selection then
-    return nil
-  end
-  local kind = selection.position < 0 and "from" or "to"
-  return graph.list_edges(view.nets, selection.focus, kind)[math.abs(selection.position)]
+  return view.selection and view.selection.edge
 end
 
 -- the row whose arrows are drawn: the one an arrow was selected from, or else
@@ -168,15 +161,14 @@ local function copy_reference(view, with_lines)
   end
 end
 
--- h and l move one arrow further out to that side, or back toward the row
+-- l and h step forward and back through the arrowheads of the focus row in
+-- reading order, top to bottom and along a row left to right. past either end
+-- they come back to the row itself, and then go round again.
 local function step_arrow(view, delta)
   local focus = find_focus(view)
-  local position = (view.selection and view.selection.position or 0) + delta
-  local kind = position < 0 and "from" or "to"
-  if position ~= 0 and not graph.list_edges(view.nets, focus, kind)[math.abs(position)] then
-    return
-  end
-  set_selection(view, position ~= 0 and { focus = focus, position = position } or nil)
+  local _, _, heads = graph.draw(view.nets, focus, view.slack)
+  local index = ((view.selection and view.selection.index or 0) + delta) % (#heads + 1)
+  set_selection(view, index > 0 and { focus = focus, index = index, edge = heads[index] } or nil)
 end
 
 -- j and k always move from the focus row, and leave any selected arrow
