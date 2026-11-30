@@ -111,9 +111,15 @@ local function find_selected_edge(view)
   return graph.list_edges(view.nets, selection.focus, kind)[math.abs(selection.position)]
 end
 
--- with an arrow selected, its ends stand out and the preview shows its other end
+-- the row whose arrows are drawn: the one an arrow was selected from, or else
+-- the cursor's
+local function find_focus(view)
+  return view.selection and view.selection.focus or vim.api.nvim_win_get_cursor(view.win)[1]
+end
+
+-- with an arrow selected, its path stands out and the preview shows its other end
 local function draw_edges(view)
-  local focus = vim.api.nvim_win_get_cursor(view.win)[1]
+  local focus = find_focus(view)
   local edge = find_selected_edge(view)
   vim.api.nvim_buf_clear_namespace(view.buf, edges_ns, 0, -1)
   for row, line in pairs(graph.draw(view.nets, focus, view.slack, edge)) do
@@ -138,11 +144,20 @@ local function draw_edges(view)
   end
 end
 
+-- sets or clears the selected arrow. the cursor goes to the highlighted row,
+-- so the list scrolls to it, while the arrows stay those of the focus row
+local function set_selection(view, selection)
+  local focus = find_focus(view)
+  view.selection = selection
+  local edge = find_selected_edge(view)
+  vim.api.nvim_win_set_cursor(view.win, { edge and edge.other or focus, 0 })
+  draw_edges(view)
+end
+
 -- a reference to the code of the highlighted row, the code itself along with
 -- it when with_lines; a file that uses the exports is referenced whole
 local function copy_reference(view, with_lines)
-  local edge = find_selected_edge(view)
-  local target = view.rows[edge and edge.other or vim.api.nvim_win_get_cursor(view.win)[1]].target
+  local target = view.rows[vim.api.nvim_win_get_cursor(view.win)[1]].target
   local path = target and (target.file or vim.api.nvim_buf_get_name(view.source_buf))
   if not target or target.file then
     references.copy_path(path)
@@ -155,28 +170,25 @@ end
 
 -- h and l move one arrow further out to that side, or back toward the row
 local function step_arrow(view, delta)
-  local focus = vim.api.nvim_win_get_cursor(view.win)[1]
+  local focus = find_focus(view)
   local position = (view.selection and view.selection.position or 0) + delta
   local kind = position < 0 and "from" or "to"
   if position ~= 0 and not graph.list_edges(view.nets, focus, kind)[math.abs(position)] then
     return
   end
-  view.selection = position ~= 0 and { focus = focus, position = position } or nil
-  draw_edges(view)
+  set_selection(view, position ~= 0 and { focus = focus, position = position } or nil)
 end
 
--- j and k always move between rows, and leave any selected arrow
+-- j and k always move from the focus row, and leave any selected arrow
 local function move_row(view, motion)
-  view.selection = nil
+  set_selection(view, nil)
   vim.cmd.normal({ args = { vim.v.count1 .. motion }, bang = true })
   draw_edges(view)
 end
 
--- <CR> on an arrow goes to the row at its other end
+-- <CR> on an arrow makes the row at its other end, where the cursor is, the focus
 local function follow_edge(view)
-  local edge = find_selected_edge(view)
   view.selection = nil
-  vim.api.nvim_win_set_cursor(view.win, { edge.other, 0 })
   draw_edges(view)
 end
 
@@ -277,8 +289,7 @@ local function open_view(source_buf)
   map("q", function() close(view) end, "Close the overview")
   map("<Esc>", function()
     if view.selection then
-      view.selection = nil
-      draw_edges(view)
+      set_selection(view, nil)
     else
       close(view)
     end
@@ -307,8 +318,10 @@ local function open_view(source_buf)
       vim.api.nvim_win_call(view.win, function()
         vim.fn.winrestview({ col = 0, leftcol = 0 })
       end)
-      -- a move by any other means leaves the arrows
-      if view.selection and view.selection.focus ~= vim.api.nvim_win_get_cursor(view.win)[1] then
+      -- with an arrow selected the cursor sits on its other end; a move by any
+      -- other means leaves the arrows
+      local edge = find_selected_edge(view)
+      if edge and edge.other ~= vim.api.nvim_win_get_cursor(view.win)[1] then
         view.selection = nil
       end
       draw_edges(view)
