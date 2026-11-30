@@ -5,7 +5,6 @@ return {
         "williamboman/mason.nvim",           -- installer for LSP servers/tools
         "williamboman/mason-lspconfig.nvim", -- bridge between mason and lspconfig
         "hrsh7th/cmp-nvim-lsp",              -- advertises completion capabilities to servers
-        "j-hui/fidget.nvim",                 -- LSP progress notifications
         "folke/neodev.nvim",                 -- Lua LS support for the Neovim API
     },
     config = function()
@@ -19,9 +18,6 @@ return {
             cmp_lsp.default_capabilities()
         )
 
-        require("fidget").setup({
-            notification = { override_vim_notify = true }, -- route every vim.notify through fidget
-        })
         require("neodev").setup({}) -- must run before lua_ls is configured
         require("mason").setup({})
         require("mason-lspconfig").setup({
