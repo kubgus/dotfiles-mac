@@ -93,23 +93,23 @@ end
 
 -- for somewhere that knows a path the buffer does not, such as the node under
 -- the cursor in a file tree. directories are as referenceable as files: Claude
--- stats the path and lists it rather than reading it.
-function M.copy_path(path)
-  put(reference(path))
+-- stats the path and lists it rather than reading it. first and last, when
+-- given, narrow it to those lines.
+function M.copy_path(path, first, last)
+  put(reference(path, first, last))
 end
 
--- the reference and the lines themselves, for a question that is easier to ask
--- with the code in front of it than with a pointer to it. the fence is grown
--- past the longest backtick run in the selection, so copying a markdown file
--- cannot close the block early.
-function M.copy_range_with_lines()
-  local first, last = take_selection()
-  local ref = reference(current_file(), first, last)
+-- the reference and the lines themselves, read from buf, for a question that
+-- is easier to ask with the code in front of it than with a pointer to it. the
+-- fence is grown past the longest backtick run in the lines, so copying a
+-- markdown file cannot close the block early.
+function M.copy_lines(path, buf, first, last)
+  local ref = reference(path, first, last)
   if not ref then
     return
   end
 
-  local body = table.concat(vim.api.nvim_buf_get_lines(0, first - 1, last, false), "\n")
+  local body = table.concat(vim.api.nvim_buf_get_lines(buf, first - 1, last, false), "\n")
   local longest = 0
   for run in body:gmatch("`+") do
     longest = math.max(longest, #run)
@@ -117,9 +117,14 @@ function M.copy_range_with_lines()
   local fence = string.rep("`", math.max(3, longest + 1))
 
   put(
-    table.concat({ ref, "", fence .. vim.bo.filetype, body, fence }, "\n"),
+    table.concat({ ref, "", fence .. vim.bo[buf].filetype, body, fence }, "\n"),
     ref .. " with " .. (last - first + 1) .. " lines"
   )
+end
+
+function M.copy_range_with_lines()
+  local first, last = take_selection()
+  M.copy_lines(current_file(), 0, first, last)
 end
 
 return M

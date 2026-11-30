@@ -58,6 +58,7 @@ local function add_def(defs, buf, keyword, name, node, export_token, skip)
     export_pos = export_token and pos_of(export_token),
     is_exported = export_token ~= nil,
     top = (export_token or keyword):start() + 1, -- the line the statement starts on
+    last = node:end_() + 1,
     node = node,
     skip = skip, -- the ids of the name nodes it binds, which are not uses
   })
@@ -108,6 +109,7 @@ local function add_import(statement, buf, imports)
     source = text_of(source, buf):sub(2, -2),
     source_pos = pos_of(source),
     lnum = statement:start() + 1,
+    last = statement:end_() + 1,
     names = names,
   })
 end

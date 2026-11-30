@@ -21,7 +21,7 @@ end
 local function add_imports(rows, imports, sources)
   add_row(rows, nil, { "imports", hl = "Title" })
   for _, import in ipairs(imports) do
-    local target = { lnum = import.lnum }
+    local target = { lnum = import.lnum, top = import.lnum, last = import.last }
     add_row(rows, target, "  ", { import.source, pos = import.source_pos, hl = "String" })
     for _, entry in ipairs(import.names) do
       sources[entry.name] = add_row(rows, target, "    ", { entry.name, pos = entry.pos })
@@ -35,7 +35,7 @@ local function add_definitions(rows, defs, sources, row_of)
   for _, def in ipairs(defs) do
     local export = def.is_exported and { "export ", pos = def.export_pos, hl = "@keyword" } or ""
     local kind, name = { def.kind, pos = def.kind_pos }, { def.name, pos = def.name_pos }
-    row_of[def] = add_row(rows, { lnum = def.name_pos[1] + 1, top = def.top }, "  ", export, kind, " ", name)
+    row_of[def] = add_row(rows, { lnum = def.name_pos[1] + 1, top = def.top, last = def.last }, "  ", export, kind, " ", name)
     sources[def.name] = row_of[def]
   end
 end

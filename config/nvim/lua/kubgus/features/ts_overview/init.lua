@@ -8,6 +8,7 @@ local consumers = require("kubgus.features.ts_overview.consumers")
 local graph = require("kubgus.features.ts_overview.graph")
 local outline = require("kubgus.features.ts_overview.outline")
 local rows = require("kubgus.features.ts_overview.rows")
+local references = require("kubgus.features.references")
 
 local M = {}
 
@@ -134,6 +135,21 @@ local function draw_edges(view)
   local target = view.rows[edge and edge.other or focus].target
   if target then
     show_preview(view, target)
+  end
+end
+
+-- a reference to the code of the highlighted row, the code itself along with
+-- it when with_lines; a file that uses the exports is referenced whole
+local function copy_reference(view, with_lines)
+  local edge = find_selected_edge(view)
+  local target = view.rows[edge and edge.other or vim.api.nvim_win_get_cursor(view.win)[1]].target
+  local path = target and (target.file or vim.api.nvim_buf_get_name(view.source_buf))
+  if not target or target.file then
+    references.copy_path(path)
+  elseif with_lines then
+    references.copy_lines(path, view.source_buf, target.top, target.last)
+  else
+    references.copy_path(path, target.top, target.last)
   end
 end
 
@@ -280,6 +296,8 @@ local function open_view(source_buf)
   for keys, motion in pairs({ j = "j", ["<Down>"] = "j", k = "k", ["<Up>"] = "k" }) do
     map(keys, function() move_row(view, motion) end, "Move between rows")
   end
+  map("<leader>ac", function() copy_reference(view, false) end, "Copy reference to this code")
+  map("<leader>aC", function() copy_reference(view, true) end, "Copy reference and this code")
   map("<ScrollWheelLeft>", "<Nop>", "Do not scroll sideways")
   map("<ScrollWheelRight>", "<Nop>", "Do not scroll sideways")
   vim.api.nvim_create_autocmd("CursorMoved", {
