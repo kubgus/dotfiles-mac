@@ -57,23 +57,25 @@ local function draw_line(canvas, net, index)
   end
 end
 
--- the column right of the nearest line a stub from track would cross on row
-local function find_clear_column(canvas, row, track)
+-- the column right of the nearest line a stub from track would cross on row,
+-- or label_col if it crosses none
+local function find_clear_column(canvas, row, track, label_col)
   for col = track - 1, 1, -1 do
     local cell = canvas[row][col]
     if cell and not cell.is_end and bit.band(cell.mask, UP + DOWN) ~= 0 then
       return col + 1
     end
   end
-  return 0
+  return label_col
 end
 
 -- the source's stub reaches its label; a stub to a user ends in an arrowhead
--- before it would cross another line
-local function draw_stubs(canvas, net, index)
+-- at its label, or before it would cross another line
+local function draw_stubs(canvas, net, index, slack)
   local track = index * 2
   for _, row in ipairs({ net.source, unpack(net.targets) }) do
-    local start = row == net.source and 0 or find_clear_column(canvas, row, track)
+    local label_col = -slack[row]
+    local start = row == net.source and label_col or find_clear_column(canvas, row, track, label_col)
     for col = start, track - 1 do
       local cell = cell_at(canvas, row, col)
       cell.mask = bit.bor(cell.mask, LEFT + RIGHT)
@@ -95,8 +97,11 @@ local function render(cell)
   return { GLYPHS[is_crossing and UP + DOWN or cell.mask], edge_group(cell.color) }
 end
 
----@return table<integer, string[][]> chunks row -> virtual text, then the width they take
-function M.draw(nets, focus)
+-- column 0 is the first one right of the longest label; a row's own label
+-- ends slack[row] columns before that, so its stubs start at -slack[row]
+---@return table<integer, { col: integer, chunks: string[][] }> lines row -> virtual text from col
+---@return integer width the columns right of column 0 that the tracks take
+function M.draw(nets, focus, slack)
   -- everything that uses focus, and of what focus uses only the line to focus
   local shown = {}
   for _, net in ipairs(nets) do
@@ -120,18 +125,20 @@ function M.draw(nets, focus)
     draw_line(canvas, net, index)
   end
   for index, net in ipairs(shown) do
-    draw_stubs(canvas, net, index)
+    draw_stubs(canvas, net, index, slack)
   end
 
   local width = #shown * 2 + 1
-  local chunks = {}
+  local lines = {}
   for row, cells in pairs(canvas) do
-    chunks[row] = {}
-    for col = 0, width - 1 do
-      table.insert(chunks[row], cells[col] and render(cells[col]) or { " " })
+    local first = math.min(unpack(vim.tbl_keys(cells)))
+    local chunks = {}
+    for col = first, width - 1 do
+      table.insert(chunks, cells[col] and render(cells[col]) or { " " })
     end
+    lines[row] = { col = first, chunks = chunks }
   end
-  return chunks, width
+  return lines, width
 end
 
 return M

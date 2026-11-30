@@ -42,11 +42,12 @@ end
 
 local function draw_edges(view)
   vim.api.nvim_buf_clear_namespace(view.buf, edges_ns, 0, -1)
-  local chunks, width = graph.draw(view.nets, vim.api.nvim_win_get_cursor(view.win)[1])
-  for row, line in pairs(chunks) do
+  local lines, width = graph.draw(view.nets, vim.api.nvim_win_get_cursor(view.win)[1], view.slack)
+  for row, line in pairs(lines) do
     vim.api.nvim_buf_set_extmark(view.buf, edges_ns, row - 1, 0, {
-      virt_text = line,
-      virt_text_win_col = view.label_width + 1,
+      virt_text = line.chunks,
+      virt_text_win_col = view.label_width + 1 + line.col,
+      hl_mode = "combine", -- keep the cursorline behind the glyphs
     })
   end
   -- the split only widens, so moving the cursor does not make it jump about
@@ -74,7 +75,11 @@ local function render(view, layout, nets)
     end
   end
   view.rows, view.nets = layout, nets
-  view.label_width = math.max(unpack(vim.tbl_map(vim.fn.strdisplaywidth, lines)))
+  local widths = vim.tbl_map(vim.fn.strdisplaywidth, lines)
+  view.label_width = math.max(unpack(widths))
+  view.slack = vim.tbl_map(function(width)
+    return view.label_width - width
+  end, widths)
   draw_edges(view)
 end
 
