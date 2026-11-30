@@ -35,7 +35,7 @@ local function add_definitions(rows, defs, sources, row_of)
   for _, def in ipairs(defs) do
     local export = def.is_exported and { "export ", pos = def.export_pos, hl = "@keyword" } or ""
     local kind, name = { def.kind, pos = def.kind_pos }, { def.name, pos = def.name_pos }
-    row_of[def] = add_row(rows, { lnum = def.name_pos[1] + 1 }, "  ", export, kind, " ", name)
+    row_of[def] = add_row(rows, { lnum = def.name_pos[1] + 1, top = def.top }, "  ", export, kind, " ", name)
     sources[def.name] = row_of[def]
   end
 end

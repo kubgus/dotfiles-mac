@@ -57,6 +57,7 @@ local function add_def(defs, buf, keyword, name, node, export_token, skip)
     name_pos = pos_of(name),
     export_pos = export_token and pos_of(export_token),
     is_exported = export_token ~= nil,
+    top = (export_token or keyword):start() + 1, -- the line the statement starts on
     node = node,
     skip = skip, -- the ids of the name nodes it binds, which are not uses
   })

@@ -1,8 +1,9 @@
--- an overview of a TypeScript file in a split: its imports, everything it
+-- an overview of a TypeScript file in a popup: its imports, everything it
 -- defines at file level, and the other files that use its exports. the row
--- under the cursor shows arrows to what uses it and from what it uses. names
--- and keywords carry the colors the editor gives them. the exports come from
--- the language server, so that section fills in when the answer arrives.
+-- under the cursor shows arrows to what uses it and from what it uses, and the
+-- pane on the right shows its code. names and keywords carry the colors the
+-- editor gives them. the exports come from the language server, so that
+-- section fills in when the answer arrives.
 local consumers = require("kubgus.features.ts_overview.consumers")
 local graph = require("kubgus.features.ts_overview.graph")
 local outline = require("kubgus.features.ts_overview.outline")
@@ -40,21 +41,65 @@ local function color_label(view, row, mark)
   end
 end
 
+-- another file shows as it is open in the editor, or as a highlighted copy
+-- that is wiped with the popup, so previewing loads nothing into the session
+local function find_file_buffer(view, path)
+  local loaded = vim.fn.bufnr(path)
+  if loaded ~= -1 and vim.api.nvim_buf_is_loaded(loaded) then
+    return loaded
+  end
+  if not view.copies[path] then
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.fn.readfile(path))
+    local lang = vim.treesitter.language.get_lang(vim.filetype.match({ filename = path }) or "")
+    if lang then
+      pcall(vim.treesitter.start, buf, lang) -- a file with no parser shows plain
+    end
+    view.copies[path] = buf
+  end
+  return view.copies[path]
+end
+
+local function show_preview(view, target)
+  local buf = target.file and find_file_buffer(view, target.file) or view.source_buf
+  local name = vim.fn.fnamemodify(target.file or vim.api.nvim_buf_get_name(buf), ":.")
+  vim.api.nvim_win_set_buf(view.preview_win, buf)
+  vim.api.nvim_win_set_config(view.preview_win, { title = " " .. name .. " " })
+  vim.wo[view.preview_win].cursorline = true
+  vim.wo[view.preview_win].number = true
+  vim.api.nvim_win_set_cursor(view.preview_win, { target.lnum, 0 })
+  vim.api.nvim_win_call(view.preview_win, function()
+    vim.fn.winrestview({ topline = target.top or math.max(1, target.lnum - 3) })
+  end)
+end
+
 local function draw_edges(view)
+  local focus = vim.api.nvim_win_get_cursor(view.win)[1]
   vim.api.nvim_buf_clear_namespace(view.buf, edges_ns, 0, -1)
-  local lines, width = graph.draw(view.nets, vim.api.nvim_win_get_cursor(view.win)[1], view.slack)
-  for row, line in pairs(lines) do
+  for row, line in pairs(graph.draw(view.nets, focus, view.slack)) do
     vim.api.nvim_buf_set_extmark(view.buf, edges_ns, row - 1, 0, {
       virt_text = line.chunks,
       virt_text_win_col = view.label_width + 1 + line.col,
       hl_mode = "combine", -- keep the cursorline behind the glyphs
     })
   end
-  -- the split only widens, so moving the cursor does not make it jump about
-  local needed = math.min(view.label_width + width + 2, math.floor(vim.o.columns * 0.8))
-  if needed > vim.api.nvim_win_get_width(view.win) then
-    vim.api.nvim_win_set_width(view.win, needed)
+  local target = view.rows[focus].target
+  if target then
+    show_preview(view, target)
   end
+end
+
+-- the list sizes to its content, up to 60% of the popup; the preview takes the rest
+local function place_windows(view, list_width)
+  local width, height = math.floor(vim.o.columns * 0.9), math.floor(vim.o.lines * 0.8)
+  local row, col = math.floor((vim.o.lines - height) / 2) - 1, math.floor((vim.o.columns - width) / 2)
+  list_width = math.min(list_width, math.floor(width * 0.6))
+  local base = { relative = "editor", row = row, height = height }
+  vim.api.nvim_win_set_config(view.win, vim.tbl_extend("force", base, { col = col, width = list_width }))
+  vim.api.nvim_win_set_config(view.preview_win, vim.tbl_extend("force", base, {
+    col = col + list_width + 2,
+    width = width - list_width - 2,
+  }))
 end
 
 local function render(view, layout, nets)
@@ -80,40 +125,66 @@ local function render(view, layout, nets)
   view.slack = vim.tbl_map(function(width)
     return view.label_width - width
   end, widths)
+  place_windows(view, view.label_width + 1 + graph.measure(nets))
   draw_edges(view)
+end
+
+local function close(view)
+  for _, win in ipairs({ view.win, view.preview_win }) do
+    if vim.api.nvim_win_is_valid(win) then
+      vim.api.nvim_win_close(win, true)
+    end
+  end
+  for _, buf in pairs(view.copies) do
+    if vim.api.nvim_buf_is_valid(buf) then
+      vim.api.nvim_buf_delete(buf, { force = true })
+    end
+  end
 end
 
 local function jump(view)
   local target = view.rows[vim.api.nvim_win_get_cursor(view.win)[1]].target
-  if not target or not vim.api.nvim_win_is_valid(view.source_win) then
+  if not target then
     return
   end
+  close(view)
   vim.api.nvim_set_current_win(view.source_win)
   if target.file then
     vim.cmd("edit " .. vim.fn.fnameescape(target.file))
   end
-  vim.api.nvim_win_set_cursor(view.source_win, { target.lnum, 0 })
+  vim.api.nvim_win_set_cursor(0, { target.lnum, 0 })
 end
 
 local function open_view(source_buf)
-  local view = { source_buf = source_buf, source_win = vim.api.nvim_get_current_win() }
-  vim.cmd("botright vnew")
-  view.win, view.buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
-  vim.bo[view.buf].buftype = "nofile"
+  local view = { source_buf = source_buf, source_win = vim.api.nvim_get_current_win(), copies = {} }
+  local config = { relative = "editor", row = 0, col = 0, width = 1, height = 1, border = "rounded" }
+  view.buf = vim.api.nvim_create_buf(false, true)
+  view.preview_win = vim.api.nvim_open_win(source_buf, false, vim.tbl_extend("force", config, { focusable = false }))
+  view.win = vim.api.nvim_open_win(view.buf, true, vim.tbl_extend("force", config, { title = " Overview " }))
   vim.bo[view.buf].bufhidden = "wipe"
-  vim.bo[view.buf].swapfile = false
-  vim.wo[view.win].wrap = false
-  vim.wo[view.win].cursorline = true
+  for option, value in pairs({ wrap = false, cursorline = true, number = false, relativenumber = false, signcolumn = "no" }) do
+    vim.wo[view.win][option] = value
+  end
 
-  vim.keymap.set("n", "q", "<Cmd>close<CR>", { buffer = view.buf, desc = "Close the overview" })
-  vim.keymap.set("n", "<CR>", function()
-    jump(view)
-  end, { buffer = view.buf, desc = "Go to this line in the file" })
+  local function map(lhs, rhs, desc)
+    vim.keymap.set("n", lhs, rhs, { buffer = view.buf, desc = desc })
+  end
+  map("q", function() close(view) end, "Close the overview")
+  map("<Esc>", function() close(view) end, "Close the overview")
+  map("<CR>", function() jump(view) end, "Go to this line")
   vim.api.nvim_create_autocmd("CursorMoved", {
     buffer = view.buf,
     callback = function()
       draw_edges(view)
     end,
+  })
+  -- like a picker, the popup goes when focus leaves it
+  vim.api.nvim_create_autocmd("WinLeave", {
+    buffer = view.buf,
+    once = true,
+    callback = vim.schedule_wrap(function()
+      close(view)
+    end),
   })
   return view
 end
