@@ -1,8 +1,8 @@
 -- draws the edges of one row. a net is a vertical line in its own track
--- right of the labels, a stub from each of its rows to that line, and an
--- arrowhead where a stub meets a row that uses the source. a junction glyph
--- always means a join: where a stub meets a line that does not end on its
--- row, the line is drawn plain and the stub carries on past it.
+-- right of the labels and a stub from each of its rows to that line. a stub
+-- to a row that uses the source ends in an arrowhead, early rather than cross
+-- another line. a junction glyph always means a join: where the source's stub
+-- crosses a line, the line is drawn plain and the stub carries on past it.
 local bit = require("bit")
 
 local M = {}
@@ -39,25 +39,51 @@ local function span_of(net)
   return math.min(unpack(ends)), math.max(unpack(ends)), ends
 end
 
-local function draw_net(cell_at, net, index)
+local function cell_at(canvas, row, col)
+  canvas[row] = canvas[row] or {}
+  canvas[row][col] = canvas[row][col] or { mask = 0 }
+  return canvas[row][col]
+end
+
+local function draw_line(canvas, net, index)
   local top, bottom, ends = span_of(net)
-  local track = index * 2 -- a blank column between tracks keeps them apart
   for row = top, bottom do
-    local cell = cell_at(row, track)
+    local cell = cell_at(canvas, row, index * 2)
     cell.mask = bit.bor(cell.mask, (row > top and UP or 0) + (row < bottom and DOWN or 0))
     cell.color = index -- a line keeps its color where a stub crosses it
   end
   for _, row in ipairs(ends) do
-    for col = 0, track - 1 do
-      local cell = cell_at(row, col)
+    cell_at(canvas, row, index * 2).is_end = true
+  end
+end
+
+-- the column right of the nearest line a stub from track would cross on row
+local function find_clear_column(canvas, row, track)
+  for col = track - 1, 1, -1 do
+    local cell = canvas[row][col]
+    if cell and not cell.is_end and bit.band(cell.mask, UP + DOWN) ~= 0 then
+      return col + 1
+    end
+  end
+  return 0
+end
+
+-- the source's stub reaches its label; a stub to a user ends in an arrowhead
+-- before it would cross another line
+local function draw_stubs(canvas, net, index)
+  local track = index * 2
+  for _, row in ipairs({ net.source, unpack(net.targets) }) do
+    local start = row == net.source and 0 or find_clear_column(canvas, row, track)
+    for col = start, track - 1 do
+      local cell = cell_at(canvas, row, col)
       cell.mask = bit.bor(cell.mask, LEFT + RIGHT)
       cell.color = cell.color or index
     end
-    local corner = cell_at(row, track)
-    corner.mask, corner.is_end = bit.bor(corner.mask, LEFT), true
-  end
-  for _, row in ipairs(net.targets) do
-    cell_at(row, 0).arrow = index
+    local corner = cell_at(canvas, row, track)
+    corner.mask = bit.bor(corner.mask, LEFT)
+    if row ~= net.source then
+      cell_at(canvas, row, start).arrow = index
+    end
   end
 end
 
@@ -88,14 +114,13 @@ function M.draw(nets, focus)
     return a_bottom - a_top < b_bottom - b_top
   end)
 
+  -- a blank column between tracks keeps them apart, so net i runs in column 2i
   local canvas = {}
-  local function cell_at(row, col)
-    canvas[row] = canvas[row] or {}
-    canvas[row][col] = canvas[row][col] or { mask = 0 }
-    return canvas[row][col]
+  for index, net in ipairs(shown) do
+    draw_line(canvas, net, index)
   end
   for index, net in ipairs(shown) do
-    draw_net(cell_at, net, index)
+    draw_stubs(canvas, net, index)
   end
 
   local width = #shown * 2 + 1
