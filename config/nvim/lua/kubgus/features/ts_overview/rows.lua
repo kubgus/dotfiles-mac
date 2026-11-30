@@ -43,7 +43,7 @@ end
 -- returns export name -> the rows of the files that use it
 local function add_exports(rows, exports)
   add_row(rows)
-  add_row(rows, nil, { "exports", hl = "Title" })
+  add_row(rows, nil, { "used by", hl = "Title" })
   local message = exports.message or (#exports.files == 0 and "no other file uses them")
   if message then
     add_row(rows, nil, { "  " .. message, hl = "Comment" })

@@ -119,18 +119,18 @@ local function draw_edges(view)
   end
 end
 
--- the list sizes to its content (and the caret column), up to 60% of the
--- popup; past a one-column gap, the preview takes the rest. each window's
--- border adds a column on both sides.
+-- the list takes the width its labels and the busiest row's arrows need, plus
+-- the caret column, so it never has to scroll sideways; past a one-column gap,
+-- the preview takes the rest. each window's border adds a column on both sides.
 local function place_windows(view, content_width)
   local width, height = math.floor(vim.o.columns * 0.9), math.floor(vim.o.lines * 0.8)
   local row, col = math.floor((vim.o.lines - height) / 2) - 1, math.floor((vim.o.columns - width) / 2)
-  local list_width = math.min(content_width + 2, math.floor(width * 0.6))
+  local list_width = content_width + 2
   local base = { relative = "editor", row = row, height = height }
   vim.api.nvim_win_set_config(view.win, vim.tbl_extend("force", base, { col = col, width = list_width }))
   vim.api.nvim_win_set_config(view.preview_win, vim.tbl_extend("force", base, {
     col = col + list_width + 3,
-    width = width - list_width - 5,
+    width = math.max(width - list_width - 5, 1),
   }))
 end
 
@@ -149,6 +149,15 @@ local function render(view, layout, nets)
   for index, row in ipairs(layout) do
     for _, mark in ipairs(row.marks) do
       color_label(view, index, mark)
+    end
+  end
+  if not view.rows then
+    -- like a picker, start on the first entry, so the preview shows code at once
+    for index, row in ipairs(layout) do
+      if row.target then
+        vim.api.nvim_win_set_cursor(view.win, { index, 0 })
+        break
+      end
     end
   end
   view.rows, view.nets = layout, nets
@@ -199,6 +208,7 @@ local function open_view(source_buf)
   }))
   vim.bo[view.buf].bufhidden = "wipe"
   set_options(view.win, LIST_OPTIONS)
+  set_options(view.preview_win, PREVIEW_OPTIONS)
 
   local function map(lhs, rhs, desc)
     vim.keymap.set("n", lhs, rhs, { buffer = view.buf, desc = desc })
@@ -206,9 +216,15 @@ local function open_view(source_buf)
   map("q", function() close(view) end, "Close the overview")
   map("<Esc>", function() close(view) end, "Close the overview")
   map("<CR>", function() jump(view) end, "Go to this line")
+  map("<ScrollWheelLeft>", "<Nop>", "Do not scroll sideways")
+  map("<ScrollWheelRight>", "<Nop>", "Do not scroll sideways")
   vim.api.nvim_create_autocmd("CursorMoved", {
     buffer = view.buf,
     callback = function()
+      -- the cursor stays in the first column, so the list never scrolls sideways
+      vim.api.nvim_win_call(view.win, function()
+        vim.fn.winrestview({ col = 0, leftcol = 0 })
+      end)
       draw_edges(view)
     end,
   })
