@@ -5,6 +5,7 @@ vim.g.mapleader = " "
 -- kubgus.features; this file is the keys and nothing else.
 local references = require("kubgus.features.references")
 local richtext = require("kubgus.features.richtext")
+local ts_overview = require("kubgus.features.ts_overview")
 
 -- move the visual selection up/down a line and re-indent it
 vim.keymap.set("v", "J", ":m '>+1<CR>gv=gv")
@@ -45,6 +46,10 @@ vim.keymap.set("n", "<leader>ac", references.copy_reference, { desc = "Copy refe
 vim.keymap.set("v", "<leader>ac", references.copy_range, { desc = "Copy reference to the selected lines" })
 vim.keymap.set("n", "<leader>aC", references.copy_reference, { desc = "Copy reference to this file" })
 vim.keymap.set("v", "<leader>aC", references.copy_range_with_lines, { desc = "Copy reference and the selected lines" })
+
+-- outline this TypeScript file: its imports and file-level definitions, with
+-- arrows from each to the definitions that use it
+vim.keymap.set("n", "<leader>tso", ts_overview.open, { desc = "Overview of this TypeScript file" })
 
 -- this is going to get me cancelled
 --vim.keymap.set("i", "<C-c>", "<Esc>")
