@@ -1,6 +1,6 @@
 -- draws the edges of one row. a net is a vertical line in its own track
 -- right of the labels and a stub from each of its rows to that line. a stub
--- to a row that uses the source ends in an arrowhead, early rather than cross
+-- to a row that uses the source ends in an arrowhead, early rather than meet
 -- another line. a junction glyph always means a join: where the source's stub
 -- crosses a line, the line is drawn plain and the stub carries on past it.
 local bit = require("bit")
@@ -57,12 +57,12 @@ local function draw_line(canvas, net, index)
   end
 end
 
--- the column right of the nearest line a stub from track would cross on row,
--- or label_col if it crosses none
+-- the column right of the nearest line a stub from track would meet on row,
+-- whether it crosses or ends there, or label_col if it meets none
 local function find_clear_column(canvas, row, track, label_col)
   for col = track - 1, 1, -1 do
     local cell = canvas[row][col]
-    if cell and not cell.is_end and bit.band(cell.mask, UP + DOWN) ~= 0 then
+    if cell and bit.band(cell.mask, UP + DOWN) ~= 0 then
       return col + 1
     end
   end
@@ -97,16 +97,27 @@ local function render(cell)
   return { GLYPHS[is_crossing and UP + DOWN or cell.mask], edge_group(cell.color) }
 end
 
+-- the columns right of the longest label that the busiest row's lines take
+function M.measure(nets)
+  local count = {}
+  for _, net in ipairs(nets) do
+    for _, row in ipairs({ net.source, unpack(net.targets) }) do
+      count[row] = (count[row] or 0) + 1
+    end
+  end
+  return math.max(0, unpack(vim.tbl_values(count))) * 2 + 1
+end
+
 -- column 0 is the first one right of the longest label; a row's own label
 -- ends slack[row] columns before that, so its stubs start at -slack[row]
 ---@return table<integer, { col: integer, chunks: string[][] }> lines row -> virtual text from col
 ---@return integer width the columns right of column 0 that the tracks take
 function M.draw(nets, focus, slack)
-  -- everything that uses focus, and of what focus uses only the line to focus
-  local shown = {}
+  -- of what focus uses, only the line to focus
+  local outgoing, shown = nil, {}
   for _, net in ipairs(nets) do
     if net.source == focus then
-      table.insert(shown, net)
+      outgoing = net
     elseif vim.list_contains(net.targets, focus) then
       table.insert(shown, { source = net.source, targets = { focus } })
     end
@@ -118,6 +129,11 @@ function M.draw(nets, focus, slack)
     local b_top, b_bottom = span_of(b)
     return a_bottom - a_top < b_bottom - b_top
   end)
+  -- the stub of focus must reach its label, so its line takes the first track
+  -- and the arrows into focus stop short of it rather than run over that stub
+  if outgoing then
+    table.insert(shown, 1, outgoing)
+  end
 
   -- a blank column between tracks keeps them apart, so net i runs in column 2i
   local canvas = {}
