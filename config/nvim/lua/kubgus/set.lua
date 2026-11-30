@@ -28,7 +28,7 @@ vim.opt.isfname:append("@-@")
 
 vim.opt.updatetime = 50
 
-vim.opt.colorcolumn = "96"
+vim.opt.colorcolumn = "80"
 
 -- netrw (the built-in file explorer) appearance
 vim.g.netrw_browse_split = 0 -- open selected files in the current window
