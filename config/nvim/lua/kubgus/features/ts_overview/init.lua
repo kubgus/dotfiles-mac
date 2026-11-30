@@ -122,10 +122,15 @@ local function draw_edges(view)
       hl_mode = "combine", -- keep the cursorline behind the glyphs
     })
   end
+  -- the caret stays on the row; the selection highlight follows the arrow
   vim.api.nvim_buf_set_extmark(view.buf, edges_ns, focus - 1, 0, {
     sign_text = ">",
     sign_hl_group = "TelescopeSelectionCaret",
   })
+  vim.wo[view.win].cursorline = edge == nil
+  if edge then
+    vim.api.nvim_buf_set_extmark(view.buf, edges_ns, edge.other - 1, 0, { line_hl_group = "TelescopeSelection" })
+  end
   local target = view.rows[edge and edge.other or focus].target
   if target then
     show_preview(view, target)
