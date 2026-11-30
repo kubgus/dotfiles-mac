@@ -111,27 +111,28 @@ local function find_focus(view)
 end
 
 local MAX_PREVIEW_WIDTH = 80
-local MIN_SIDE_BY_SIDE_SCREEN = 80
+local MIN_PREVIEW_WIDTH = 40
+local MIN_SIDE_BY_SIDE_SCREEN = 81
 
 -- the list and the code side by side, past a one-column gap. the code takes
 -- 80 columns and the list the rest, unless the labels and the arrows on show
--- (gutter_width) need more; then the code gives up what the list needs. on a
--- screen under 80 columns the code goes above the list, as in telescope's
--- vertical layout. each border adds a column or a row on both sides, and the
--- caret column adds two.
+-- (gutter_width) need more; then the code gives up what the list needs. when
+-- that leaves the code under 40 columns, or the screen is 80 columns or less,
+-- the code goes above the list, as in telescope's vertical layout. each border
+-- adds a column or a row on both sides, and the caret column adds two.
 local function place_windows(view, gutter_width)
   local width, height = math.floor(vim.o.columns * 0.9), math.floor(vim.o.lines * 0.8)
   local row, col = math.floor((vim.o.lines - height) / 2) - 1, math.floor((vim.o.columns - width) / 2)
+  local list_width = math.max(width - MAX_PREVIEW_WIDTH - 5, view.label_width + 1 + gutter_width + 2)
+  local preview_width = width - list_width - 5
   local list, preview
-  if vim.o.columns < MIN_SIDE_BY_SIDE_SCREEN then
+  if vim.o.columns < MIN_SIDE_BY_SIDE_SCREEN or preview_width < MIN_PREVIEW_WIDTH then
     local preview_height = math.floor((height - 2) / 2)
     preview = { row = row, col = col, width = width - 2, height = preview_height }
     list = { row = row + preview_height + 2, col = col, width = width - 2, height = height - 2 - preview_height }
   else
-    local needed = view.label_width + 1 + gutter_width + 2
-    local list_width = math.max(width - MAX_PREVIEW_WIDTH - 5, needed)
     list = { row = row, col = col, width = list_width, height = height }
-    preview = { row = row, col = col + list_width + 3, width = math.max(width - list_width - 5, 1), height = height }
+    preview = { row = row, col = col + list_width + 3, width = preview_width, height = height }
   end
   vim.api.nvim_win_set_config(view.win, vim.tbl_extend("force", list, { relative = "editor" }))
   vim.api.nvim_win_set_config(view.preview_win, vim.tbl_extend("force", preview, { relative = "editor" }))
