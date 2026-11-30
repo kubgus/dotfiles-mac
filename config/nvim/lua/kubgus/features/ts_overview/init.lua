@@ -184,11 +184,11 @@ local function follow_edge(view)
   draw_edges(view)
 end
 
-local MIN_PREVIEW_WIDTH = 80
+local MIN_PREVIEW_WIDTH = 60
 
 -- the list takes the width its labels and the busiest row's arrows need, plus
 -- the caret column, so it never has to scroll sideways; past a one-column gap,
--- the preview takes the rest. when that leaves the code under 80 columns, the
+-- the preview takes the rest. when that leaves the code under 60 columns, the
 -- preview goes above the list instead, as in telescope's vertical layout. each
 -- window's border adds a column or a row on both sides.
 local function place_windows(view, content_width)
