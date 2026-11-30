@@ -70,9 +70,11 @@ local function find_clear_column(canvas, row, track, label_col)
 end
 
 -- the source's stub reaches its label; a stub to a user ends in an arrowhead
--- at its label, or before it would cross another line
+-- at its label, or before it would cross another line. returns row -> the
+-- column each stub starts in.
 local function draw_stubs(canvas, net, index, slack)
   local track = index * 2
+  local starts = {}
   for _, row in ipairs({ net.source, unpack(net.targets) }) do
     local label_col = -slack[row]
     local start = row == net.source and label_col or find_clear_column(canvas, row, track, label_col)
@@ -86,15 +88,50 @@ local function draw_stubs(canvas, net, index, slack)
     if row ~= net.source then
       cell_at(canvas, row, start).arrow = index
     end
+    starts[row] = start
+  end
+  return starts
+end
+
+-- marks the cells of the one edge from source to target, in the net on track
+local function mark_edge(canvas, track, edge, starts)
+  for _, row in ipairs({ edge.source, edge.target }) do
+    for col = starts[row], track do
+      canvas[row][col].is_selected = true
+    end
+  end
+  for row = math.min(edge.source, edge.target), math.max(edge.source, edge.target) do
+    canvas[row][track].is_selected = true
   end
 end
 
-local function render(cell)
-  if cell.arrow then
-    return { "◀", edge_group(cell.arrow) }
+-- with an edge selected, every other cell is dimmed
+local function render(cell, has_selection)
+  local glyph, color = "◀", cell.arrow
+  if not cell.arrow then
+    local is_crossing = not cell.is_end and bit.band(cell.mask, UP + DOWN) ~= 0
+    glyph, color = GLYPHS[is_crossing and UP + DOWN or cell.mask], cell.color
   end
-  local is_crossing = not cell.is_end and bit.band(cell.mask, UP + DOWN) ~= 0
-  return { GLYPHS[is_crossing and UP + DOWN or cell.mask], edge_group(cell.color) }
+  return { glyph, (has_selection and not cell.is_selected) and "NonText" or edge_group(color) }
+end
+
+-- the edges of focus, ordered by the row at their other end: "from" the rows
+-- focus uses, or "to" the rows that use it
+function M.list_edges(nets, focus, kind)
+  local edges = {}
+  for _, net in ipairs(nets) do
+    if kind == "from" and vim.list_contains(net.targets, focus) then
+      table.insert(edges, { source = net.source, target = focus, other = net.source })
+    elseif kind == "to" and net.source == focus then
+      vim.list_extend(edges, vim.tbl_map(function(target)
+        return { source = focus, target = target, other = target }
+      end, net.targets))
+    end
+  end
+  table.sort(edges, function(a, b)
+    return a.other < b.other
+  end)
+  return edges
 end
 
 -- the columns right of the longest label that the busiest row's lines take
@@ -112,7 +149,7 @@ end
 -- ends slack[row] columns before that, so its stubs start at -slack[row]
 ---@return table<integer, { col: integer, chunks: string[][] }> lines row -> virtual text from col
 ---@return integer width the columns right of column 0 that the tracks take
-function M.draw(nets, focus, slack)
+function M.draw(nets, focus, slack, selected)
   -- of what focus uses, only the line to focus
   local outgoing, shown = nil, {}
   for _, net in ipairs(nets) do
@@ -141,7 +178,10 @@ function M.draw(nets, focus, slack)
     draw_line(canvas, net, index)
   end
   for index, net in ipairs(shown) do
-    draw_stubs(canvas, net, index, slack)
+    local starts = draw_stubs(canvas, net, index, slack)
+    if selected and net.source == selected.source and vim.list_contains(net.targets, selected.target) then
+      mark_edge(canvas, index * 2, selected, starts)
+    end
   end
 
   local width = #shown * 2 + 1
@@ -150,7 +190,7 @@ function M.draw(nets, focus, slack)
     local first = math.min(unpack(vim.tbl_keys(cells)))
     local chunks = {}
     for col = first, width - 1 do
-      table.insert(chunks, cells[col] and render(cells[col]) or { " " })
+      table.insert(chunks, cells[col] and render(cells[col], selected ~= nil) or { " " })
     end
     lines[row] = { col = first, chunks = chunks }
   end

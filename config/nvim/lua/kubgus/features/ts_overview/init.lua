@@ -99,10 +99,13 @@ local function show_preview(view, target)
   end)
 end
 
+-- with an arrow selected, its line stands out and the preview shows its other end
 local function draw_edges(view)
   local focus = vim.api.nvim_win_get_cursor(view.win)[1]
+  local selection = view.selection
+  local edge = selection and selection.edges[selection.index]
   vim.api.nvim_buf_clear_namespace(view.buf, edges_ns, 0, -1)
-  for row, line in pairs(graph.draw(view.nets, focus, view.slack)) do
+  for row, line in pairs(graph.draw(view.nets, focus, view.slack, edge)) do
     vim.api.nvim_buf_set_extmark(view.buf, edges_ns, row - 1, 0, {
       virt_text = line.chunks,
       virt_text_win_col = view.label_width + 1 + line.col,
@@ -113,10 +116,47 @@ local function draw_edges(view)
     sign_text = ">",
     sign_hl_group = "TelescopeSelectionCaret",
   })
-  local target = view.rows[focus].target
+  local target = view.rows[edge and edge.other or focus].target
   if target then
     show_preview(view, target)
   end
+end
+
+-- h selects the arrows from what the row uses, l the arrows to what uses it;
+-- the opposite key goes back to the rows
+local function select_edges(view, kind)
+  if view.selection then
+    if view.selection.kind ~= kind then
+      view.selection = nil
+      draw_edges(view)
+    end
+    return
+  end
+  local focus = vim.api.nvim_win_get_cursor(view.win)[1]
+  local edges = graph.list_edges(view.nets, focus, kind)
+  if #edges > 0 then
+    view.selection = { kind = kind, focus = focus, edges = edges, index = 1 }
+    draw_edges(view)
+  end
+end
+
+-- j and k move between the selected arrows, or between rows when none is
+local function step(view, delta, motion)
+  local selection = view.selection
+  if not selection then
+    vim.cmd.normal({ args = { vim.v.count1 .. motion }, bang = true })
+    return
+  end
+  selection.index = math.min(math.max(selection.index + delta, 1), #selection.edges)
+  draw_edges(view)
+end
+
+-- <CR> on an arrow goes to the row at its other end
+local function follow_edge(view)
+  local selection = view.selection
+  view.selection = nil
+  vim.api.nvim_win_set_cursor(view.win, { selection.edges[selection.index].other, 0 })
+  draw_edges(view)
 end
 
 -- the list takes the width its labels and the busiest row's arrows need, plus
@@ -214,8 +254,27 @@ local function open_view(source_buf)
     vim.keymap.set("n", lhs, rhs, { buffer = view.buf, desc = desc })
   end
   map("q", function() close(view) end, "Close the overview")
-  map("<Esc>", function() close(view) end, "Close the overview")
-  map("<CR>", function() jump(view) end, "Go to this line")
+  map("<Esc>", function()
+    if view.selection then
+      view.selection = nil
+      draw_edges(view)
+    else
+      close(view)
+    end
+  end, "Leave the arrows, or close the overview")
+  map("<CR>", function()
+    if view.selection then
+      follow_edge(view)
+    else
+      jump(view)
+    end
+  end, "Go to the other end of the arrow, or to this line")
+  for keys, kind in pairs({ h = "from", ["<Left>"] = "from", l = "to", ["<Right>"] = "to" }) do
+    map(keys, function() select_edges(view, kind) end, "Select the arrows " .. kind .. " this row")
+  end
+  for keys, delta in pairs({ j = 1, ["<Down>"] = 1, k = -1, ["<Up>"] = -1 }) do
+    map(keys, function() step(view, delta, delta > 0 and "j" or "k") end, "Move between arrows, or rows")
+  end
   map("<ScrollWheelLeft>", "<Nop>", "Do not scroll sideways")
   map("<ScrollWheelRight>", "<Nop>", "Do not scroll sideways")
   vim.api.nvim_create_autocmd("CursorMoved", {
@@ -225,6 +284,10 @@ local function open_view(source_buf)
       vim.api.nvim_win_call(view.win, function()
         vim.fn.winrestview({ col = 0, leftcol = 0 })
       end)
+      -- a move by any other means leaves the arrows
+      if view.selection and view.selection.focus ~= vim.api.nvim_win_get_cursor(view.win)[1] then
+        view.selection = nil
+      end
       draw_edges(view)
     end,
   })
