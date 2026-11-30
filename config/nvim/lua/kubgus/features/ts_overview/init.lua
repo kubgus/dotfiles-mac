@@ -207,6 +207,26 @@ local function place_windows(view, content_width)
   }))
 end
 
+-- how many lines lie between line and the code a row stands for; 0 inside it
+local function measure_distance(target, line)
+  if not target or target.file then
+    return math.huge
+  end
+  return math.max(target.top - line, line - target.last, 0)
+end
+
+-- the row whose code holds line, or else the one whose code is nearest it
+local function find_start_row(layout, line)
+  local best, best_distance = 1, math.huge
+  for index, row in ipairs(layout) do
+    local distance = measure_distance(row.target, line)
+    if distance < best_distance then
+      best, best_distance = index, distance
+    end
+  end
+  return best
+end
+
 local function render(view, layout, nets)
   if not vim.api.nvim_win_is_valid(view.win) then
     return
@@ -225,13 +245,7 @@ local function render(view, layout, nets)
     end
   end
   if not view.rows then
-    -- like a picker, start on the first entry, so the preview shows code at once
-    for index, row in ipairs(layout) do
-      if row.target then
-        vim.api.nvim_win_set_cursor(view.win, { index, 0 })
-        break
-      end
-    end
+    vim.api.nvim_win_set_cursor(view.win, { find_start_row(layout, view.source_line), 0 })
   end
   view.rows, view.nets = layout, nets
   local widths = vim.tbl_map(vim.fn.strdisplaywidth, lines)
@@ -270,7 +284,12 @@ local function jump(view)
 end
 
 local function open_view(source_buf)
-  local view = { source_buf = source_buf, source_win = vim.api.nvim_get_current_win(), copies = {} }
+  local view = {
+    source_buf = source_buf,
+    source_win = vim.api.nvim_get_current_win(),
+    source_line = vim.api.nvim_win_get_cursor(0)[1],
+    copies = {},
+  }
   require("telescope") -- loads the plugin, which defines the groups the windows use
   local config = { relative = "editor", row = 0, col = 0, width = 1, height = 1, border = "rounded" }
   view.buf = vim.api.nvim_create_buf(false, true)
