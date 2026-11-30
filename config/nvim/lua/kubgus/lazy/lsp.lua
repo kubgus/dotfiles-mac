@@ -5,6 +5,7 @@ return {
         "williamboman/mason.nvim",           -- installer for LSP servers/tools
         "williamboman/mason-lspconfig.nvim", -- bridge between mason and lspconfig
         "hrsh7th/cmp-nvim-lsp",              -- advertises completion capabilities to servers
+        "j-hui/fidget.nvim",                 -- LSP progress notifications, set up in fidget.lua
         "folke/neodev.nvim",                 -- Lua LS support for the Neovim API
     },
     config = function()
