@@ -32,6 +32,7 @@ function M.define_highlights()
   for index, link in ipairs(EDGE_LINKS) do
     vim.api.nvim_set_hl(0, edge_group(index), { link = link, default = true })
   end
+  vim.api.nvim_set_hl(0, "KubgusTsOverviewSelected", { reverse = true, default = true })
 end
 
 local function span_of(net)
@@ -93,26 +94,15 @@ local function draw_stubs(canvas, net, index, slack)
   return starts
 end
 
--- marks the cells of the one edge from source to target, in the net on track
-local function mark_edge(canvas, track, edge, starts)
-  for _, row in ipairs({ edge.source, edge.target }) do
-    for col = starts[row], track do
-      canvas[row][col].is_selected = true
-    end
-  end
-  for row = math.min(edge.source, edge.target), math.max(edge.source, edge.target) do
-    canvas[row][track].is_selected = true
-  end
-end
-
--- with an edge selected, every other cell is dimmed
-local function render(cell, has_selection)
+-- a selected edge shows by its two ends, inverted: the first cell of the
+-- source's stub and the arrowhead
+local function render(cell)
   local glyph, color = "◀", cell.arrow
   if not cell.arrow then
     local is_crossing = not cell.is_end and bit.band(cell.mask, UP + DOWN) ~= 0
     glyph, color = GLYPHS[is_crossing and UP + DOWN or cell.mask], cell.color
   end
-  return { glyph, (has_selection and not cell.is_selected) and "NonText" or edge_group(color) }
+  return { glyph, cell.is_selected and { edge_group(color), "KubgusTsOverviewSelected" } or edge_group(color) }
 end
 
 -- the edges of focus, ordered by the row at their other end: "from" the rows
@@ -180,7 +170,8 @@ function M.draw(nets, focus, slack, selected)
   for index, net in ipairs(shown) do
     local starts = draw_stubs(canvas, net, index, slack)
     if selected and net.source == selected.source and vim.list_contains(net.targets, selected.target) then
-      mark_edge(canvas, index * 2, selected, starts)
+      canvas[selected.source][starts[selected.source]].is_selected = true
+      canvas[selected.target][starts[selected.target]].is_selected = true
     end
   end
 
@@ -190,7 +181,7 @@ function M.draw(nets, focus, slack, selected)
     local first = math.min(unpack(vim.tbl_keys(cells)))
     local chunks = {}
     for col = first, width - 1 do
-      table.insert(chunks, cells[col] and render(cells[col], selected ~= nil) or { " " })
+      table.insert(chunks, cells[col] and render(cells[col]) or { " " })
     end
     lines[row] = { col = first, chunks = chunks }
   end

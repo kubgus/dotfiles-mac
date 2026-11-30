@@ -99,11 +99,21 @@ local function show_preview(view, target)
   end)
 end
 
--- with an arrow selected, its line stands out and the preview shows its other end
+-- the selected arrow, if any. its position counts out from the row: left
+-- through the arrows from what the row uses, right through those to what uses it
+local function find_selected_edge(view)
+  local selection = view.selection
+  if not selection then
+    return nil
+  end
+  local kind = selection.position < 0 and "from" or "to"
+  return graph.list_edges(view.nets, selection.focus, kind)[math.abs(selection.position)]
+end
+
+-- with an arrow selected, its ends stand out and the preview shows its other end
 local function draw_edges(view)
   local focus = vim.api.nvim_win_get_cursor(view.win)[1]
-  local selection = view.selection
-  local edge = selection and selection.edges[selection.index]
+  local edge = find_selected_edge(view)
   vim.api.nvim_buf_clear_namespace(view.buf, edges_ns, 0, -1)
   for row, line in pairs(graph.draw(view.nets, focus, view.slack, edge)) do
     vim.api.nvim_buf_set_extmark(view.buf, edges_ns, row - 1, 0, {
@@ -122,40 +132,30 @@ local function draw_edges(view)
   end
 end
 
--- h selects the arrows from what the row uses, l the arrows to what uses it;
--- the opposite key goes back to the rows
-local function select_edges(view, kind)
-  if view.selection then
-    if view.selection.kind ~= kind then
-      view.selection = nil
-      draw_edges(view)
-    end
+-- h and l move one arrow further out to that side, or back toward the row
+local function step_arrow(view, delta)
+  local focus = vim.api.nvim_win_get_cursor(view.win)[1]
+  local position = (view.selection and view.selection.position or 0) + delta
+  local kind = position < 0 and "from" or "to"
+  if position ~= 0 and not graph.list_edges(view.nets, focus, kind)[math.abs(position)] then
     return
   end
-  local focus = vim.api.nvim_win_get_cursor(view.win)[1]
-  local edges = graph.list_edges(view.nets, focus, kind)
-  if #edges > 0 then
-    view.selection = { kind = kind, focus = focus, edges = edges, index = 1 }
-    draw_edges(view)
-  end
+  view.selection = position ~= 0 and { focus = focus, position = position } or nil
+  draw_edges(view)
 end
 
--- j and k move between the selected arrows, or between rows when none is
-local function step(view, delta, motion)
-  local selection = view.selection
-  if not selection then
-    vim.cmd.normal({ args = { vim.v.count1 .. motion }, bang = true })
-    return
-  end
-  selection.index = math.min(math.max(selection.index + delta, 1), #selection.edges)
+-- j and k always move between rows, and leave any selected arrow
+local function move_row(view, motion)
+  view.selection = nil
+  vim.cmd.normal({ args = { vim.v.count1 .. motion }, bang = true })
   draw_edges(view)
 end
 
 -- <CR> on an arrow goes to the row at its other end
 local function follow_edge(view)
-  local selection = view.selection
+  local edge = find_selected_edge(view)
   view.selection = nil
-  vim.api.nvim_win_set_cursor(view.win, { selection.edges[selection.index].other, 0 })
+  vim.api.nvim_win_set_cursor(view.win, { edge.other, 0 })
   draw_edges(view)
 end
 
@@ -269,11 +269,11 @@ local function open_view(source_buf)
       jump(view)
     end
   end, "Go to the other end of the arrow, or to this line")
-  for keys, kind in pairs({ h = "from", ["<Left>"] = "from", l = "to", ["<Right>"] = "to" }) do
-    map(keys, function() select_edges(view, kind) end, "Select the arrows " .. kind .. " this row")
+  for keys, delta in pairs({ h = -1, ["<Left>"] = -1, l = 1, ["<Right>"] = 1 }) do
+    map(keys, function() step_arrow(view, delta) end, "Select the next arrow to this side")
   end
-  for keys, delta in pairs({ j = 1, ["<Down>"] = 1, k = -1, ["<Up>"] = -1 }) do
-    map(keys, function() step(view, delta, delta > 0 and "j" or "k") end, "Move between arrows, or rows")
+  for keys, motion in pairs({ j = "j", ["<Down>"] = "j", k = "k", ["<Up>"] = "k" }) do
+    map(keys, function() move_row(view, motion) end, "Move between rows")
   end
   map("<ScrollWheelLeft>", "<Nop>", "Do not scroll sideways")
   map("<ScrollWheelRight>", "<Nop>", "Do not scroll sideways")
