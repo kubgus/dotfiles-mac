@@ -161,9 +161,9 @@ local function copy_reference(view, with_lines)
   end
 end
 
--- l and h step forward and back through the arrowheads of the focus row in
--- reading order, top to bottom and along a row left to right. past either end
--- they come back to the row itself, and then go round again.
+-- l and h step right and left through the arrowheads of the focus row as they
+-- sit on screen, top to bottom within a column. past either end they come
+-- back to the row itself, and then go round again.
 local function step_arrow(view, delta)
   local focus = find_focus(view)
   local _, _, heads = graph.draw(view.nets, focus, view.slack)

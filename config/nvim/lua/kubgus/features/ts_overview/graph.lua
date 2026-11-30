@@ -132,7 +132,7 @@ end
 -- ends slack[row] columns before that, so its stubs start at -slack[row]
 ---@return table<integer, { col: integer, chunks: string[][] }> lines row -> virtual text from col
 ---@return integer width the columns right of column 0 that the tracks take
----@return table[] heads the edges, as { source, target, other }, in the reading order of their arrowheads
+---@return table[] heads the edges, as { source, target, other }, by their arrowheads from left to right
 function M.draw(nets, focus, slack, selected)
   -- of what focus uses, only the line to focus
   local outgoing, shown = nil, {}
@@ -171,12 +171,12 @@ function M.draw(nets, focus, slack, selected)
       mark_edge(canvas, index * 2, selected, starts)
     end
   end
-  -- top to bottom, and along a row left to right
+  -- left to right on screen, and top to bottom within a column
   table.sort(heads, function(a, b)
-    if a.target ~= b.target then
-      return a.target < b.target
+    if a.col ~= b.col then
+      return a.col < b.col
     end
-    return a.col < b.col
+    return a.target < b.target
   end)
 
   local width = #shown * 2 + 1
