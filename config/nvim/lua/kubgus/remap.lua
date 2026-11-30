@@ -2,9 +2,9 @@
 vim.g.mapleader = " "
 
 -- what the mappings below call. anything with a body worth reading lives in
--- kubgus.util; this file is the keys and nothing else.
-local references = require("kubgus.util.references")
-local richtext = require("kubgus.util.richtext")
+-- kubgus.features; this file is the keys and nothing else.
+local references = require("kubgus.features.references")
+local richtext = require("kubgus.features.richtext")
 
 -- move the visual selection up/down a line and re-indent it
 vim.keymap.set("v", "J", ":m '>+1<CR>gv=gv")

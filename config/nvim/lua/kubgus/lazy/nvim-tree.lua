@@ -11,7 +11,7 @@ return {
     -- the line-count decorator is a class from nvim-tree's own API, so it can
     -- only join the decorator list once the plugin has loaded, not in opts.
     config = function(_, opts)
-        local tree_metric = require("kubgus.util.tree_metric")
+        local tree_metric = require("kubgus.features.tree_metric")
         opts.renderer.decorators = {
             "Git", "Open", "Hidden", "Modified", "Bookmark", "Diagnostics", "Copied", "Cut",
             tree_metric.Decorator,
@@ -31,7 +31,7 @@ return {
 
             local function copy_reference()
                 local node = api.tree.get_node_under_cursor()
-                require("kubgus.util.references").copy_path(node and node.absolute_path)
+                require("kubgus.features.references").copy_path(node and node.absolute_path)
             end
 
             -- no selection exists here, so the capitalised one has nothing
@@ -67,7 +67,7 @@ return {
             })
 
             vim.keymap.set("n", "T", function()
-                require("kubgus.util.tree_metric").toggle()
+                require("kubgus.features.tree_metric").toggle()
             end, {
                 buffer = bufnr,
                 desc = "Toggle Line Counts",
