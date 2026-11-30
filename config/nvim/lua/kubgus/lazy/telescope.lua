@@ -93,12 +93,6 @@ return {
             end,
             desc = "Telescope: Grep prompt",
         },
-        -- list the lines of this file that start with `export`
-        {
-            "<leader>pe",
-            function() require("kubgus.features.exports").pick() end,
-            desc = "Telescope: Exports in this file",
-        },
         -- search Neovim help tags
         {
             "<leader>vh",
