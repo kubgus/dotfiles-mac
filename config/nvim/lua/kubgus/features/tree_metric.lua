@@ -67,6 +67,11 @@ M.lines = {
         return
       end
       vim.schedule(function()
+        -- a path deleted before tokei reached it has nothing to count.
+        if result.code ~= 0 and not vim.uv.fs_stat(path) then
+          done({})
+          return
+        end
         if result.code ~= 0 then
           vim.notify(("tokei failed on %s: %s"):format(path, result.stderr), vim.log.levels.ERROR)
           return
@@ -95,6 +100,7 @@ local state = {
   is_enabled = true,
   root = nil, ---@type string? the tree root the values belong to
   values = {}, ---@type table<string, integer> files and their ancestor directories
+  files = {}, ---@type table<string, true> the files the tree held at its last render
   cancel = nil, ---@type fun()?
 }
 
@@ -135,6 +141,9 @@ local function rescan_file(file)
       return
     end
     add(file, (files[file] or 0) - (state.values[file] or 0))
+    if not files[file] then
+      state.values[file] = nil
+    end
     api.tree.reload()
   end)
 end
@@ -148,6 +157,34 @@ local function rescan_root_soon()
       scan_root(state.root)
     end
   end))
+end
+
+local function list_files(node, files)
+  for _, child in ipairs(node.nodes or {}) do
+    if child.nodes then
+      list_files(child, files)
+    else
+      files[child.absolute_path] = true
+    end
+  end
+  return files
+end
+
+-- nvim-tree reloads itself when a file appears or goes outside nvim, and says
+-- so only by rendering. our own reload renders too, so a render counts as a
+-- change on disk only if a file is new with no value, or gone with one.
+local function has_changed_on_disk(files)
+  for file in pairs(files) do
+    if not state.files[file] and not state.values[file] then
+      return true
+    end
+  end
+  for file in pairs(state.files) do
+    if not files[file] and state.values[file] then
+      return true
+    end
+  end
+  return false
 end
 
 M.Decorator = api.Decorator:extend()
@@ -196,10 +233,16 @@ function M.setup()
 
   local Event = api.events.Event
   api.events.subscribe(Event.TreeRendered, function()
-    local root = api.tree.get_nodes().absolute_path
-    if state.is_enabled and root ~= state.root then
-      scan_root(root)
+    local tree = api.tree.get_nodes()
+    local files = list_files(tree, {})
+    if state.is_enabled then
+      if tree.absolute_path ~= state.root then
+        scan_root(tree.absolute_path)
+      elseif has_changed_on_disk(files) then
+        rescan_root_soon()
+      end
     end
+    state.files = files
   end)
   for _, event in ipairs({ Event.FileCreated, Event.FileRemoved, Event.FolderRemoved, Event.NodeRenamed }) do
     api.events.subscribe(event, rescan_root_soon)
