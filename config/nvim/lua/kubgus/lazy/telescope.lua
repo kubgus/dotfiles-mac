@@ -96,13 +96,7 @@ return {
         -- list the lines of this file that start with `export`
         {
             "<leader>pe",
-            function()
-                require("telescope.builtin").grep_string({
-                    search = "^export ",
-                    use_regex = true,
-                    search_dirs = { vim.api.nvim_buf_get_name(0) },
-                })
-            end,
+            function() require("kubgus.features.exports").pick() end,
             desc = "Telescope: Exports in this file",
         },
         -- search Neovim help tags
