@@ -19,7 +19,9 @@ return {
             cmp_lsp.default_capabilities()
         )
 
-        require("fidget").setup({})
+        require("fidget").setup({
+            notification = { override_vim_notify = true }, -- route every vim.notify through fidget
+        })
         require("neodev").setup({}) -- must run before lua_ls is configured
         require("mason").setup({})
         require("mason-lspconfig").setup({
