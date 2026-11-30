@@ -184,19 +184,34 @@ local function follow_edge(view)
   draw_edges(view)
 end
 
+local MIN_PREVIEW_WIDTH = 80
+
 -- the list takes the width its labels and the busiest row's arrows need, plus
 -- the caret column, so it never has to scroll sideways; past a one-column gap,
--- the preview takes the rest. each window's border adds a column on both sides.
+-- the preview takes the rest. when that leaves the code under 80 columns, the
+-- preview goes above the list instead, as in telescope's vertical layout. each
+-- window's border adds a column or a row on both sides.
 local function place_windows(view, content_width)
   local width, height = math.floor(vim.o.columns * 0.9), math.floor(vim.o.lines * 0.8)
   local row, col = math.floor((vim.o.lines - height) / 2) - 1, math.floor((vim.o.columns - width) / 2)
   local list_width = content_width + 2
-  local base = { relative = "editor", row = row, height = height }
-  vim.api.nvim_win_set_config(view.win, vim.tbl_extend("force", base, { col = col, width = list_width }))
-  vim.api.nvim_win_set_config(view.preview_win, vim.tbl_extend("force", base, {
-    col = col + list_width + 3,
-    width = math.max(width - list_width - 5, 1),
-  }))
+  local preview_width = width - list_width - 5
+  local list, preview
+  if preview_width >= MIN_PREVIEW_WIDTH then
+    list = { row = row, col = col, width = list_width, height = height }
+    preview = { row = row, col = col + list_width + 3, width = preview_width, height = height }
+  else
+    local preview_height = math.floor((height - 2) / 2)
+    preview = { row = row, col = col, width = width - 2, height = preview_height }
+    list = {
+      row = row + preview_height + 2,
+      col = col,
+      width = math.max(width - 2, list_width),
+      height = height - 2 - preview_height,
+    }
+  end
+  vim.api.nvim_win_set_config(view.win, vim.tbl_extend("force", list, { relative = "editor" }))
+  vim.api.nvim_win_set_config(view.preview_win, vim.tbl_extend("force", preview, { relative = "editor" }))
 end
 
 -- how many lines lie between line and the code a row stands for; 0 inside it
