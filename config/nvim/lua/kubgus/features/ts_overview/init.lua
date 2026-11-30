@@ -14,6 +14,33 @@ local M = {}
 local labels_ns = vim.api.nvim_create_namespace("kubgus_ts_overview")
 local edges_ns = vim.api.nvim_create_namespace("kubgus_ts_overview_edges")
 
+-- a telescope picker's look, through telescope's own groups, so whatever a
+-- colorscheme does to telescope it does here too
+local LIST_OPTIONS = {
+  wrap = false,
+  number = false,
+  relativenumber = false,
+  cursorline = true,
+  signcolumn = "yes:1", -- the selection caret
+  winhighlight = "Normal:TelescopeResultsNormal,FloatBorder:TelescopeResultsBorder,"
+    .. "FloatTitle:TelescopeResultsTitle,CursorLine:TelescopeSelection",
+}
+local PREVIEW_OPTIONS = {
+  number = false,
+  relativenumber = false,
+  cursorline = true,
+  signcolumn = "no",
+  foldenable = false,
+  winhighlight = "Normal:TelescopePreviewNormal,FloatBorder:TelescopePreviewBorder,"
+    .. "FloatTitle:TelescopePreviewTitle,CursorLine:TelescopePreviewLine",
+}
+
+local function set_options(win, options)
+  for option, value in pairs(options) do
+    vim.wo[win][option] = value
+  end
+end
+
 -- the highlight groups the editor stacks on a spot, with their priorities
 local function list_styles(buf, pos)
   local at = vim.inspect_pos(buf, pos[1], pos[2], { syntax = false, extmarks = false })
@@ -64,9 +91,8 @@ local function show_preview(view, target)
   local buf = target.file and find_file_buffer(view, target.file) or view.source_buf
   local name = vim.fn.fnamemodify(target.file or vim.api.nvim_buf_get_name(buf), ":.")
   vim.api.nvim_win_set_buf(view.preview_win, buf)
-  vim.api.nvim_win_set_config(view.preview_win, { title = " " .. name .. " " })
-  vim.wo[view.preview_win].cursorline = true
-  vim.wo[view.preview_win].number = true
+  vim.api.nvim_win_set_config(view.preview_win, { title = " " .. name .. " ", title_pos = "center" })
+  set_options(view.preview_win, PREVIEW_OPTIONS) -- a window switching buffers can lose them
   vim.api.nvim_win_set_cursor(view.preview_win, { target.lnum, 0 })
   vim.api.nvim_win_call(view.preview_win, function()
     vim.fn.winrestview({ topline = target.top or math.max(1, target.lnum - 3) })
@@ -83,22 +109,28 @@ local function draw_edges(view)
       hl_mode = "combine", -- keep the cursorline behind the glyphs
     })
   end
+  vim.api.nvim_buf_set_extmark(view.buf, edges_ns, focus - 1, 0, {
+    sign_text = ">",
+    sign_hl_group = "TelescopeSelectionCaret",
+  })
   local target = view.rows[focus].target
   if target then
     show_preview(view, target)
   end
 end
 
--- the list sizes to its content, up to 60% of the popup; the preview takes the rest
-local function place_windows(view, list_width)
+-- the list sizes to its content (and the caret column), up to 60% of the
+-- popup; past a one-column gap, the preview takes the rest. each window's
+-- border adds a column on both sides.
+local function place_windows(view, content_width)
   local width, height = math.floor(vim.o.columns * 0.9), math.floor(vim.o.lines * 0.8)
   local row, col = math.floor((vim.o.lines - height) / 2) - 1, math.floor((vim.o.columns - width) / 2)
-  list_width = math.min(list_width, math.floor(width * 0.6))
+  local list_width = math.min(content_width + 2, math.floor(width * 0.6))
   local base = { relative = "editor", row = row, height = height }
   vim.api.nvim_win_set_config(view.win, vim.tbl_extend("force", base, { col = col, width = list_width }))
   vim.api.nvim_win_set_config(view.preview_win, vim.tbl_extend("force", base, {
-    col = col + list_width + 2,
-    width = width - list_width - 2,
+    col = col + list_width + 3,
+    width = width - list_width - 5,
   }))
 end
 
@@ -157,14 +189,16 @@ end
 
 local function open_view(source_buf)
   local view = { source_buf = source_buf, source_win = vim.api.nvim_get_current_win(), copies = {} }
+  require("telescope") -- loads the plugin, which defines the groups the windows use
   local config = { relative = "editor", row = 0, col = 0, width = 1, height = 1, border = "rounded" }
   view.buf = vim.api.nvim_create_buf(false, true)
   view.preview_win = vim.api.nvim_open_win(source_buf, false, vim.tbl_extend("force", config, { focusable = false }))
-  view.win = vim.api.nvim_open_win(view.buf, true, vim.tbl_extend("force", config, { title = " Overview " }))
+  view.win = vim.api.nvim_open_win(view.buf, true, vim.tbl_extend("force", config, {
+    title = " Overview ",
+    title_pos = "center",
+  }))
   vim.bo[view.buf].bufhidden = "wipe"
-  for option, value in pairs({ wrap = false, cursorline = true, number = false, relativenumber = false, signcolumn = "no" }) do
-    vim.wo[view.win][option] = value
-  end
+  set_options(view.win, LIST_OPTIONS)
 
   local function map(lhs, rhs, desc)
     vim.keymap.set("n", lhs, rhs, { buffer = view.buf, desc = desc })
