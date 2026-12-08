@@ -149,14 +149,36 @@ return {
             _99.search()
         end)
 
+        -- vibe and tutorial take no selection, so in visual mode the selected
+        -- lines go in as a rule: 99 inlines a rule's file as <selection>...</selection>
+        local function selection_rule()
+            local buf = vim.api.nvim_get_current_buf()
+            local first, last = vim.fn.line("v"), vim.fn.line(".")
+            if first > last then
+                first, last = last, first
+            end
+            local location = string.format("%s:%d-%d", vim.api.nvim_buf_get_name(buf), first, last)
+            local path = vim.fn.tempname()
+            local lines = vim.list_extend({ location }, vim.api.nvim_buf_get_lines(buf, first - 1, last, false))
+            vim.fn.writefile(lines, path)
+            vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+            return { name = "selection", path = path }
+        end
+
         -- edits files directly, then lists what it changed in the quickfix list
         vim.keymap.set("n", "<leader>9i", function()
             _99.vibe()
+        end)
+        vim.keymap.set("v", "<leader>9i", function()
+            _99.vibe({ additional_rules = { selection_rule() } })
         end)
 
         -- writes a markdown tutorial and opens it in a split
         vim.keymap.set("n", "<leader>9t", function()
             _99.tutorial()
+        end)
+        vim.keymap.set("v", "<leader>9t", function()
+            _99.tutorial({ additional_rules = { selection_rule() } })
         end)
 
         -- no telescope model or provider picker: both offer only stale 4.x models
