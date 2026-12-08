@@ -94,7 +94,7 @@ return {
             line_numbers = true,
             multiline_threshold = 1,
             trim_scope = "outer", -- drop outer scopes first when over max_lines
-            mode = "cursor",
+            mode = "topline",
             separator = nil,
             zindex = 20,
             on_attach = nil,
