@@ -5,6 +5,7 @@ return {
     keys = {
         { "<leader>gs", vim.cmd.Git, desc = "Fugitive: Git status" },
         { "<leader>gm", function() vim.cmd.Gvdiffsplit("main") end, desc = "Fugitive: Diff file against main" },
+        { "<leader>gM", function() vim.cmd.Git("difftool --name-only main") end, desc = "Fugitive: Files changed against main to quickfix" },
     },
     config = function()
         local fugitive_group = vim.api.nvim_create_augroup("KubgusFugitive", {})
