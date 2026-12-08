@@ -1,6 +1,5 @@
 return {
     "ThePrimeagen/99",
-    enabled = false,
     config = function()
         local _99 = require("99")
 
@@ -11,7 +10,9 @@ return {
         local basename = vim.fs.basename(cwd)
         _99.setup({
             provider = _99.Providers.ClaudeCodeProvider,  -- default: OpenCodeProvider
-            model = "claude-opus-5",
+            model = "claude-sonnet-5-5",
+            -- appended after the prompt: claude ... --print <prompt> --effort high
+            provider_extra_args = { "--effort", "high" },
             logger = {
                 level = _99.DEBUG,
                 path = "/tmp/" .. basename .. ".99.debug",
