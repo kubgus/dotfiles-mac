@@ -64,7 +64,67 @@ local function open_main_diff()
     diff_current_against_main()
 end
 
--- fills quickfix with the files that differ from main, each with its added and removed line counts
+local DESCRIBE_PROMPT = [[
+You describe one file's git diff for a row in a quickfix list. Reply with one
+plain-text line of at most 60 characters that says what the change does. No
+preamble, quotes, Markdown or file name.]]
+-- each description is a whole claude process, so a long list must not start them all at once
+local DESCRIBE_LIMIT = 4
+
+-- replaces one row's text in the quickfix list list_id, if that list still exists
+local function set_row_text(list_id, index, text)
+    local list = vim.fn.getqflist({ id = list_id, items = 1, idx = 0, winid = 0 })
+    if list.id == 0 then
+        return
+    end
+
+    list.items[index].text = text
+    -- replacing the items moves the quickfix window's cursor, so it is put back afterwards
+    local cursor = list.winid ~= 0 and vim.api.nvim_win_get_cursor(list.winid)
+    vim.fn.setqflist({}, "r", { id = list_id, items = list.items, idx = list.idx })
+    if cursor then
+        vim.api.nvim_win_set_cursor(list.winid, cursor)
+    end
+end
+
+-- asks Haiku for each row's description and puts it in place of the line counts as it arrives
+-- queue is a list of { index = quickfix row, path = file path from root }, emptied as the calls start
+local function describe_rows(root, list_id, queue)
+    local has_reported_failure = false
+
+    local function start_next()
+        local row = table.remove(queue, 1)
+        if not row then
+            return
+        end
+
+        local diff = vim.system({ "git", "diff", "main", "--", row.path }, { cwd = root, text = true }):wait()
+        vim.system({
+            "claudeswitch", "last", "--mode", "clean", "--",
+            "--model", "claude-haiku-5-5", "--effort", "high",
+            "--tools", "", "--strict-mcp-config", "--no-session-persistence",
+            "--system-prompt", DESCRIBE_PROMPT,
+            "--print", "Describe this diff.",
+        }, { cwd = root, text = true, stdin = diff.stdout }, function(result)
+            vim.schedule(function()
+                local description = vim.split(vim.trim(result.stdout or ""), "\n")[1]
+                if result.code == 0 and description ~= "" then
+                    set_row_text(list_id, row.index, description)
+                elseif not has_reported_failure then
+                    has_reported_failure = true
+                    vim.notify("Haiku could not describe " .. row.path .. ": " .. result.stderr, vim.log.levels.ERROR)
+                end
+                start_next()
+            end)
+        end)
+    end
+
+    for _ = 1, DESCRIBE_LIMIT do
+        start_next()
+    end
+end
+
+-- fills quickfix with the files that differ from main, with line counts that Haiku's descriptions then replace
 local function list_main_changes()
     local root = vim.fn.FugitiveWorkTree()
     if root == "" then
@@ -81,12 +141,18 @@ local function list_main_changes()
         return
     end
 
-    local items = {}
+    local items, text_rows = {}, {}
     for record in vim.gsplit(result.stdout, "\0", { trimempty = true }) do
         local added, removed, path = record:match("^(%S+)\t(%S+)\t(.*)$")
-        -- numstat prints "-" for both counts of a binary file
-        local text = added == "-" and "binary" or ("+" .. added .. " -" .. removed)
-        table.insert(items, { filename = root .. "/" .. path, text = text })
+        -- numstat prints "-" for both counts of a binary file, which has no text diff to describe
+        local is_binary = added == "-"
+        table.insert(items, {
+            filename = root .. "/" .. path,
+            text = is_binary and "binary" or ("+" .. added .. " -" .. removed),
+        })
+        if not is_binary then
+            table.insert(text_rows, { index = #items, path = path })
+        end
     end
 
     if #items == 0 then
@@ -96,6 +162,7 @@ local function list_main_changes()
     vim.fn.setqflist({}, " ", { title = MAIN_LIST_TITLE, items = items })
     vim.cmd.copen()
     vim.keymap.set("n", "<CR>", open_main_diff, { buffer = true, desc = "Open the entry diffed against main" })
+    describe_rows(root, vim.fn.getqflist({ id = 0 }).id, text_rows)
 end
 
 return {

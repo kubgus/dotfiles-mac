@@ -142,7 +142,10 @@ in kubgus mode: `operator.md`, the `kubgus` plugin and the claude.ai connectors.
 Tab, `→` or `l` (Shift-Tab, `←` or `h` back) in the picker cycles the mode for
 that one launch:
 
-- **clean** sets `ENABLE_CLAUDEAI_MCP_SERVERS=false` and nothing else.
+- **clean** sets `ENABLE_CLAUDEAI_MCP_SERVERS=false` and nothing else. nvim's
+  `<leader>gM` runs it headless through `last`, one Haiku call per changed file,
+  to describe each quickfix row: a one-line summary of a diff uses none of
+  `operator.md`, and each call pays for whatever context it loads.
 - **kubgus** adds `--plugin-dir claude/kubgus`, `--append-system-prompt-file
   claude/operator.md` and `--settings` naming the output style, and leaves the
   connectors on.
