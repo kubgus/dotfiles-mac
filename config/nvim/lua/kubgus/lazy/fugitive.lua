@@ -1,6 +1,7 @@
 -- git wrapper: run git commands and view status from inside Neovim
 return {
     "tpope/vim-fugitive",
+    cmd = { "G", "Git", "Gvdiffsplit", "Gdiffsplit" },
     keys = {
         { "<leader>gs", vim.cmd.Git, desc = "Fugitive: Git status" },
     },
