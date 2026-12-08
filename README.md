@@ -145,6 +145,13 @@ that one launch:
   hand like the MCP servers there. It is exclusive of kubgus because both
   shape the reply. Its hooks write state to `~/.claude/.caveman-*` and read
   `~/.config/caveman`, which `.gitignore` already leaves untracked.
+- **operator** adds only `--append-system-prompt-file claude/operator.md`. It is
+  not in the picker: `claudeswitch last --mode operator -- <claude args>` runs
+  it headless as the last picked account, for nvim's 99 plugin. Each 99 request
+  is a fresh `claude --print`, so the plugin's hooks, skills and connectors
+  would load again per request for nothing a one-shot edit uses. `last`
+  forwards SIGTERM to `claude`, so cancelling a request in nvim stops the
+  process that edits files rather than orphaning it.
 
 The reason is context cost. The operator context, the output style, every skill
 description and every connector's tool names ride in every turn of every

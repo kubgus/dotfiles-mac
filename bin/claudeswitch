@@ -35,7 +35,8 @@ script existed keeps working, and plain `claude` still uses it.
 A session starts in kubgus mode: the kubgus plugin, the operator context and the
 claude.ai connectors. Tab in the picker cycles the mode for that one session:
 clean drops all three, caveman loads only the caveman plugin from
-~/Sources/caveman. Each piece costs context in every turn, so a session that
+~/Sources/caveman. `last` skips the picker for callers with no terminal, and
+can take a fourth mode, operator, which loads operator.md and nothing else. Each piece costs context in every turn, so a session that
 needs none of it can still start without it.
 
 Usage percentages come from the same endpoint the /usage command uses, but only
@@ -50,6 +51,7 @@ import os
 import re
 import select
 import shutil
+import signal
 import subprocess
 import sys
 import termios
@@ -70,9 +72,12 @@ LAST_FILE = os.path.join(STATE_DIR, "last")
 
 # The repo this script lives in, found through the ~/Bin symlink.
 DOTFILES_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+OPERATOR_ARGS = [
+    "--append-system-prompt-file", os.path.join(DOTFILES_DIR, "claude", "operator.md"),
+]
 KUBGUS_ARGS = [
     "--plugin-dir", os.path.join(DOTFILES_DIR, "claude", "kubgus"),
-    "--append-system-prompt-file", os.path.join(DOTFILES_DIR, "claude", "operator.md"),
+    *OPERATOR_ARGS,
     # The style lives in the plugin, so settings.json cannot name it: a clean
     # session would ask for a style that does not exist.
     "--settings", json.dumps({"outputStyle": "kubgus:labeled"}),
@@ -86,6 +91,9 @@ MODE_ARGS = {
     "clean": [],
     "kubgus": KUBGUS_ARGS,
     "caveman": ["--plugin-dir", CAVEMAN_DIR],
+    # Not in the picker: for headless callers such as nvim's 99, where the
+    # plugin's hooks, skills and connectors would load again for every request.
+    "operator": OPERATOR_ARGS,
 }
 
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
@@ -150,7 +158,7 @@ PROG = os.path.basename(sys.argv[0]) or "claudeswitch"
 EMAIL_RE = re.compile(r"^[^\s/@]+@[^\s/@]+\.[^\s/@]+$")
 KEYCHAIN_ACCOUNT_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
 
-VERBS = {"list", "ls", "add", "rm", "remove", "link", "help"}
+VERBS = {"list", "ls", "add", "rm", "remove", "link", "last", "help"}
 
 
 # --------------------------------------------------------------------------
@@ -204,6 +212,8 @@ def usage(out=sys.stdout):
         "  add <email>      create an account and sign it in\n"
         "  rm <email>       sign an account out and delete it\n"
         "  link             re-apply the shared symlinks\n"
+        "  last [--mode M] [--] [claude args...]\n"
+        "                   run as the last picked account, no picker\n"
         "  -- <args...>     pass args through even if they look like a command\n"
         "With no command, pick an account and exec claude under it.\n".format(PROG)
     )
@@ -899,9 +909,11 @@ def run_as(account, name, args, mode="clean"):
     """Run a command as an account and return its exit code.
 
     Ctrl-C belongs to the child: the parent just keeps waiting rather than
-    tearing the session down from underneath it.
+    tearing the session down from underneath it. SIGTERM is passed on, so a
+    caller that kills this process stops claude too instead of orphaning it.
     """
     proc = subprocess.Popen([claude_binary()] + list(args), env=account_env(account, name, mode))
+    signal.signal(signal.SIGTERM, lambda _signum, _frame: proc.terminate())
     while True:
         try:
             return proc.wait()
@@ -1047,12 +1059,34 @@ def cmd_rm(accounts, argv):
     return 0
 
 
+def cmd_last(accounts, argv):
+    mode = DEFAULT_MODE
+    if argv[:1] == ["--mode"]:
+        if len(argv) < 2 or argv[1] not in MODE_ARGS:
+            die("--mode takes one of: %s" % ", ".join(MODE_ARGS))
+        mode, argv = argv[1], argv[2:]
+    if argv[:1] == ["--"]:
+        argv = argv[1:]
+    account = accounts[last_index(accounts)]
+    return launch(account, display_name(account, identity(account)), argv, mode)
+
+
 def cmd_link(accounts):
     for account in accounts:
         config_dir = account_dir(account)
         if config_dir:
             link_shared(config_dir)
     return 0
+
+
+def last_index(accounts):
+    """Index of the account launched last, or 0 when none is on record."""
+    try:
+        with open(LAST_FILE, "r", encoding="utf-8") as fh:
+            last = fh.read().strip()
+    except OSError:
+        last = None
+    return next((i for i, a in enumerate(accounts) if account_key(a) == last), 0)
 
 
 def main(argv):
@@ -1070,6 +1104,8 @@ def main(argv):
             return cmd_rm(accounts, rest)
         if verb == "link":
             return cmd_link(accounts)
+        if verb == "last":
+            return cmd_last(accounts, rest)
         usage()
         return 0
     elif argv and argv[0] in ("-h", "--help") and len(argv) == 1:
@@ -1081,15 +1117,8 @@ def main(argv):
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         die("no terminal to draw the picker in; try: %s list" % PROG)
 
-    try:
-        with open(LAST_FILE, "r", encoding="utf-8") as fh:
-            last = fh.read().strip()
-    except OSError:
-        last = None
-    start = next((i for i, a in enumerate(accounts) if account_key(a) == last), 0)
-
     rows = build_rows(accounts)
-    choice = pick(accounts, rows, start)
+    choice = pick(accounts, rows, last_index(accounts))
     if choice is None:
         return 130
     if choice[0] == "sign-in":
