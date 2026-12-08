@@ -2,6 +2,49 @@
 
 local MAIN_LIST_TITLE = "Changes against main"
 
+-- true when git resolves rev from dir; exit code 1 means no such object, anything higher is a real failure
+local function has_revision(dir, rev)
+    local result = vim.system({ "git", "rev-parse", "--verify", "--quiet", rev }, { cwd = dir, text = true }):wait()
+    if result.code > 1 then
+        error("git rev-parse " .. rev .. " failed in " .. dir .. ": " .. result.stderr)
+    end
+    return result.code == 0
+end
+
+-- diffs the current buffer's file against main; fugitive cannot diff a file that main does not have
+local function diff_current_against_main()
+    local file = vim.api.nvim_buf_get_name(0)
+    if vim.bo.buftype ~= "" or file == "" then
+        vim.notify("Not a file buffer: " .. file, vim.log.levels.WARN)
+        return
+    end
+
+    local dir, name = vim.fs.dirname(file), vim.fs.basename(file)
+    if not has_revision(dir, "main") then
+        vim.notify("No main branch in " .. dir, vim.log.levels.ERROR)
+        return
+    end
+    if not has_revision(dir, "main:./" .. name) then
+        vim.notify(name .. " is not on main, so there is no diff to show")
+        return
+    end
+    vim.cmd.Gvdiffsplit("main")
+end
+
+-- in nvim-tree, opens the file under the cursor first, so the diff is of that file and not the tree
+local function diff_against_main()
+    if vim.bo.filetype == "NvimTree" then
+        local api = require("nvim-tree.api")
+        local node = api.tree.get_node_under_cursor()
+        if not node or node.type ~= "file" then
+            vim.notify("The cursor is not on a file", vim.log.levels.WARN)
+            return
+        end
+        api.node.open.edit(node)
+    end
+    diff_current_against_main()
+end
+
 -- closes fugitive's side of earlier diffs in this tab, then diffs the selected entry against main
 local function open_main_diff()
     -- the quickfix buffer outlives this list, so any other list keeps the builtin <CR>
@@ -18,7 +61,7 @@ local function open_main_diff()
     end
     vim.cmd("diffoff!")
     vim.cmd("cc " .. entry)
-    vim.cmd.Gvdiffsplit("main")
+    diff_current_against_main()
 end
 
 -- fills quickfix with the files that differ from main, each with its added and removed line counts
@@ -60,7 +103,7 @@ return {
     cmd = { "G", "Git", "Gvdiffsplit", "Gdiffsplit" },
     keys = {
         { "<leader>gs", vim.cmd.Git, desc = "Fugitive: Git status" },
-        { "<leader>gm", function() vim.cmd.Gvdiffsplit("main") end, desc = "Fugitive: Diff file against main" },
+        { "<leader>gm", diff_against_main, desc = "Fugitive: Diff file against main" },
         { "<leader>gM", list_main_changes, desc = "Fugitive: Files changed against main to quickfix" },
     },
     config = function()
