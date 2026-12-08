@@ -3,12 +3,21 @@ return {
     config = function()
         local _99 = require("99")
 
+        -- 99 reads only TEMP_FILE and drops claude's reply, so a question asked
+        -- the usual way would reach no one
+        local HEADLESS_NOTE = [[
+This run is non-interactive: no person reads your reply or can answer a question.
+Where your instructions say to ask first, do not take that action. Write the
+question into TEMP_FILE in the form the output rules allow: as the NOTES of a
+location line, as a comment above the unchanged selection, or as the tutorial.]]
+
         -- the stock ClaudeCodeProvider with claudeswitch in front: the last picked
         -- account, operator.md appended, no plugin or connectors per request
         local ClaudeSwitchProvider = setmetatable({}, { __index = _99.Providers.BaseProvider })
         function ClaudeSwitchProvider._build_command(_, query, context)
             return {
                 "claudeswitch", "last", "--mode", "operator", "--",
+                "--append-system-prompt", HEADLESS_NOTE,
                 "--dangerously-skip-permissions",
                 "--model", context.model,
                 "--print", query,
