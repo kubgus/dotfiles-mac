@@ -1,4 +1,5 @@
-vim.opt.guicursor = ""
+-- a steady block in every mode: "" left the style to the terminal, and rex blinks by default
+vim.opt.guicursor = "a:block-blinkon0"
 
 vim.opt.nu = true
 vim.opt.relativenumber = true
