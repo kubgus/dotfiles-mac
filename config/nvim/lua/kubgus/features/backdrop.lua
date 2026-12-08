@@ -43,13 +43,15 @@ end
 
 -- a popup is a float the cursor is in. a notification or a completion menu is
 -- never the current window; telescope's prompt is, though it sets focusable
--- off, so that flag says nothing here
+-- off, so that flag says nothing here. a popup at zindex 1 (99's prompt) has
+-- no layer under it: a backdrop at the same zindex, opened later, would cover it
 local function update()
   local win = vim.api.nvim_get_current_win()
   local config = vim.api.nvim_win_get_config(win)
   local filetype = vim.bo[vim.api.nvim_win_get_buf(win)].filetype
-  if config.relative ~= "" and not IGNORED_FILETYPES[filetype] then
-    show(math.max((config.zindex or 50) - 1, 1))
+  local zindex = config.zindex or 50
+  if config.relative ~= "" and zindex > 1 and not IGNORED_FILETYPES[filetype] then
+    show(zindex - 1)
   else
     hide()
   end
