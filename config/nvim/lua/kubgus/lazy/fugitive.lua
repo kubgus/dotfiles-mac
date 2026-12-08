@@ -73,10 +73,11 @@ local DESCRIBE_LIMIT = 4
 local SPINNER = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
 local LABEL_NS = vim.api.nvim_create_namespace("kubgus_main_changes")
 
--- state is { list_id, frame, labels = { [row] = "pending" | "binary" | "no description" } }
+-- state is { list_id, frame, counts = { [row] = { added, removed } }, labels = { [row] = "pending" | "binary" | "no description" } }
+-- a counted row shows its counts in color before its text
 -- a labelled row has empty text and shows its label faded at the end of the line, "pending" as the spinner
 -- returns false once the list is gone
-local function render_labels(state)
+local function render_rows(state)
     local list = vim.fn.getqflist({ id = state.list_id, qfbufnr = 0 })
     if list.id == 0 then
         return false
@@ -87,9 +88,19 @@ local function render_labels(state)
     end
 
     vim.api.nvim_buf_clear_namespace(list.qfbufnr, LABEL_NS, 0, -1)
-    local line_count = vim.api.nvim_buf_line_count(list.qfbufnr)
+    local lines = vim.api.nvim_buf_get_lines(list.qfbufnr, 0, -1, false)
+    for index, count in pairs(state.counts) do
+        -- a row without a line number reads "file|| text"
+        local separator = lines[index] and lines[index]:find("|| ", 1, true)
+        if separator then
+            vim.api.nvim_buf_set_extmark(list.qfbufnr, LABEL_NS, index - 1, separator + 2, {
+                virt_text = { { "+" .. count.added, "Added" }, { " " }, { "-" .. count.removed, "Removed" }, { " " } },
+                virt_text_pos = "inline",
+            })
+        end
+    end
     for index, label in pairs(state.labels) do
-        if index <= line_count then
+        if index <= #lines then
             local text = label == "pending" and SPINNER[state.frame % #SPINNER + 1] or label
             vim.api.nvim_buf_set_extmark(list.qfbufnr, LABEL_NS, index - 1, 0, {
                 virt_text = { { text, "Comment" } },
@@ -115,7 +126,7 @@ local function set_row_text(state, index, text)
     if cursor then
         vim.api.nvim_win_set_cursor(list.winid, cursor)
     end
-    render_labels(state)
+    render_rows(state)
 end
 
 -- turns the spinner until no row is pending or the list is gone
@@ -126,7 +137,7 @@ local function animate_labels(state)
             return
         end
         state.frame = state.frame + 1
-        if not render_labels(state) or not vim.tbl_contains(vim.tbl_values(state.labels), "pending") then
+        if not render_rows(state) or not vim.tbl_contains(vim.tbl_values(state.labels), "pending") then
             timer:stop()
             timer:close()
         end
@@ -159,7 +170,7 @@ local function describe_rows(root, state, queue)
                     set_row_text(state, row.index, description)
                 else
                     state.labels[row.index] = "no description"
-                    render_labels(state)
+                    render_rows(state)
                 end
                 if result.code ~= 0 and not has_reported_failure then
                     has_reported_failure = true
@@ -192,9 +203,9 @@ local function list_main_changes()
         return
     end
 
-    local text_items, binary_items, text_rows = {}, {}, {}
+    local text_items, binary_items, text_rows, counts = {}, {}, {}, {}
     for record in vim.gsplit(result.stdout, "\0", { trimempty = true }) do
-        local added, path = record:match("^(%S+)\t%S+\t(.*)$")
+        local added, removed, path = record:match("^(%S+)\t(%S+)\t(.*)$")
         local item = { filename = root .. "/" .. path, text = "" }
         -- numstat prints "-" for both counts of a binary file, which has no text diff to describe
         if added == "-" then
@@ -202,6 +213,7 @@ local function list_main_changes()
         else
             table.insert(text_items, item)
             table.insert(text_rows, { index = #text_items, path = path })
+            counts[#text_items] = { added = added, removed = removed }
         end
     end
 
@@ -214,7 +226,7 @@ local function list_main_changes()
     vim.cmd.copen()
     vim.keymap.set("n", "<CR>", open_main_diff, { buffer = true, desc = "Open the entry diffed against main" })
 
-    local state = { list_id = vim.fn.getqflist({ id = 0 }).id, frame = 0, labels = {} }
+    local state = { list_id = vim.fn.getqflist({ id = 0 }).id, frame = 0, counts = counts, labels = {} }
     for index = 1, #items do
         state.labels[index] = index <= #text_rows and "pending" or "binary"
     end
