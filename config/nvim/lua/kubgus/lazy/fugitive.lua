@@ -73,42 +73,39 @@ local DESCRIBE_LIMIT = 4
 local SPINNER = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
 local LABEL_NS = vim.api.nvim_create_namespace("kubgus_main_changes")
 
--- state is { list_id, frame, counts = { [row] = { added, removed } }, labels = { [row] = "pending" | "binary" | "no description" } }
+-- the decorated lists by quickfix list id, each { list_id, frame, counts, labels }
+-- counts = { [row] = { added, removed } } and labels = { [row] = "pending" | "binary" | "no description" }
+local states = {}
+
+-- clears the quickfix buffer's decorations, then decorates the list it shows if that list has a state
 -- a counted row shows its counts in color before its text
 -- a labelled row has empty text and shows its label faded at the end of the line, "pending" as the spinner
--- returns false once the list is gone
-local function render_rows(state)
-    local list = vim.fn.getqflist({ id = state.list_id, qfbufnr = 0 })
-    if list.id == 0 then
-        return false
+local function render_rows()
+    local list = vim.fn.getqflist({ id = 0, qfbufnr = 0, items = 1 })
+    if list.qfbufnr == 0 then
+        return
     end
-    -- the quickfix buffer shows only the current list
-    if list.qfbufnr == 0 or vim.fn.getqflist({ id = 0 }).id ~= state.list_id then
-        return true
+    vim.api.nvim_buf_clear_namespace(list.qfbufnr, LABEL_NS, 0, -1)
+    local state = states[list.id]
+    if not state then
+        return
     end
 
-    vim.api.nvim_buf_clear_namespace(list.qfbufnr, LABEL_NS, 0, -1)
     local lines = vim.api.nvim_buf_get_lines(list.qfbufnr, 0, -1, false)
     for index, count in pairs(state.counts) do
-        -- a row without a line number reads "file|| text"
-        local separator = lines[index] and lines[index]:find("|| ", 1, true)
-        if separator then
-            vim.api.nvim_buf_set_extmark(list.qfbufnr, LABEL_NS, index - 1, separator + 2, {
-                virt_text = { { "+" .. count.added, "Added" }, { " " }, { "-" .. count.removed, "Removed" }, { " " } },
-                virt_text_pos = "inline",
-            })
-        end
+        -- the row's text ends the line, so the counts go where it starts, whatever the file name holds
+        vim.api.nvim_buf_set_extmark(list.qfbufnr, LABEL_NS, index - 1, #lines[index] - #list.items[index].text, {
+            virt_text = { { "+" .. count.added, "Added" }, { " " }, { "-" .. count.removed, "Removed" }, { " " } },
+            virt_text_pos = "inline",
+        })
     end
     for index, label in pairs(state.labels) do
-        if index <= #lines then
-            local text = label == "pending" and SPINNER[state.frame % #SPINNER + 1] or label
-            vim.api.nvim_buf_set_extmark(list.qfbufnr, LABEL_NS, index - 1, 0, {
-                virt_text = { { text, "Comment" } },
-                virt_text_pos = "eol",
-            })
-        end
+        local text = label == "pending" and SPINNER[state.frame % #SPINNER + 1] or label
+        vim.api.nvim_buf_set_extmark(list.qfbufnr, LABEL_NS, index - 1, 0, {
+            virt_text = { { text, "Comment" } },
+            virt_text_pos = "eol",
+        })
     end
-    return true
 end
 
 -- puts the description in a pending row's text, if its list still exists
@@ -126,7 +123,6 @@ local function set_row_text(state, index, text)
     if cursor then
         vim.api.nvim_win_set_cursor(list.winid, cursor)
     end
-    render_rows(state)
 end
 
 -- turns the spinner until no row is pending or the list is gone
@@ -137,7 +133,9 @@ local function animate_labels(state)
             return
         end
         state.frame = state.frame + 1
-        if not render_rows(state) or not vim.tbl_contains(vim.tbl_values(state.labels), "pending") then
+        render_rows()
+        local is_gone = vim.fn.getqflist({ id = state.list_id }).id == 0
+        if is_gone or not vim.tbl_contains(vim.tbl_values(state.labels), "pending") then
             timer:stop()
             timer:close()
         end
@@ -170,7 +168,7 @@ local function describe_rows(root, state, queue)
                     set_row_text(state, row.index, description)
                 else
                     state.labels[row.index] = "no description"
-                    render_rows(state)
+                    render_rows()
                 end
                 if result.code ~= 0 and not has_reported_failure then
                     has_reported_failure = true
@@ -230,6 +228,21 @@ local function list_main_changes()
     for index = 1, #items do
         state.labels[index] = index <= #text_rows and "pending" or "binary"
     end
+    states[state.list_id] = state
+    -- a refill keeps the old extmarks and moves them onto other rows, so every refill renders again
+    -- the fill still edits the buffer after BufReadPost, so the render waits until it is done
+    vim.api.nvim_create_autocmd("BufReadPost", {
+        group = vim.api.nvim_create_augroup("KubgusMainChanges", {}),
+        pattern = "quickfix",
+        callback = function()
+            for list_id in pairs(states) do
+                if vim.fn.getqflist({ id = list_id }).id == 0 then
+                    states[list_id] = nil
+                end
+            end
+            vim.schedule(render_rows)
+        end,
+    })
     animate_labels(state)
     describe_rows(root, state, text_rows)
 end
