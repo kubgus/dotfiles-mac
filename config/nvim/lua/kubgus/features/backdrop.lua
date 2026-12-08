@@ -70,6 +70,16 @@ function M.setup()
     group = group,
     callback = vim.schedule_wrap(update),
   })
+  -- a popup closed from inside an autocmd fires neither event above, since
+  -- autocmds do not nest. SafeState comes once Nvim waits for input again
+  vim.api.nvim_create_autocmd("SafeState", {
+    group = group,
+    callback = function()
+      if backdrop.win then
+        update()
+      end
+    end,
+  })
 end
 
 return M
