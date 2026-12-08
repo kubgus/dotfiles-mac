@@ -3,13 +3,31 @@ return {
     config = function()
         local _99 = require("99")
 
+        -- the stock ClaudeCodeProvider with claudeswitch in front: the last picked
+        -- account, operator.md appended, no plugin or connectors per request
+        local ClaudeSwitchProvider = setmetatable({}, { __index = _99.Providers.BaseProvider })
+        function ClaudeSwitchProvider._build_command(_, query, context)
+            return {
+                "claudeswitch", "last", "--mode", "operator", "--",
+                "--dangerously-skip-permissions",
+                "--model", context.model,
+                "--print", query,
+            }
+        end
+        function ClaudeSwitchProvider._get_provider_name()
+            return "ClaudeSwitchProvider"
+        end
+        function ClaudeSwitchProvider._get_default_model()
+            return "claude-sonnet-5-5"
+        end
+
         -- for logging that is to a file if you wish to trace through requests
         -- for reporting bugs, i would not rely on this, but instead the provided
         -- logging mechanisms within 99.  this is for more debugging purposes
         local cwd = vim.uv.cwd()
         local basename = vim.fs.basename(cwd)
         _99.setup({
-            provider = _99.Providers.ClaudeCodeProvider,  -- default: OpenCodeProvider
+            provider = ClaudeSwitchProvider,
             model = "claude-sonnet-5-5",
             -- appended after the prompt: claude ... --print <prompt> --effort high
             provider_extra_args = { "--effort", "high" },
@@ -74,13 +92,13 @@ return {
             --- /foo/bar/AGENT.md
             --- /foo/AGENT.md
             --- assuming that /foo is project root (based on cwd)
+            ---
+            --- claude code loads CLAUDE.md, CLAUDE.local.md and (without a CLAUDE.md)
+            --- AGENTS.md itself, so listing them here would send them twice
             md_files = {
                 "AGENT.md",
                 "AGENT.local.md",
-                "AGENTS.md",
                 "AGENTS.local.md",
-                "CLAUDE.md",
-                "CLAUDE.local.md",
             },
         })
 
@@ -104,12 +122,17 @@ return {
             _99.search()
         end)
 
-        vim.keymap.set("n", "<leader>9m", function()
-            require("99.extensions.telescope").select_model()
+        -- edits files directly, then lists what it changed in the quickfix list
+        vim.keymap.set("n", "<leader>9i", function()
+            _99.vibe()
         end)
 
-        vim.keymap.set("n", "<leader>9p", function()
-            require("99.extensions.telescope").select_provider()
+        -- writes a markdown tutorial and opens it in a split
+        vim.keymap.set("n", "<leader>9t", function()
+            _99.tutorial()
         end)
+
+        -- no telescope model or provider picker: both offer only stale 4.x models
+        -- and would replace ClaudeSwitchProvider with the stock one
     end,
 }
