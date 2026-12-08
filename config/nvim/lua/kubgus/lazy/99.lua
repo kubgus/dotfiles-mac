@@ -113,6 +113,31 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
             },
         })
 
+        -- a finished tutorial opens with :vsplit in the current window. from a
+        -- 99 prompt float that swaps the two buffers: the tutorial lands in the
+        -- float and the prompt in the split. so split from a normal window, and
+        -- leave focus in the prompt. this replaces a 99 internal: recheck it
+        -- when the plugin updates
+        local Window = require("99.window")
+        local create_split = Window.create_split
+        Window.create_split = function(...)
+            local args = { ... }
+            local current = vim.api.nvim_get_current_win()
+            if vim.api.nvim_win_get_config(current).relative == "" then
+                return create_split(...)
+            end
+            local function is_normal(win)
+                return vim.api.nvim_win_get_config(win).relative == ""
+            end
+            local target = vim.fn.win_getid(vim.fn.winnr("#"))
+            if target == 0 or not is_normal(target) then
+                target = vim.tbl_filter(is_normal, vim.api.nvim_tabpage_list_wins(0))[1]
+            end
+            return vim.api.nvim_win_call(target, function()
+                return create_split(unpack(args))
+            end)
+        end
+
         -- one fidget progress item per running request. 99 has no events, so
         -- its request list is polled
         do
