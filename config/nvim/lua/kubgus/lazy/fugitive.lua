@@ -70,26 +70,73 @@ plain-text line of at most 60 characters that says what the change does. No
 preamble, quotes, Markdown or file name.]]
 -- each description is a whole claude process, so a long list must not start them all at once
 local DESCRIBE_LIMIT = 4
+local SPINNER = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
+local LABEL_NS = vim.api.nvim_create_namespace("kubgus_main_changes")
 
--- replaces one row's text in the quickfix list list_id, if that list still exists
-local function set_row_text(list_id, index, text)
-    local list = vim.fn.getqflist({ id = list_id, items = 1, idx = 0, winid = 0 })
+-- state is { list_id, frame, labels = { [row] = "pending" | "binary" | "no description" } }
+-- a labelled row has empty text and shows its label faded at the end of the line, "pending" as the spinner
+-- returns false once the list is gone
+local function render_labels(state)
+    local list = vim.fn.getqflist({ id = state.list_id, qfbufnr = 0 })
+    if list.id == 0 then
+        return false
+    end
+    -- the quickfix buffer shows only the current list
+    if list.qfbufnr == 0 or vim.fn.getqflist({ id = 0 }).id ~= state.list_id then
+        return true
+    end
+
+    vim.api.nvim_buf_clear_namespace(list.qfbufnr, LABEL_NS, 0, -1)
+    local line_count = vim.api.nvim_buf_line_count(list.qfbufnr)
+    for index, label in pairs(state.labels) do
+        if index <= line_count then
+            local text = label == "pending" and SPINNER[state.frame % #SPINNER + 1] or label
+            vim.api.nvim_buf_set_extmark(list.qfbufnr, LABEL_NS, index - 1, 0, {
+                virt_text = { { text, "Comment" } },
+                virt_text_pos = "eol",
+            })
+        end
+    end
+    return true
+end
+
+-- puts the description in a pending row's text, if its list still exists
+local function set_row_text(state, index, text)
+    local list = vim.fn.getqflist({ id = state.list_id, items = 1, idx = 0, winid = 0 })
     if list.id == 0 then
         return
     end
 
+    state.labels[index] = nil
     list.items[index].text = text
     -- replacing the items moves the quickfix window's cursor, so it is put back afterwards
     local cursor = list.winid ~= 0 and vim.api.nvim_win_get_cursor(list.winid)
-    vim.fn.setqflist({}, "r", { id = list_id, items = list.items, idx = list.idx })
+    vim.fn.setqflist({}, "r", { id = state.list_id, items = list.items, idx = list.idx })
     if cursor then
         vim.api.nvim_win_set_cursor(list.winid, cursor)
     end
+    render_labels(state)
 end
 
--- asks Haiku for each row's description and puts it in place of the line counts as it arrives
+-- turns the spinner until no row is pending or the list is gone
+local function animate_labels(state)
+    local timer = vim.uv.new_timer()
+    timer:start(0, 100, vim.schedule_wrap(function()
+        if timer:is_closing() then
+            return
+        end
+        state.frame = state.frame + 1
+        if not render_labels(state) or not vim.tbl_contains(vim.tbl_values(state.labels), "pending") then
+            timer:stop()
+            timer:close()
+        end
+    end))
+end
+
+-- asks Haiku for each pending row's description and puts it in the row as it arrives
 -- queue is a list of { index = quickfix row, path = file path from root }, emptied as the calls start
-local function describe_rows(root, list_id, queue)
+-- the full diff of each file goes to Anthropic, secrets in tracked files included; accepted on 2026-12-08
+local function describe_rows(root, state, queue)
     local has_reported_failure = false
 
     local function start_next()
@@ -109,8 +156,12 @@ local function describe_rows(root, list_id, queue)
             vim.schedule(function()
                 local description = vim.split(vim.trim(result.stdout or ""), "\n")[1]
                 if result.code == 0 and description ~= "" then
-                    set_row_text(list_id, row.index, description)
-                elseif not has_reported_failure then
+                    set_row_text(state, row.index, description)
+                else
+                    state.labels[row.index] = "no description"
+                    render_labels(state)
+                end
+                if result.code ~= 0 and not has_reported_failure then
                     has_reported_failure = true
                     vim.notify("Haiku could not describe " .. row.path .. ": " .. result.stderr, vim.log.levels.ERROR)
                 end
@@ -124,7 +175,7 @@ local function describe_rows(root, list_id, queue)
     end
 end
 
--- fills quickfix with the files that differ from main, with line counts that Haiku's descriptions then replace
+-- fills quickfix with the files that differ from main, text files first, and has Haiku describe each text file
 local function list_main_changes()
     local root = vim.fn.FugitiveWorkTree()
     if root == "" then
@@ -141,20 +192,20 @@ local function list_main_changes()
         return
     end
 
-    local items, text_rows = {}, {}
+    local text_items, binary_items, text_rows = {}, {}, {}
     for record in vim.gsplit(result.stdout, "\0", { trimempty = true }) do
-        local added, removed, path = record:match("^(%S+)\t(%S+)\t(.*)$")
+        local added, path = record:match("^(%S+)\t%S+\t(.*)$")
+        local item = { filename = root .. "/" .. path, text = "" }
         -- numstat prints "-" for both counts of a binary file, which has no text diff to describe
-        local is_binary = added == "-"
-        table.insert(items, {
-            filename = root .. "/" .. path,
-            text = is_binary and "binary" or ("+" .. added .. " -" .. removed),
-        })
-        if not is_binary then
-            table.insert(text_rows, { index = #items, path = path })
+        if added == "-" then
+            table.insert(binary_items, item)
+        else
+            table.insert(text_items, item)
+            table.insert(text_rows, { index = #text_items, path = path })
         end
     end
 
+    local items = vim.list_extend(text_items, binary_items)
     if #items == 0 then
         vim.notify("No changes against main")
         return
@@ -162,7 +213,13 @@ local function list_main_changes()
     vim.fn.setqflist({}, " ", { title = MAIN_LIST_TITLE, items = items })
     vim.cmd.copen()
     vim.keymap.set("n", "<CR>", open_main_diff, { buffer = true, desc = "Open the entry diffed against main" })
-    describe_rows(root, vim.fn.getqflist({ id = 0 }).id, text_rows)
+
+    local state = { list_id = vim.fn.getqflist({ id = 0 }).id, frame = 0, labels = {} }
+    for index = 1, #items do
+        state.labels[index] = index <= #text_rows and "pending" or "binary"
+    end
+    animate_labels(state)
+    describe_rows(root, state, text_rows)
 end
 
 return {
