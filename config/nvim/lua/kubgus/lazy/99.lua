@@ -1,3 +1,6 @@
+-- this config reaches into 99 internals, so recheck both when 99 updates:
+-- - require("99.window").create_split, wrapped for tutorials
+-- - _99.__get_state().tracking and its requests' fields, polled for fidget
 return {
     "ThePrimeagen/99",
     config = function()
