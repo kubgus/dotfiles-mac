@@ -47,12 +47,12 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
                 path = "/tmp/" .. basename .. ".99.debug",
                 print_on_error = true,
             },
-            -- when setting this to something that is not inside the CWD tools
-            -- such as claude code or opencode will have permission issues
-            -- and generation will fail refer to tool documentation to resolve
-            -- https://opencode.ai/docs/permissions/#external-directories
-            -- https://code.claude.com/docs/en/permissions#read-and-edit
-            tmp_dir = "./tmp",
+            -- outside the project, one directory per startup cwd: "./tmp" left a
+            -- tmp/ wherever nvim quit, since 99 saves its state on exit.
+            -- upstream warns claude cannot write outside the cwd, but
+            -- --dangerously-skip-permissions lets it. no "%" in the name: 99
+            -- runs the path through expand(), which reads it as the file name
+            tmp_dir = string.format("%s/99/%s-%s", vim.fn.stdpath("cache"), basename, vim.fn.sha256(cwd):sub(1, 8)),
 
             --- completions: #rules and @files in the prompt buffer
             completion = {
