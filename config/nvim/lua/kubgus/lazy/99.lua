@@ -143,12 +143,19 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
         do
             local progress = require("fidget.progress")
             local handles = {}
+            -- counts characters, not bytes, so a multibyte prompt is never cut mid-character
+            local function shorten(text, max)
+                if vim.fn.strchars(text) <= max then
+                    return text
+                end
+                return vim.fn.strcharpart(text, 0, max) .. "…"
+            end
             vim.uv.new_timer():start(0, 250, vim.schedule_wrap(function()
                 for _, request in ipairs(_99.__get_state().tracking:active()) do
                     if not handles[request] then
                         handles[request] = progress.handle.create({
                             title = request.operation,
-                            message = vim.split(request.user_prompt, "\n")[1],
+                            message = shorten(vim.split(request.user_prompt, "\n")[1], 50),
                             lsp_client = { name = "99" },
                         })
                     end
