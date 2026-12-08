@@ -29,6 +29,8 @@ return {
         _99.setup({
             provider = ClaudeSwitchProvider,
             model = "claude-sonnet-5-5",
+            -- fidget shows the requests instead, see the timer below
+            in_flight_options = { enable = false },
             -- appended after the prompt: claude ... --print <prompt> --effort high
             provider_extra_args = { "--effort", "high" },
             logger = {
@@ -101,6 +103,31 @@ return {
                 "AGENTS.local.md",
             },
         })
+
+        -- one fidget progress item per running request. 99 has no events, so
+        -- its request list is polled
+        do
+            local progress = require("fidget.progress")
+            local handles = {}
+            vim.uv.new_timer():start(0, 250, vim.schedule_wrap(function()
+                for _, request in ipairs(_99.__get_state().tracking:active()) do
+                    if not handles[request] then
+                        handles[request] = progress.handle.create({
+                            title = request.operation,
+                            message = vim.split(request.user_prompt, "\n")[1],
+                            lsp_client = { name = "99" },
+                        })
+                    end
+                end
+                for request, handle in pairs(handles) do
+                    if request.state ~= "requesting" then
+                        handle:report({ message = request.state })
+                        handle:finish()
+                        handles[request] = nil
+                    end
+                end
+            end))
+        end
 
         -- take extra note that i have visual selection only in v mode
         -- technically whatever your last visual selection is, will be used
