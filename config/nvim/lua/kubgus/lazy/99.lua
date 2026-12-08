@@ -113,29 +113,72 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
             },
         })
 
-        -- a finished tutorial opens with :vsplit in the current window. from a
-        -- 99 prompt float that swaps the two buffers: the tutorial lands in the
-        -- float and the prompt in the split. so split from a normal window, and
-        -- leave focus in the prompt. this replaces a 99 internal: recheck it
-        -- when the plugin updates
-        local Window = require("99.window")
-        local create_split = Window.create_split
-        Window.create_split = function(...)
-            local args = { ... }
-            local current = vim.api.nvim_get_current_win()
-            if vim.api.nvim_win_get_config(current).relative == "" then
-                return create_split(...)
+        -- finished tutorials, one markdown file each, across all projects
+        local TUTORIAL_DIR = vim.fn.stdpath("cache") .. "/99/tutorials"
+
+        -- names the buffer after the tutorial's first line, which 99's prompt
+        -- makes the title, and writes it to TUTORIAL_DIR
+        local function save_tutorial(buf)
+            local title = vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] or ""
+            local slug = title:gsub("^#+%s*", ""):lower():gsub("[^%w]+", "-"):gsub("^%-+", ""):gsub("%-+$", "")
+            slug = slug ~= "" and slug:sub(1, 60) or "tutorial"
+            local stem = string.format("%s/%s-%s", TUTORIAL_DIR, os.date("%Y-%m-%d"), slug)
+            local path, n = stem .. ".md", 1
+            while vim.uv.fs_stat(path) do
+                n = n + 1
+                path = string.format("%s-%d.md", stem, n)
             end
+            vim.fn.mkdir(TUTORIAL_DIR, "p")
+            vim.api.nvim_buf_set_name(buf, path)
+            vim.api.nvim_buf_call(buf, function()
+                vim.cmd("silent write")
+            end)
+            vim.bo[buf].buflisted = true
+        end
+
+        -- runs fn in a normal window. a :vsplit from a 99 prompt float swaps the
+        -- buffers: the new one lands in the float, the prompt in the split.
+        -- nvim_win_call puts focus back where it was, so typing goes on
+        local function from_normal_window(fn)
             local function is_normal(win)
                 return vim.api.nvim_win_get_config(win).relative == ""
+            end
+            if is_normal(vim.api.nvim_get_current_win()) then
+                return fn()
             end
             local target = vim.fn.win_getid(vim.fn.winnr("#"))
             if target == 0 or not is_normal(target) then
                 target = vim.tbl_filter(is_normal, vim.api.nvim_tabpage_list_wins(0))[1]
             end
-            return vim.api.nvim_win_call(target, function()
-                return create_split(unpack(args))
-            end)
+            return vim.api.nvim_win_call(target, fn)
+        end
+
+        -- 99 opens a finished tutorial with :vsplit in the current window, and
+        -- only tutorials use create_split. the wrapper changes three things:
+        -- - the split opens on the right, whatever 'splitright' says
+        -- - the split comes from a normal window, see from_normal_window
+        -- - a new tutorial is named and saved, see save_tutorial
+        -- this replaces a 99 internal: recheck it when the plugin updates
+        local Window = require("99.window")
+        local create_split = Window.create_split
+        Window.create_split = function(...)
+            local args = { ... }
+            local function open_right()
+                local splitright = vim.o.splitright
+                vim.o.splitright = true
+                local ok, result = pcall(create_split, unpack(args))
+                vim.o.splitright = splitright
+                if not ok then
+                    error(result, 0)
+                end
+                return result
+            end
+            local split = from_normal_window(open_right)
+            -- a reopened tutorial already has its name and file
+            if vim.api.nvim_buf_get_name(split.buffer) == "" then
+                save_tutorial(split.buffer)
+            end
+            return split
         end
 
         -- one fidget progress item per running request. 99 has no events, so
@@ -220,6 +263,28 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
         end)
         vim.keymap.set("v", "<leader>9t", function()
             _99.tutorial({ additional_rules = { selection_rule() } })
+        end)
+
+        -- saved tutorials, newest first, opened on the right like a new one
+        vim.keymap.set("n", "<leader>9T", function()
+            local actions = require("telescope.actions")
+            local action_state = require("telescope.actions.state")
+            vim.fn.mkdir(TUTORIAL_DIR, "p")
+            require("telescope.builtin").find_files({
+                prompt_title = "99 Tutorials",
+                cwd = TUTORIAL_DIR,
+                find_command = { "ls", "-t" },
+                attach_mappings = function(prompt_buf)
+                    actions.select_default:replace(function()
+                        local entry = action_state.get_selected_entry()
+                        actions.close(prompt_buf)
+                        from_normal_window(function()
+                            vim.cmd("rightbelow vsplit " .. vim.fn.fnameescape(entry.path))
+                        end)
+                    end)
+                    return true
+                end,
+            })
         end)
 
         -- no telescope model or provider picker: both offer only stale 4.x models
