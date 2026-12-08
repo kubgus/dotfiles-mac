@@ -62,6 +62,12 @@ Settings > Theme > Import, or `rex do client.theme.import path=<file>` once Remo
 Control is on. `nightfly` is the upstream extra from `bluz71/vim-nightfly-colors`,
 unchanged, so the terminal matches the Neovim colorscheme.
 
+**The cursor does not blink, and Rex holds that too.** `rex.set` knows only
+server settings, so the cursor lives in the app's own preferences: Settings >
+cursor blink speed > Off, or `rex do client.setting.terminal.cursor.blink
+value=off` once Remote Control is on. Neovim keeps `guicursor = ""` so the
+terminal's steady cursor shows through, in the shell and in Neovim alike.
+
 **`~/.claude` and `~/.pi/agent` are linked file by file.** Both are mostly
 session state, telemetry and caches. Only the portable files are tracked;
 `auth.json`, `sessions/` and `npm/` stay machine-local. The one directory
