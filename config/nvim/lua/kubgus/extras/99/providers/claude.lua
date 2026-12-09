@@ -84,22 +84,9 @@ local function start_next(session)
   start()
 end
 
--- 99 keeps no time with a request and saves its history grouped by type, so
--- the history picker sorts by this one. it goes in data, which 99 saves, once
--- the operation has filled data in
-local function timed(context, observer)
-  return setmetatable({
-    on_complete = function(status, text)
-      observer.on_complete(status, text)
-      context.data.completed_at = os.time()
-    end,
-  }, { __index = observer })
-end
-
 -- follow-ups of one session run one at a time. a waiting one is tracked by 99
 -- at once, so stop_all_requests cancels it too, and it never starts
 function ClaudeProvider:make_request(query, context, observer)
-  observer = timed(context, observer)
   local followup = followups.get(context.xid)
   if not followup then
     return BaseProvider.make_request(self, query, context, observer)

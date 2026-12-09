@@ -7,10 +7,16 @@
 -- these reach into 99 internals, so recheck each when 99 updates:
 -- - require("99.window").create_split, wrapped in tutorials
 -- - require("99.state.tracking").setup and its serialize_counts, called in
---   history to keep more requests, and tracking:successful(), listed there
+--   history_store to keep more requests, and tracking:successful(), listed
+--   in history
 -- - require("99.utils").write_file_json_safe, which 99 uses only for its
---   history file, replaced in history to close the file
--- - _99.open_qfix_for_request, wrapped in followup, and looked up through
+--   history file, replaced in history_store to merge and close the file
+-- - tracking.history, tracking.id_to_request, request:serialize() and
+--   require("99.prompt").deserialize, which history_store uses to move
+--   entries between 99's memory, the file and the trash
+-- - State:tmp_dir() and require("99.utils").named_tmp_file, which
+--   history_store uses to find the history file
+-- - _99.open_qfix_for_request, replaced in followup, and looked up through
 --   require("99") by ops/vibe and ops/search
 -- - _99.__get_state().tracking and its requests' fields, polled in progress
 -- - require("99.extensions.files").completion_provider, wrapped in prompt to
@@ -26,6 +32,7 @@
 local diagnostics = require("kubgus.extras.99.diagnostics")
 local followup = require("kubgus.extras.99.followup")
 local history = require("kubgus.extras.99.history")
+local history_store = require("kubgus.extras.99.history_store")
 local progress = require("kubgus.extras.99.progress")
 local prompt = require("kubgus.extras.99.prompt")
 local switchers = require("kubgus.extras.99.switchers")
@@ -45,12 +52,12 @@ M.continue_vibe = followup.continue_vibe
 M.vibe_with_reference = prompt.vibe_with_reference
 M.tutorial_with_reference = prompt.tutorial_with_reference
 M.fix_diagnostics = diagnostics.fix
-M.keep_history = history.keep
+M.keep_history = history_store.keep
 M.pick_history = history.pick
 
 function M.setup()
   prompt.setup()
-  history.setup()
+  history_store.setup()
   followup.setup()
   tutorials.setup()
   progress.setup()

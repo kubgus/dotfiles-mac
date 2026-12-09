@@ -126,15 +126,14 @@ local function color_prompt_rows()
   })
 end
 
--- a finished vibe or search runs :copen in the current window, so a 99 prompt
--- float open at that moment gets the quickfix list. 99 calls it through
--- require("99"), so replacing the field reaches it. a vibe's list keeps its
--- claude session in the list context for continue_vibe, and in request.data,
--- which 99 saves, for a list reopened from 99's request history after a restart
-local function wrap_open_qfix()
-  local _99 = require("99")
-  local open_qfix_for_request = _99.open_qfix_for_request
-  _99.open_qfix_for_request = function(request)
+-- replaces 99's open_qfix_for_request, which a finished vibe or search calls
+-- through require("99"). 99's ran :copen in the current window, so a 99
+-- prompt float open at that moment got the quickfix list, and it replaced the
+-- current list. a vibe's list keeps its claude session in the list context
+-- for continue_vibe, and in request.data, which 99 saves, for a list reopened
+-- from the history after a restart
+local function replace_open_qfix()
+  require("99").open_qfix_for_request = function(request)
     return windows.from_normal_window(function()
       local session = request.data.claude_session or request.claude_session
       if request.operation == "vibe" then
@@ -144,17 +143,26 @@ local function wrap_open_qfix()
       if followup and append(followup, request) then
         return
       end
-      open_qfix_for_request(request)
-      if request.operation == "vibe" and session then
-        vim.fn.setqflist({}, "a", { context = { claude_session = session } })
+      local items = request:qfix_data()
+      if #items == 0 then
+        vim.notify("99: there are no quickfix items to show")
+        return
       end
+      -- a new list on the quickfix stack, where 99 replaced the current one,
+      -- so :colder goes back to the list before it
+      vim.fn.setqflist({}, " ", {
+        title = "99 Results",
+        items = items,
+        context = request.operation == "vibe" and session and { claude_session = session } or nil,
+      })
+      vim.cmd("copen")
     end)
   end
 end
 
 function M.setup()
   color_prompt_rows()
-  wrap_open_qfix()
+  replace_open_qfix()
 end
 
 return M

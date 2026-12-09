@@ -8,9 +8,9 @@ return {
         extras.setup()
         -- claude --effort for both providers until <leader>9e changes it
         extras.providers.claude.effort = "high"
-        -- the finished vibes, searches and tutorials that <leader>9h lists: all
-        -- of them up to 30 days old, dropped when 99 starts, or sooner with <C-d>
-        -- in the picker
+        -- the finished vibes, searches and tutorials that <leader>9h lists. one
+        -- not made or opened for 30 days goes to the trash when 99 starts, and
+        -- one 30 days in the trash is deleted. <C-d> in the picker trashes too
         extras.keep_history(30)
 
         -- for logging that is to a file if you wish to trace through requests

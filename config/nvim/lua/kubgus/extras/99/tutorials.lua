@@ -22,12 +22,59 @@ function M.find_buffer(content)
   return nil
 end
 
--- the wrapper changes four things:
+-- the history request of the tutorial whose buffer carries this fingerprint
+local function request_of(mark)
+  for _, request in ipairs(require("99").__get_state().tracking.history) do
+    if request.operation == "tutorial" and request.data.tutorial and fingerprint(request.data.tutorial) == mark then
+      return request
+    end
+  end
+  return nil
+end
+
+-- :w writes the buffer's text into its history entry, not to a file, and
+-- the buffer takes the fingerprint of the saved text
+local function save_into_history(buf)
+  local request = request_of(vim.b[buf].kubgus_99_tutorial)
+  if not request then
+    vim.notify("99: this tutorial is not in the history, so :w has nowhere to save it", vim.log.levels.WARN)
+    return
+  end
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  -- the history's id of the entry comes from its original text
+  request.data.kubgus_origin = request.data.kubgus_origin or table.concat(request.data.tutorial, "\n")
+  request.data.tutorial = lines
+  request.data.updated_at = os.time()
+  vim.b[buf].kubgus_99_tutorial = fingerprint(lines)
+  vim.bo[buf].modified = false
+  require("99").__get_state():sync()
+end
+
+-- a tutorial buffer is no file: an acwrite buffer that starts unmodified, so
+-- it never blocks :qa until it is edited, and that :w saves into the history.
+-- it needs a name for :w, and is marked with its fingerprint once
+local function make_tutorial_buffer(buf, content)
+  if vim.b[buf].kubgus_99_tutorial then
+    return
+  end
+  vim.b[buf].kubgus_99_tutorial = fingerprint(content)
+  vim.bo[buf].buftype = "acwrite"
+  vim.bo[buf].swapfile = false
+  vim.bo[buf].modified = false
+  local title = (content[1] or ""):gsub("^#+%s*", "")
+  vim.api.nvim_buf_set_name(buf, string.format("99-tutorial://%d/%s", buf, title))
+  vim.api.nvim_create_autocmd("BufWriteCmd", {
+    buffer = buf,
+    callback = function()
+      save_into_history(buf)
+    end,
+  })
+end
+
+-- the wrapper changes three things:
 -- - the split opens on the right, whatever 'splitright' says
 -- - the split comes from a normal window, see windows.from_normal_window
--- - the buffer is a scratch buffer: 99 fills a plain unnamed one, which then
---   counts as an unsaved change and stops :qa
--- - the buffer is marked with its fingerprint, see M.find_buffer
+-- - the buffer is a tutorial buffer, see make_tutorial_buffer
 function M.setup()
   local Window = require("99.window")
   local create_split = Window.create_split
@@ -43,10 +90,7 @@ function M.setup()
       end
       return result
     end)
-    vim.bo[split.buffer].buftype = "nofile"
-    vim.bo[split.buffer].swapfile = false
-    vim.bo[split.buffer].modified = false
-    vim.b[split.buffer].kubgus_99_tutorial = vim.b[split.buffer].kubgus_99_tutorial or fingerprint(args[1])
+    make_tutorial_buffer(split.buffer, args[1])
     return split
   end
 end
