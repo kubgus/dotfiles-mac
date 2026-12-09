@@ -56,19 +56,83 @@ the answer.]]
                 "--print", query,
             })
         end
-        -- a follow-up's prompt goes into its quickfix list when the request
-        -- starts, one "> " row for each line, before claude's rows arrive.
-        -- the rows have no location, so :cnext skips them
+        -- by quickfix list id: the follow-ups whose prompt rows are in the list
+        -- and whose reply is not, oldest first. each knows its first row
+        local unanswered = {}
+
+        local function forget_unanswered(followup)
+            local queue = unanswered[followup.qf_id] or {}
+            for i, f in ipairs(queue) do
+                if f == followup then
+                    table.remove(queue, i)
+                    return
+                end
+            end
+        end
+
+        -- a follow-up's prompt goes into its quickfix list when it is submitted,
+        -- one "> " row for each line, before claude's rows arrive. the rows
+        -- have no location, so :cnext skips them
+        local function show_prompt(followup, prompt)
+            local list = vim.fn.getqflist({ id = followup.qf_id, size = 0 })
+            if list.id == 0 then
+                return
+            end
+            local rows = vim.tbl_map(function(line)
+                return { text = "> " .. line, valid = 0 }
+            end, vim.split(prompt, "\n"))
+            followup.first_row = list.size + 1
+            vim.fn.setqflist({}, "a", { id = list.id, items = rows })
+            unanswered[list.id] = unanswered[list.id] or {}
+            table.insert(unanswered[list.id], followup)
+        end
+
+        -- by claude session: the follow-ups waiting for the running turn of that
+        -- session to end. two claude --print runs on one session at once fork
+        -- it, and the next turn sees only one of them. a session is a key here
+        -- while one of its follow-ups runs
+        local session_queues = {}
+
+        local function start_next(session)
+            local start = table.remove(session_queues[session], 1)
+            if not start then
+                session_queues[session] = nil
+                return
+            end
+            start()
+        end
+
+        -- follow-ups of one session run one at a time. a waiting one is tracked
+        -- by 99 at once, so <leader>9x cancels it too
         function ClaudeSwitchProvider:make_request(query, context, observer)
             local followup = followups[context.xid]
-            local list = followup and vim.fn.getqflist({ id = followup.qf_id })
-            if list and list.id ~= 0 then
-                local rows = vim.tbl_map(function(line)
-                    return { text = "> " .. line, valid = 0 }
-                end, vim.split(context.user_prompt, "\n"))
-                vim.fn.setqflist({}, "a", { id = list.id, items = rows })
+            if not followup then
+                return _99.Providers.BaseProvider.make_request(self, query, context, observer)
             end
-            return _99.Providers.BaseProvider.make_request(self, query, context, observer)
+            show_prompt(followup, context.user_prompt)
+            observer.on_start()
+            local session = followup.session
+            local queued_observer = setmetatable({
+                on_start = function() end,
+                on_complete = function(status, text)
+                    observer.on_complete(status, text)
+                    forget_unanswered(followup)
+                    start_next(session)
+                end,
+            }, { __index = observer })
+            local function start()
+                if context:is_cancelled() then
+                    queued_observer.on_complete("cancelled", "")
+                    return
+                end
+                _99.Providers.BaseProvider.make_request(self, query, context, queued_observer)
+            end
+            if session_queues[session] then
+                table.insert(session_queues[session], start)
+                return
+            end
+            session_queues[session] = {}
+            start()
         end
         function ClaudeSwitchProvider._get_provider_name()
             return "ClaudeSwitchProvider"
@@ -242,15 +306,30 @@ the answer.]]
             return split
         end
 
-        -- a follow-up's rows go at the end of the list it continues, under its
-        -- prompt rows, and that list becomes the current one. false when the
-        -- list has left the quickfix stack, which keeps ten
+        -- a follow-up's rows go under its prompt rows, in the list it continues,
+        -- and that list becomes the current one. a later prompt already shown
+        -- stays below them. false when the list has left the quickfix stack,
+        -- which keeps ten
         local function append_followup(followup, request)
-            local list = vim.fn.getqflist({ id = followup.qf_id, nr = 0 })
+            local list = vim.fn.getqflist({ id = followup.qf_id, nr = 0, idx = 0, items = 0 })
             if list.id == 0 then
                 return false
             end
-            vim.fn.setqflist({}, "a", { id = list.id, items = request:qfix_data() })
+            forget_unanswered(followup)
+            local rows = request:qfix_data()
+            local later = unanswered[list.id] or {}
+            if #later == 0 then
+                vim.fn.setqflist({}, "a", { id = list.id, items = rows })
+            else
+                local items = list.items
+                for i, row in ipairs(rows) do
+                    table.insert(items, later[1].first_row + i - 1, row)
+                end
+                for _, f in ipairs(later) do
+                    f.first_row = f.first_row + #rows
+                end
+                vim.fn.setqflist({}, "r", { id = list.id, items = items, idx = list.idx })
+            end
             vim.cmd(list.nr .. "chistory")
             vim.cmd("copen")
             return true
