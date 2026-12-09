@@ -44,16 +44,10 @@ return {
         })
 
         require("mason").setup({})
+        -- every server, including the ones mason-lspconfig enables on its own
+        vim.lsp.config("*", { capabilities = capabilities })
         require("mason-lspconfig").setup({
             ensure_installed = {},
-            handlers = {
-                -- default handler: set up every installed server with our capabilities
-                function(server_name)
-                    require("lspconfig")[server_name].setup({
-                        capabilities = capabilities
-                    })
-                end,
-            }
         })
 
         vim.diagnostic.config({
