@@ -28,7 +28,7 @@ return {
         -- nvim-tree's own mappings, hence re-applying the defaults first.
         on_attach = function(bufnr)
             local api = require("nvim-tree.api")
-            api.config.mappings.default_on_attach(bufnr)
+            api.map.on_attach.default(bufnr)
 
             local function copy_reference()
                 local node = api.tree.get_node_under_cursor()

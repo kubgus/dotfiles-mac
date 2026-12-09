@@ -12,7 +12,8 @@ return {
         -- for logging that is to a file if you wish to trace through requests
         -- for reporting bugs, i would not rely on this, but instead the provided
         -- logging mechanisms within 99.  this is for more debugging purposes
-        local cwd = vim.uv.cwd()
+        -- nil only when the directory nvim started in is gone
+        local cwd = assert(vim.uv.cwd(), "99: the working directory no longer exists")
         local basename = vim.fs.basename(cwd)
         _99.setup({
             -- <leader>9p, <leader>9m and <leader>9e change these per nvim session

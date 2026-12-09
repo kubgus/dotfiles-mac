@@ -23,7 +23,7 @@ return {
         -- extras/99/init.lua. rooted at the config, with strict paths, a module
         -- resolves only from the config's lua/ and the plugins lazydev adds
         local config_dir = vim.uv.fs_realpath(vim.fn.stdpath("config"))
-        local lua_ls_markers = vim.lsp.config.lua_ls.root_markers
+        local lua_ls_markers = assert(vim.lsp.config.lua_ls.root_markers, "lspconfig gives lua_ls no root_markers")
         vim.lsp.config("lua_ls", {
             root_dir = function(bufnr, on_dir)
                 local file = vim.uv.fs_realpath(vim.api.nvim_buf_get_name(bufnr)) or ""
@@ -58,7 +58,7 @@ return {
                 focusable = false,
                 style = "minimal",
                 border = "rounded",
-                source = "always",
+                source = true,
                 header = "",
                 prefix = "",
             },
@@ -84,8 +84,8 @@ return {
                 vim.keymap.set("n", "<leader>vrr", function() vim.lsp.buf.references() end, opts)       -- list references
                 vim.keymap.set("n", "<leader>vrn", function() vim.lsp.buf.rename() end, opts)           -- rename symbol
                 vim.keymap.set("i", "<C-h>", function() vim.lsp.buf.signature_help() end, opts)         -- signature help
-                vim.keymap.set("n", "]d", function() vim.diagnostic.goto_next() end, opts)              -- next diagnostic
-                vim.keymap.set("n", "[d", function() vim.diagnostic.goto_prev() end, opts)              -- previous diagnostic
+                vim.keymap.set("n", "]d", function() vim.diagnostic.jump({ count = 1, float = true }) end, opts)  -- next diagnostic
+                vim.keymap.set("n", "[d", function() vim.diagnostic.jump({ count = -1, float = true }) end, opts) -- previous diagnostic
             end
         })
     end
