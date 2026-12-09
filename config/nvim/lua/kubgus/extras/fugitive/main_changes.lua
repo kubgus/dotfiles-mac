@@ -1,16 +1,30 @@
--- the files that differ from main in a quickfix list, each with its line
--- counts and a one-line description from Haiku. <CR> on a row diffs that file
--- against main.
+-- the files that differ from the compare base, main unless another commit is
+-- picked, in a quickfix list, each with its line counts and a one-line
+-- description from Haiku. <CR> on a row diffs that file against the base the
+-- list was made from.
+local base = require("kubgus.extras.fugitive.base")
 local main_diff = require("kubgus.extras.fugitive.main_diff")
 
 local M = {}
 
-local MAIN_LIST_TITLE = "Changes against main"
+local DESCRIBE_PROMPT = [[
+You describe one file's git diff for a row in a quickfix list. Reply with one
+plain-text line of at most 60 characters that says what the change does. No
+preamble, quotes, Markdown or file name.]]
+-- each description is a whole claude process, so a long list must not start them all at once
+local DESCRIBE_LIMIT = 4
+local SPINNER = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
+local LABEL_NS = vim.api.nvim_create_namespace("kubgus_main_changes")
 
--- closes fugitive's side of earlier diffs in this tab, then diffs the selected entry against main
-local function open_main_diff()
+-- the decorated lists by quickfix list id, each { list_id, rev, frame, counts, labels }, rev the base it compares against
+-- counts = { [row] = { added, removed } } and labels = { [row] = "pending" | "binary" | "no description" }
+local states = {}
+
+-- closes fugitive's side of earlier diffs in this tab, then diffs the selected entry against its list's base
+local function open_base_diff()
   -- the quickfix buffer outlives this list, so any other list keeps the builtin <CR>
-  if vim.fn.getqflist({ title = 1 }).title ~= MAIN_LIST_TITLE then
+  local state = states[vim.fn.getqflist({ id = 0 }).id]
+  if not state then
     vim.api.nvim_feedkeys(vim.keycode("<CR>"), "n", false)
     return
   end
@@ -23,21 +37,8 @@ local function open_main_diff()
   end
   vim.cmd("diffoff!")
   vim.cmd("cc " .. entry)
-  main_diff.diff_current()
+  main_diff.diff_current(state.rev)
 end
-
-local DESCRIBE_PROMPT = [[
-You describe one file's git diff for a row in a quickfix list. Reply with one
-plain-text line of at most 60 characters that says what the change does. No
-preamble, quotes, Markdown or file name.]]
--- each description is a whole claude process, so a long list must not start them all at once
-local DESCRIBE_LIMIT = 4
-local SPINNER = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
-local LABEL_NS = vim.api.nvim_create_namespace("kubgus_main_changes")
-
--- the decorated lists by quickfix list id, each { list_id, frame, counts, labels }
--- counts = { [row] = { added, removed } } and labels = { [row] = "pending" | "binary" | "no description" }
-local states = {}
 
 -- clears the quickfix buffer's decorations, then decorates the list it shows if that list has a state
 -- a counted row shows its counts in color between the bars, where a line number would go
@@ -117,7 +118,7 @@ local function describe_rows(root, state, queue)
       return
     end
 
-    local diff = vim.system({ "git", "diff", "main", "--", row.path }, { cwd = root, text = true }):wait()
+    local diff = vim.system({ "git", "diff", state.rev, "--", row.path }, { cwd = root, text = true }):wait()
     vim.system({
       "claudeswitch", "last", "--mode", "clean", "--",
       "--model", "claude-haiku-5-5", "--effort", "high",
@@ -147,7 +148,7 @@ local function describe_rows(root, state, queue)
   end
 end
 
--- fills quickfix with the files that differ from main, text files first, and has Haiku describe each text file
+-- fills quickfix with the files that differ from the compare base, text files first, and has Haiku describe each text file
 function M.list()
   local root = vim.fn.FugitiveWorkTree()
   if root == "" then
@@ -155,12 +156,14 @@ function M.list()
     return
   end
 
+  local rev = base.get(root)
+  local label = base.label(rev)
   local result = vim.system(
-    { "git", "diff", "--numstat", "--no-renames", "-z", "main" },
+    { "git", "diff", "--numstat", "--no-renames", "-z", rev },
     { cwd = root, text = true }
   ):wait()
   if result.code ~= 0 then
-    vim.notify("git diff main failed in " .. root .. ": " .. result.stderr, vim.log.levels.ERROR)
+    vim.notify("git diff " .. label .. " failed in " .. root .. ": " .. result.stderr, vim.log.levels.ERROR)
     return
   end
 
@@ -180,14 +183,14 @@ function M.list()
 
   local items = vim.list_extend(text_items, binary_items)
   if #items == 0 then
-    vim.notify("No changes against main")
+    vim.notify("No changes against " .. label)
     return
   end
-  vim.fn.setqflist({}, " ", { title = MAIN_LIST_TITLE, items = items })
+  vim.fn.setqflist({}, " ", { title = "Changes against " .. label, items = items })
   vim.cmd.copen()
-  vim.keymap.set("n", "<CR>", open_main_diff, { buffer = true, desc = "Open the entry diffed against main" })
+  vim.keymap.set("n", "<CR>", open_base_diff, { buffer = true, desc = "Open the entry diffed against its list's base" })
 
-  local state = { list_id = vim.fn.getqflist({ id = 0 }).id, frame = 0, counts = counts, labels = {} }
+  local state = { list_id = vim.fn.getqflist({ id = 0 }).id, rev = rev, frame = 0, counts = counts, labels = {} }
   for index = 1, #items do
     state.labels[index] = index <= #text_rows and "pending" or "binary"
   end

@@ -8,8 +8,9 @@ return {
     cmd = { "G", "Git", "Gvdiffsplit", "Gdiffsplit" },
     keys = {
         { "<leader>gs", vim.cmd.Git, desc = "Fugitive: Git status" },
-        { "<leader>gm", extras.diff_against_main, desc = "Fugitive: Diff file against main" },
-        { "<leader>gM", extras.list_main_changes, desc = "Fugitive: Files changed against main to quickfix" },
+        { "<leader>gm", extras.diff_against_main, desc = "Fugitive: Diff file against the compare base" },
+        { "<leader>gM", extras.list_main_changes, desc = "Fugitive: Files changed against the compare base to quickfix" },
+        { "<leader>gc", extras.pick_base, desc = "Fugitive: Pick the commit to compare against" },
     },
     config = function()
         local fugitive_group = vim.api.nvim_create_augroup("KubgusFugitive", {})

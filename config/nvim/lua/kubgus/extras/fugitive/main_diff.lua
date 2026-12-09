@@ -1,5 +1,7 @@
--- a file diffed against main with fugitive, which cannot diff a file that
--- main does not have.
+-- a file diffed against the compare base, main unless another commit is
+-- picked, with fugitive, which cannot diff a file that the base does not have.
+local base = require("kubgus.extras.fugitive.base")
+
 local M = {}
 
 -- true when git resolves rev from dir; exit code 1 means no such object, anything higher is a real failure
@@ -11,24 +13,25 @@ local function has_revision(dir, rev)
   return result.code == 0
 end
 
--- diffs the current buffer's file against main
-function M.diff_current()
+-- diffs the current buffer's file against rev, or the work tree's compare base without one
+function M.diff_current(rev)
   local file = vim.api.nvim_buf_get_name(0)
   if vim.bo.buftype ~= "" or file == "" then
     vim.notify("Not a file buffer: " .. file, vim.log.levels.WARN)
     return
   end
 
-  local dir, name = vim.fs.dirname(file), vim.fs.basename(file)
-  if not has_revision(dir, "main") then
-    vim.notify("No main branch in " .. dir, vim.log.levels.ERROR)
+  rev = rev or base.get(vim.fn.FugitiveWorkTree())
+  local dir, name, label = vim.fs.dirname(file), vim.fs.basename(file), base.label(rev)
+  if not has_revision(dir, rev) then
+    vim.notify("No " .. label .. " in " .. dir, vim.log.levels.ERROR)
     return
   end
-  if not has_revision(dir, "main:./" .. name) then
-    vim.notify(name .. " is not on main, so there is no diff to show")
+  if not has_revision(dir, rev .. ":./" .. name) then
+    vim.notify(name .. " is not on " .. label .. ", so there is no diff to show")
     return
   end
-  vim.cmd.Gvdiffsplit("main")
+  vim.cmd.Gvdiffsplit(rev)
 end
 
 -- in nvim-tree, opens the file under the cursor first, so the diff is of that file and not the tree
