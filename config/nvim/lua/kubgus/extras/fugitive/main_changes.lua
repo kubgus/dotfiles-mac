@@ -1,7 +1,7 @@
 -- the files that differ from the compare base, main unless another commit is
 -- picked, in a quickfix list, each with its line counts and a one-line
--- description from Haiku. <CR> on a row diffs that file against the base the
--- list was made from.
+-- description from Haiku. <CR> on a row, or :cnext and :cprev onto one, diffs
+-- that file against the base the list was made from.
 local base = require("kubgus.extras.fugitive.base")
 local main_diff = require("kubgus.extras.fugitive.main_diff")
 
@@ -16,11 +16,24 @@ local DESCRIBE_LIMIT = 4
 local SPINNER = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
 local LABEL_NS = vim.api.nvim_create_namespace("kubgus_main_changes")
 
--- the decorated lists by quickfix list id, each { list_id, rev, frame, counts, labels }, rev the base it compares against
+-- the decorated lists by quickfix list id, each { list_id, rev, frame, counts, labels, diffed_idx }, rev the base it compares against
+-- diffed_idx is the entry last diffed, so entering its buffer again does not diff it again
 -- counts = { [row] = { added, removed } } and labels = { [row] = "pending" | "binary" | "no description" }
 local states = {}
 
--- closes fugitive's side of earlier diffs in this tab, then diffs the selected entry against its list's base
+-- closes fugitive's side of earlier diffs in this tab, then diffs the current buffer against the list's base
+local function show_diff(state, entry)
+  state.diffed_idx = entry
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)):match("^fugitive://") then
+      vim.api.nvim_win_close(win, false)
+    end
+  end
+  vim.cmd("diffoff!")
+  main_diff.diff_current(state.rev)
+end
+
+-- jumps to the selected entry and diffs it against its list's base
 local function open_base_diff()
   -- the quickfix buffer outlives this list, so any other list keeps the builtin <CR>
   local state = states[vim.fn.getqflist({ id = 0 }).id]
@@ -30,14 +43,33 @@ local function open_base_diff()
   end
 
   local entry = vim.fn.line(".")
-  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    if vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)):match("^fugitive://") then
-      vim.api.nvim_win_close(win, false)
-    end
-  end
-  vim.cmd("diffoff!")
+  -- marked before the jump, so the BufEnter it causes does not diff a second time
+  state.diffed_idx = entry
   vim.cmd("cc " .. entry)
-  main_diff.diff_current(state.rev)
+  show_diff(state, entry)
+end
+
+-- :cnext, :cprev and every other jump fire no quickfix event, only the BufEnter of the file they land in
+-- so that file is diffed when it is the current entry of a decorated list and that entry has not been diffed yet
+local function diff_entered_entry()
+  local buf = vim.api.nvim_get_current_buf()
+  if vim.bo[buf].buftype ~= "" or vim.api.nvim_buf_get_name(buf):match("^fugitive://") then
+    return
+  end
+  local list = vim.fn.getqflist({ id = 0, idx = 0, items = 1 })
+  local state = states[list.id]
+  local item = state and list.items[list.idx]
+  if not item or item.bufnr ~= buf or state.diffed_idx == list.idx then
+    return
+  end
+
+  -- the diff splits windows, which an autocmd should not do mid-jump
+  state.diffed_idx = list.idx
+  vim.schedule(function()
+    if vim.api.nvim_get_current_buf() == buf then
+      show_diff(state, list.idx)
+    end
+  end)
 end
 
 -- clears the quickfix buffer's decorations, then decorates the list it shows if that list has a state
@@ -197,8 +229,10 @@ function M.list()
   states[state.list_id] = state
   -- a refill keeps the old extmarks and moves them onto other rows, so every refill renders again
   -- the fill still edits the buffer after BufReadPost, so the render waits until it is done
+  local group = vim.api.nvim_create_augroup("KubgusMainChanges", {})
+  vim.api.nvim_create_autocmd("BufEnter", { group = group, callback = diff_entered_entry })
   vim.api.nvim_create_autocmd("BufReadPost", {
-    group = vim.api.nvim_create_augroup("KubgusMainChanges", {}),
+    group = group,
     pattern = "quickfix",
     callback = function()
       for list_id in pairs(states) do
