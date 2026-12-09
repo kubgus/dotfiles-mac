@@ -1,4 +1,5 @@
 -- file explorer sidebar
+-- what this config adds to nvim-tree lives in kubgus.extras.nvim-tree
 return {
     "nvim-tree/nvim-tree.lua",
     lazy = false,
@@ -11,7 +12,7 @@ return {
     -- the line-count decorator is a class from nvim-tree's own API, so it can
     -- only join the decorator list once the plugin has loaded, not in opts.
     config = function(_, opts)
-        local tree_metric = require("kubgus.features.tree_metric")
+        local tree_metric = require("kubgus.extras.nvim-tree").tree_metric
         opts.renderer.decorators = {
             "Git", "Open", "Hidden", "Modified", "Bookmark", "Diagnostics", "Copied", "Cut",
             tree_metric.Decorator,
@@ -43,32 +44,14 @@ return {
                 })
             end
 
-            -- `a` with the epoch time typed in, so the new name sorts by
-            -- creation and cannot collide - prompts, migrations. nvim-tree
-            -- takes no default for its prompt, so the one vim.ui.input call
-            -- it makes is wrapped, and the original put back whatever happens.
-            local function create_with_epoch()
-                local input = vim.ui.input
-                vim.ui.input = function(input_opts, on_confirm)
-                    vim.ui.input = input
-                    input_opts.default = input_opts.default .. os.time()
-                    input(input_opts, on_confirm)
-                end
-                local ok, err = pcall(api.fs.create)
-                vim.ui.input = input
-                if not ok then
-                    error(err, 0)
-                end
-            end
+            local extras = require("kubgus.extras.nvim-tree")
 
-            vim.keymap.set("n", "A", create_with_epoch, {
+            vim.keymap.set("n", "A", extras.create_with_epoch, {
                 buffer = bufnr,
                 desc = "Create Epoch-Prefixed File Or Directory",
             })
 
-            vim.keymap.set("n", "T", function()
-                require("kubgus.features.tree_metric").toggle()
-            end, {
+            vim.keymap.set("n", "T", extras.tree_metric.toggle, {
                 buffer = bufnr,
                 desc = "Toggle Line Counts",
             })
