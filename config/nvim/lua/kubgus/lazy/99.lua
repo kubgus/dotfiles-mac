@@ -6,6 +6,8 @@ return {
         local _99 = require("99")
         local extras = require("kubgus.extras.99")
         extras.setup()
+        -- claude --effort for both providers until <leader>9e changes it
+        extras.providers.claude.effort = "high"
 
         -- for logging that is to a file if you wish to trace through requests
         -- for reporting bugs, i would not rely on this, but instead the provided
@@ -13,12 +15,12 @@ return {
         local cwd = vim.uv.cwd()
         local basename = vim.fs.basename(cwd)
         _99.setup({
-            provider = extras.provider,
-            model = "claude-sonnet-5-5",
+            -- <leader>9p, <leader>9m and <leader>9e change these per nvim session
+            provider = extras.providers.claudeswitch,
+            -- an alias, so it follows the latest sonnet, as the model picker's list does
+            model = "sonnet",
             -- fidget shows the requests instead, see kubgus.extras.99.progress
             in_flight_options = { enable = false },
-            -- appended after the prompt: claude ... --print <prompt> --effort high
-            provider_extra_args = { "--effort", "high" },
             logger = {
                 level = _99.DEBUG,
                 path = "/tmp/" .. basename .. ".99.debug",
@@ -138,7 +140,9 @@ return {
         -- saved tutorials, newest first, opened on the right like a new one
         vim.keymap.set("n", "<leader>9T", extras.pick_tutorial)
 
-        -- no telescope model or provider picker: both offer only stale 4.x models
-        -- and would replace ClaudeSwitchProvider with the stock one
+        -- the provider, model and effort of the next request
+        vim.keymap.set("n", "<leader>9p", extras.pick_provider)
+        vim.keymap.set("n", "<leader>9m", extras.pick_model)
+        vim.keymap.set("n", "<leader>9e", extras.pick_effort)
     end,
 }

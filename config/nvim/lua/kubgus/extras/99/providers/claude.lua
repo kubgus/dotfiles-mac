@@ -1,6 +1,6 @@
--- the stock ClaudeCodeProvider with claudeswitch in front: the last picked
--- account, operator.md appended, no plugin or connectors per request. each
--- request names its claude session, so a follow-up can resume it.
+-- the claude CLI as a 99 provider. each request names its claude session, so
+-- a follow-up can resume it, and follow-ups of one session run one at a time.
+-- the command starts with _command_prefix, which claudeswitch.lua overrides.
 local followups = require("kubgus.extras.99.followup")
 
 local BaseProvider = require("99").Providers.BaseProvider
@@ -25,19 +25,32 @@ local function new_uuid()
   return string.format("%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", unpack(b))
 end
 
-local ClaudeSwitchProvider = setmetatable({}, { __index = BaseProvider })
+local ClaudeProvider = setmetatable({}, { __index = BaseProvider })
 
-function ClaudeSwitchProvider._build_command(_, query, context)
+-- claude --effort for every request, nil for claude's own default. a field of
+-- this table, so a provider that inherits from it shares the setting
+ClaudeProvider.effort = nil
+
+ClaudeProvider.EFFORTS = { "low", "medium", "high", "xhigh", "max" }
+
+function ClaudeProvider._command_prefix()
+  return { "claude" }
+end
+
+function ClaudeProvider:_build_command(query, context)
   local followup = followups.get(context.xid)
-  local session_args
+  local command = self._command_prefix()
   if followup then
     context.claude_session = followup.session
-    session_args = { "--resume", followup.session }
+    vim.list_extend(command, { "--resume", followup.session })
   else
     context.claude_session = new_uuid()
-    session_args = { "--session-id", context.claude_session }
+    vim.list_extend(command, { "--session-id", context.claude_session })
   end
-  return vim.list_extend(vim.list_extend({ "claudeswitch", "last", "--mode", "operator", "--" }, session_args), {
+  if self.effort then
+    vim.list_extend(command, { "--effort", self.effort })
+  end
+  return vim.list_extend(command, {
     "--append-system-prompt", HEADLESS_NOTE,
     "--dangerously-skip-permissions",
     "--model", context.model,
@@ -62,7 +75,7 @@ end
 
 -- follow-ups of one session run one at a time. a waiting one is tracked by 99
 -- at once, so stop_all_requests cancels it too, and it never starts
-function ClaudeSwitchProvider:make_request(query, context, observer)
+function ClaudeProvider:make_request(query, context, observer)
   local followup = followups.get(context.xid)
   if not followup then
     return BaseProvider.make_request(self, query, context, observer)
@@ -93,12 +106,18 @@ function ClaudeSwitchProvider:make_request(query, context, observer)
   start()
 end
 
-function ClaudeSwitchProvider._get_provider_name()
-  return "ClaudeSwitchProvider"
+-- the claude CLI cannot list models, so 99's model picker gets the aliases,
+-- which claude resolves to the latest model of each family
+function ClaudeProvider.fetch_models(callback)
+  callback({ "fable", "opus", "sonnet", "haiku" })
 end
 
-function ClaudeSwitchProvider._get_default_model()
-  return "claude-sonnet-5-5"
+function ClaudeProvider._get_provider_name()
+  return "ClaudeProvider"
 end
 
-return ClaudeSwitchProvider
+function ClaudeProvider._get_default_model()
+  return "sonnet"
+end
+
+return ClaudeProvider

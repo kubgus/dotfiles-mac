@@ -1,7 +1,8 @@
--- what this config adds to the 99 plugin: a claude provider with sessions,
--- follow-ups from a vibe's quickfix list, saved tutorials, prompts that start
--- with a reference, rules from the buffer and fidget progress. setup runs
--- before 99's own.
+-- what this config adds to the 99 plugin: claude and claudeswitch providers
+-- with sessions, pickers for the provider, model and effort, follow-ups from
+-- a vibe's quickfix list, saved tutorials, prompts that start with a
+-- reference, rules from the buffer and fidget progress. setup runs before
+-- 99's own.
 --
 -- these reach into 99 internals, so recheck each when 99 updates:
 -- - require("99.window").create_split, wrapped in tutorials
@@ -14,19 +15,29 @@
 --   prefills and followup starts insert mode in
 -- - a request's xid and data, which survive to open_qfix_for_request, for
 --   follow-ups
--- - BaseProvider.make_request and the observer it calls, wrapped in provider
---   to queue follow-ups
+-- - BaseProvider.make_request and the observer it calls, wrapped in
+--   providers/claude to queue follow-ups
+-- - require("99.extensions.telescope").select_model and fetch_models on the
+--   provider, for switchers' model picker
+-- - _99.set_provider resetting the model, which switchers undoes
 -- - the prompt buffer's filetype "99", for prompt's :wq abbreviation
 local followup = require("kubgus.extras.99.followup")
 local progress = require("kubgus.extras.99.progress")
 local prompt = require("kubgus.extras.99.prompt")
 local rules = require("kubgus.extras.99.rules")
+local switchers = require("kubgus.extras.99.switchers")
 local tutorials = require("kubgus.extras.99.tutorials")
 
 local M = {}
 
-M.provider = require("kubgus.extras.99.provider")
+M.providers = {
+  claude = require("kubgus.extras.99.providers.claude"),
+  claudeswitch = require("kubgus.extras.99.providers.claudeswitch"),
+}
 
+M.pick_provider = switchers.pick_provider
+M.pick_model = switchers.pick_model
+M.pick_effort = switchers.pick_effort
 M.continue_vibe = followup.continue_vibe
 M.vibe_with_reference = prompt.vibe_with_reference
 M.selection_rule = rules.selection
