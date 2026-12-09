@@ -4,6 +4,7 @@
 -- - _99.__get_state().tracking and its requests' fields, polled for fidget
 -- - require("99.extensions.files").completion_provider, wrapped to stop @file inlining
 -- - _99.vibe() focuses its prompt float before it returns, which <leader>9I prefills
+-- - a request's xid and data, which survive to open_qfix_for_request, for <leader>9c follow-ups
 return {
     "ThePrimeagen/99",
     config = function()
@@ -17,17 +18,38 @@ Where your instructions say to ask first, do not take that action. Write the
 question into TEMP_FILE in the form the output rules allow: as the NOTES of a
 location line, as a comment above the unchanged selection, or as the tutorial.]]
 
+        -- a version 4 UUID, the form claude --session-id takes
+        local function new_uuid()
+            local b = { vim.uv.random(16):byte(1, 16) }
+            b[7] = bit.bor(bit.band(b[7], 0x0f), 0x40)
+            b[9] = bit.bor(bit.band(b[9], 0x3f), 0x80)
+            return string.format("%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", unpack(b))
+        end
+
+        -- follow-ups started with <leader>9c, by 99 request id: the claude session
+        -- to resume and the quickfix list that gets the new rows
+        local followups = {}
+
         -- the stock ClaudeCodeProvider with claudeswitch in front: the last picked
-        -- account, operator.md appended, no plugin or connectors per request
+        -- account, operator.md appended, no plugin or connectors per request.
+        -- each request names its claude session, so a follow-up can resume it
         local ClaudeSwitchProvider = setmetatable({}, { __index = _99.Providers.BaseProvider })
         function ClaudeSwitchProvider._build_command(_, query, context)
-            return {
-                "claudeswitch", "last", "--mode", "operator", "--",
+            local followup = followups[context.xid]
+            local session_args
+            if followup then
+                context.claude_session = followup.session
+                session_args = { "--resume", followup.session }
+            else
+                context.claude_session = new_uuid()
+                session_args = { "--session-id", context.claude_session }
+            end
+            return vim.list_extend(vim.list_extend({ "claudeswitch", "last", "--mode", "operator", "--" }, session_args), {
                 "--append-system-prompt", HEADLESS_NOTE,
                 "--dangerously-skip-permissions",
                 "--model", context.model,
                 "--print", query,
-            }
+            })
         end
         function ClaudeSwitchProvider._get_provider_name()
             return "ClaudeSwitchProvider"
@@ -201,15 +223,46 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
             return split
         end
 
+        -- a follow-up's rows go under a separator row with its prompt, at the end
+        -- of the list it continues, and that list becomes the current one.
+        -- false when the list has left the quickfix stack, which keeps ten
+        local function append_followup(followup, request)
+            local list = vim.fn.getqflist({ id = followup.qf_id, nr = 0 })
+            if list.id == 0 then
+                return false
+            end
+            local separator = { text = "--- " .. vim.split(request.user_prompt, "\n")[1], valid = 0 }
+            local items = vim.list_extend({ separator }, request:qfix_data())
+            vim.fn.setqflist({}, "a", { id = list.id, items = items })
+            vim.cmd(list.nr .. "chistory")
+            vim.cmd("copen")
+            return true
+        end
+
         -- a finished vibe or search runs :copen in the current window, so a 99
         -- prompt float open at that moment gets the quickfix list. 99 calls it
-        -- through require("99"), so replacing the field reaches it
+        -- through require("99"), so replacing the field reaches it.
+        -- a vibe's list keeps its claude session in the list context for
+        -- <leader>9c, and in request.data, which 99 saves, for a list reopened
+        -- from 99's request history after a restart
         local open_qfix_for_request = _99.open_qfix_for_request
         _99.open_qfix_for_request = function(request)
             return from_normal_window(function()
-                return open_qfix_for_request(request)
+                local session = request.data.claude_session or request.claude_session
+                if request.operation == "vibe" then
+                    request.data.claude_session = session
+                end
+                local followup = followups[request.xid]
+                if followup and append_followup(followup, request) then
+                    return
+                end
+                open_qfix_for_request(request)
+                if request.operation == "vibe" and session then
+                    vim.fn.setqflist({}, "a", { context = { claude_session = session } })
+                end
             end)
         end
+
 
         -- one fidget progress item per running request. 99 has no events, so
         -- its request list is polled
@@ -288,6 +341,18 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
         -- edits files directly, then lists what it changed in the quickfix list
         vim.keymap.set("n", "<leader>9i", function()
             _99.vibe()
+        end)
+
+        -- continues the claude session behind the current quickfix list, if a
+        -- vibe made it. the reply's rows go at the end of that list
+        vim.keymap.set("n", "<leader>9c", function()
+            local list = vim.fn.getqflist({ id = 0, context = 0 })
+            local session = type(list.context) == "table" and list.context.claude_session
+            if not session then
+                vim.notify("99: the current quickfix list does not come from a vibe")
+                return
+            end
+            followups[_99.vibe()] = { session = session, qf_id = list.id }
         end)
 
         -- <leader>9I prefills what <leader>aC copies: the same @-reference, and in
