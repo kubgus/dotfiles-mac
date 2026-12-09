@@ -1,5 +1,6 @@
 -- this config reaches into 99 internals, so recheck both when 99 updates:
 -- - require("99.window").create_split, wrapped for tutorials
+-- - _99.open_qfix_for_request, wrapped, and looked up through require("99") by ops/vibe and ops/search
 -- - _99.__get_state().tracking and its requests' fields, polled for fidget
 -- - require("99.extensions.files").completion_provider, wrapped to stop @file inlining
 -- - _99.vibe() focuses its prompt float before it returns, which <leader>9I prefills
@@ -155,8 +156,8 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
             vim.bo[buf].buflisted = true
         end
 
-        -- runs fn in a normal window. a :vsplit from a 99 prompt float swaps the
-        -- buffers: the new one lands in the float, the prompt in the split.
+        -- runs fn in a normal window. a :vsplit or :copen from a 99 prompt float
+        -- puts the new buffer in the float.
         -- nvim_win_call puts focus back where it was, so typing goes on
         local function from_normal_window(fn)
             local function is_normal(win)
@@ -198,6 +199,16 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
                 save_tutorial(split.buffer)
             end
             return split
+        end
+
+        -- a finished vibe or search runs :copen in the current window, so a 99
+        -- prompt float open at that moment gets the quickfix list. 99 calls it
+        -- through require("99"), so replacing the field reaches it
+        local open_qfix_for_request = _99.open_qfix_for_request
+        _99.open_qfix_for_request = function(request)
+            return from_normal_window(function()
+                return open_qfix_for_request(request)
+            end)
         end
 
         -- one fidget progress item per running request. 99 has no events, so

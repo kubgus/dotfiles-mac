@@ -4,7 +4,7 @@ vim.g.mapleader = " "
 -- what the mappings below call. anything with a body worth reading lives in
 -- kubgus.features; this file is the keys and nothing else.
 local references = require("kubgus.features.agent_copy_reference")
-local richtext = require("kubgus.features.richtext")
+local copy_md_richtext = require("kubgus.features.copy_md_richtext")
 local ts_overview = require("kubgus.features.ts_overview")
 
 -- move the visual selection up/down a line and re-indent it
@@ -36,8 +36,8 @@ vim.keymap.set("n", "<leader>Y", [["+Y]])
 vim.keymap.set({"n", "v"}, "<leader>d", "\"_d")
 
 -- copy markdown as rich text, for pasting into a document or a mail client
-vim.keymap.set("n", "<leader>mc", richtext.copy_buffer, { desc = "Copy buffer as rich text" })
-vim.keymap.set("v", "<leader>mc", richtext.copy_selection, { desc = "Copy selection as rich text" })
+vim.keymap.set("n", "<leader>mc", copy_md_richtext.copy_buffer, { desc = "Copy buffer as rich text" })
+vim.keymap.set("v", "<leader>mc", copy_md_richtext.copy_selection, { desc = "Copy selection as rich text" })
 
 -- copy a Claude Code @-reference to this file, for pasting into a prompt.
 -- capitalised, the selected lines ride along with it; in normal mode, where
