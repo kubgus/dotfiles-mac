@@ -16,6 +16,9 @@ read it before changing the layout, a setup domain or how the plugin loads.
 - **Setup**: `./_setup.sh <domain>`. Silence means nothing changed. After moving or
   renaming a linked file, run its domain so the link follows - setup never prunes.
 - **Shell**: `shellcheck`-clean, checked with the command in the README.
+- **nvim Lua layout**: `lua/kubgus/lazy/` holds plugin specs - options, keys, setup
+  calls. What the config adds to one plugin goes in `lua/kubgus/extras/<plugin>/`;
+  what stands on its own goes in `lua/kubgus/features/`.
 - **nvim Lua**: a package's `init.lua` holds its requires and re-exports, plus at most
   minor glue such as a `setup()` that calls the submodules' setups. Logic goes in a
   module named after its job. Where it is unclear, ask.
