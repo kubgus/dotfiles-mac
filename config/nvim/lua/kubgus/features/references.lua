@@ -102,11 +102,12 @@ end
 -- the reference and the lines themselves, read from buf, for a question that
 -- is easier to ask with the code in front of it than with a pointer to it. the
 -- fence is grown past the longest backtick run in the lines, so copying a
--- markdown file cannot close the block early.
-function M.copy_lines(path, buf, first, last)
+-- markdown file cannot close the block early. returns the text and the bare
+-- reference, or nil when there is nothing to point at.
+function M.with_lines(path, buf, first, last)
   local ref = reference(path, first, last)
   if not ref then
-    return
+    return nil
   end
 
   local body = table.concat(vim.api.nvim_buf_get_lines(buf, first - 1, last, false), "\n")
@@ -116,15 +117,26 @@ function M.copy_lines(path, buf, first, last)
   end
   local fence = string.rep("`", math.max(3, longest + 1))
 
-  put(
-    table.concat({ ref, "", fence .. vim.bo[buf].filetype, body, fence }, "\n"),
-    ref .. " with " .. (last - first + 1) .. " lines"
-  )
+  return table.concat({ ref, "", fence .. vim.bo[buf].filetype, body, fence }, "\n"), ref
+end
+
+function M.copy_lines(path, buf, first, last)
+  local text, ref = M.with_lines(path, buf, first, last)
+  if not text then
+    return
+  end
+  put(text, ref .. " with " .. (last - first + 1) .. " lines")
 end
 
 function M.copy_range_with_lines()
   local first, last = take_selection()
   M.copy_lines(current_file(), 0, first, last)
 end
+
+-- the builders behind the copy functions, for a caller that puts the text
+-- somewhere other than the clipboard
+M.reference = reference
+M.current_file = current_file
+M.take_selection = take_selection
 
 return M

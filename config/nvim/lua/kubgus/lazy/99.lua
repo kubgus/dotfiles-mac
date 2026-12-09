@@ -1,6 +1,8 @@
 -- this config reaches into 99 internals, so recheck both when 99 updates:
 -- - require("99.window").create_split, wrapped for tutorials
 -- - _99.__get_state().tracking and its requests' fields, polled for fidget
+-- - require("99.extensions.files").completion_provider, wrapped to stop @file inlining
+-- - _99.vibe() focuses its prompt float before it returns, which <leader>9I prefills
 return {
     "ThePrimeagen/99",
     config = function()
@@ -31,6 +33,20 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
         end
         function ClaudeSwitchProvider._get_default_model()
             return "claude-sonnet-5-5"
+        end
+
+        -- 99 inlines each @file of the prompt, but only a git-tracked file and only
+        -- whole. claude reads files itself, so @path stays as text, and a line
+        -- range or an untracked file works as well. 99 asks for the provider again
+        -- on each refresh, so the module function is wrapped, not the provider
+        local Files = require("99.extensions.files")
+        local completion_provider = Files.completion_provider
+        Files.completion_provider = function()
+            local provider = completion_provider()
+            provider.resolve = function()
+                return nil
+            end
+            return provider
         end
 
         -- for logging that is to a file if you wish to trace through requests
@@ -262,8 +278,48 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
         vim.keymap.set("n", "<leader>9i", function()
             _99.vibe()
         end)
-        vim.keymap.set("v", "<leader>9i", function()
-            _99.vibe({ additional_rules = { selection_rule() } })
+
+        -- <leader>9I prefills what <leader>aC copies: the same @-reference, and in
+        -- visual mode the selected lines from the buffer after it
+        local references = require("kubgus.features.references")
+
+        -- claude reads a bare reference from disk, so unsaved changes do not reach it
+        local function warn_if_unsaved(path)
+            local buf = vim.fn.bufnr(path)
+            if buf ~= -1 and vim.bo[buf].modified then
+                vim.notify("99: " .. path .. " has unsaved changes, claude reads the file on disk",
+                    vim.log.levels.WARN)
+            end
+        end
+
+        -- opens the vibe prompt with text typed in and the cursor on a new line
+        -- after it. nil text means references already said why there is none
+        local function vibe_prefilled(text)
+            if not text then
+                return
+            end
+            local lines = vim.list_extend(vim.split(text, "\n"), { "", "" })
+            _99.vibe()
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+            vim.api.nvim_win_set_cursor(0, { #lines, 0 })
+            vim.cmd("startinsert")
+        end
+
+        -- the current file, or the node under the cursor in nvim-tree
+        vim.keymap.set("n", "<leader>9I", function()
+            local path = references.current_file()
+            if vim.bo.filetype == "NvimTree" then
+                local node = require("nvim-tree.api").tree.get_node_under_cursor()
+                path = node and node.absolute_path
+            end
+            if path then
+                warn_if_unsaved(path)
+            end
+            vibe_prefilled(references.reference(path))
+        end)
+        vim.keymap.set("v", "<leader>9I", function()
+            local first, last = references.take_selection()
+            vibe_prefilled((references.with_lines(references.current_file(), 0, first, last)))
         end)
 
         -- the current buffer's diagnostics that touch lines first..last (1-based,
