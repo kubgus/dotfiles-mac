@@ -8,9 +8,10 @@ return {
         extras.setup()
         -- claude --effort for both providers until <leader>9e changes it
         extras.providers.claude.effort = "high"
-        -- finished requests of each type that survive a restart, for <leader>9h.
-        -- a visual request cannot be opened again, so none are kept
-        extras.keep_history({ vibe = 20, search = 20, tutorial = 20, visual = 0 })
+        -- finished requests of each type that survive a restart, for <leader>9h:
+        -- all of them, until <C-d> in the picker deletes one. a visual request
+        -- cannot be opened again, so none are kept
+        extras.keep_history({ vibe = math.huge, search = math.huge, tutorial = math.huge, visual = 0 })
 
         -- for logging that is to a file if you wish to trace through requests
         -- for reporting bugs, i would not rely on this, but instead the provided

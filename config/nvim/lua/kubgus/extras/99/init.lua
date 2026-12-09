@@ -8,6 +8,8 @@
 -- - require("99.window").create_split, wrapped in tutorials
 -- - require("99.state.tracking").setup and its serialize_counts, called in
 --   history to keep more requests, and tracking:successful(), listed there
+-- - require("99.utils").write_file_json_safe, which 99 uses only for its
+--   history file, replaced in history to close the file
 -- - _99.open_qfix_for_request, wrapped in followup, and looked up through
 --   require("99") by ops/vibe and ops/search
 -- - _99.__get_state().tracking and its requests' fields, polled in progress
@@ -48,6 +50,7 @@ M.pick_history = history.pick
 
 function M.setup()
   prompt.setup()
+  history.setup()
   followup.setup()
   tutorials.setup()
   progress.setup()
