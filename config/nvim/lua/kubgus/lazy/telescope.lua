@@ -63,7 +63,7 @@ return {
         },
         -- find files tracked by git
         {
-            "<C-p>",
+            "<leader>pg",
             function() require("telescope.builtin").git_files() end,
             desc = "Telescope: Git files",
         },
