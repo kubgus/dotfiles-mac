@@ -2,7 +2,7 @@
 -- and a create that types the epoch time in.
 local M = {}
 
-M.tree_metric = require("kubgus.extras.nvim-tree.tree_metric")
+M.metric = require("kubgus.extras.nvim-tree.metric")
 
 -- `a` with the epoch time typed in, so the new name sorts by creation and
 -- cannot collide - prompts, migrations. nvim-tree takes no default for its
