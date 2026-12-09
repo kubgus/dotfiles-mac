@@ -1,7 +1,7 @@
 -- the stock ClaudeCodeProvider with claudeswitch in front: the last picked
 -- account, operator.md appended, no plugin or connectors per request. each
 -- request names its claude session, so a follow-up can resume it.
-local followups = require("kubgus.features.99_extras.followup")
+local followups = require("kubgus.extras.99.followup")
 
 local BaseProvider = require("99").Providers.BaseProvider
 

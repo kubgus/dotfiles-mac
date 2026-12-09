@@ -17,15 +17,15 @@
 -- - BaseProvider.make_request and the observer it calls, wrapped in provider
 --   to queue follow-ups
 -- - the prompt buffer's filetype "99", for prompt's :wq abbreviation
-local followup = require("kubgus.features.99_extras.followup")
-local progress = require("kubgus.features.99_extras.progress")
-local prompt = require("kubgus.features.99_extras.prompt")
-local rules = require("kubgus.features.99_extras.rules")
-local tutorials = require("kubgus.features.99_extras.tutorials")
+local followup = require("kubgus.extras.99.followup")
+local progress = require("kubgus.extras.99.progress")
+local prompt = require("kubgus.extras.99.prompt")
+local rules = require("kubgus.extras.99.rules")
+local tutorials = require("kubgus.extras.99.tutorials")
 
 local M = {}
 
-M.provider = require("kubgus.features.99_extras.provider")
+M.provider = require("kubgus.extras.99.provider")
 
 M.continue_vibe = followup.continue_vibe
 M.vibe_with_reference = prompt.vibe_with_reference

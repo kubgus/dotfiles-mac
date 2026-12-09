@@ -1,10 +1,10 @@
--- what this config adds to 99 lives in kubgus.features.99_extras, which also
+-- what this config adds to 99 lives in kubgus.extras.99, which also
 -- lists the 99 internals it reaches into
 return {
     "ThePrimeagen/99",
     config = function()
         local _99 = require("99")
-        local extras = require("kubgus.features.99_extras")
+        local extras = require("kubgus.extras.99")
         extras.setup()
 
         -- for logging that is to a file if you wish to trace through requests
@@ -15,7 +15,7 @@ return {
         _99.setup({
             provider = extras.provider,
             model = "claude-sonnet-5-5",
-            -- fidget shows the requests instead, see 99_extras.progress
+            -- fidget shows the requests instead, see kubgus.extras.99.progress
             in_flight_options = { enable = false },
             -- appended after the prompt: claude ... --print <prompt> --effort high
             provider_extra_args = { "--effort", "high" },

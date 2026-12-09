@@ -1,7 +1,7 @@
 -- continues the claude session behind a vibe's quickfix list. the list keeps
 -- the session in its context; a follow-up's prompt goes into the list when it
 -- is submitted, and claude's rows go under it when they arrive.
-local windows = require("kubgus.features.99_extras.windows")
+local windows = require("kubgus.extras.99.windows")
 
 local M = {}
 

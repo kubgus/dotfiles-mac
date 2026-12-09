@@ -1,6 +1,6 @@
 -- finished 99 tutorials open on the right and are saved, one markdown file
 -- each, across all projects, so a picker can open them again.
-local windows = require("kubgus.features.99_extras.windows")
+local windows = require("kubgus.extras.99.windows")
 
 local M = {}
 
