@@ -22,7 +22,6 @@ local function vibe_prefilled(text)
   require("99").vibe()
   vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
   vim.api.nvim_win_set_cursor(0, { #lines, 0 })
-  vim.cmd("startinsert")
 end
 
 -- opens the vibe prompt with what <leader>ac copies: the @-reference to the

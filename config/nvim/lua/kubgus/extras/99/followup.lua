@@ -81,7 +81,6 @@ function M.continue_vibe()
     return
   end
   followups[require("99").vibe()] = { session = session, qf_id = list.id }
-  vim.cmd("startinsert")
 end
 
 -- the follow-up prompt rows in their own color. a syntax match follows the
