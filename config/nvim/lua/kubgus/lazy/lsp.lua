@@ -6,7 +6,6 @@ return {
         "williamboman/mason-lspconfig.nvim", -- bridge between mason and lspconfig
         "hrsh7th/cmp-nvim-lsp",              -- advertises completion capabilities to servers
         "j-hui/fidget.nvim",                 -- LSP progress notifications, set up in fidget.lua
-        "folke/neodev.nvim",                 -- Lua LS support for the Neovim API
     },
     config = function()
         local cmp_lsp = require("cmp_nvim_lsp")
@@ -19,7 +18,31 @@ return {
             cmp_lsp.default_capabilities()
         )
 
-        require("neodev").setup({}) -- must run before lua_ls is configured
+        -- the nvim config lives in ~/Dotfiles, so lua_ls would root at that git
+        -- repo and find modules by suffix anywhere in it: require("99") matched
+        -- extras/99/init.lua. rooted at the config, with strict paths, a module
+        -- resolves only from the config's lua/ and the plugins lazydev adds
+        local config_dir = vim.uv.fs_realpath(vim.fn.stdpath("config"))
+        local lua_ls_markers = vim.lsp.config.lua_ls.root_markers
+        vim.lsp.config("lua_ls", {
+            root_dir = function(bufnr, on_dir)
+                local file = vim.uv.fs_realpath(vim.api.nvim_buf_get_name(bufnr)) or ""
+                if vim.startswith(file, config_dir .. "/") then
+                    on_dir(config_dir)
+                    return
+                end
+                on_dir(vim.fs.root(bufnr, lua_ls_markers))
+            end,
+            settings = {
+                Lua = {
+                    runtime = {
+                        pathStrict = true,
+                        path = { "?.lua", "?/init.lua", "lua/?.lua", "lua/?/init.lua" },
+                    },
+                },
+            },
+        })
+
         require("mason").setup({})
         require("mason-lspconfig").setup({
             ensure_installed = {},
