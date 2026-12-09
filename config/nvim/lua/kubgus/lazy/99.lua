@@ -5,6 +5,7 @@
 -- - require("99.extensions.files").completion_provider, wrapped to stop @file inlining
 -- - _99.vibe() focuses its prompt float before it returns, which <leader>9I prefills
 -- - a request's xid and data, which survive to open_qfix_for_request, for <leader>9c follow-ups
+-- - the prompt buffer's filetype "99", for its :wq abbreviation
 return {
     "ThePrimeagen/99",
     config = function()
@@ -342,6 +343,20 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
         vim.keymap.set("n", "<leader>9i", function()
             _99.vibe()
         end)
+
+        -- :wq in a 99 prompt submits, and the float closes, so its :q would
+        -- close the window that took focus, or quit nvim from the last one.
+        -- the abbreviation expands only as the whole command, not inside :s/x/
+        vim.api.nvim_create_autocmd("FileType", {
+            pattern = "99",
+            callback = function()
+                for _, cmd in ipairs({ "wq", "x" }) do
+                    vim.cmd(string.format(
+                        [[cnoreabbrev <buffer> <expr> %s getcmdtype() == ":" && getcmdline() == "%s" ? "w" : "%s"]],
+                        cmd, cmd, cmd))
+                end
+            end,
+        })
 
         -- continues the claude session behind the current quickfix list, if a
         -- vibe made it. the reply's rows go at the end of that list
