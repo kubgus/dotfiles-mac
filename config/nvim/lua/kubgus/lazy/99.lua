@@ -368,6 +368,7 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
                 return
             end
             followups[_99.vibe()] = { session = session, qf_id = list.id }
+            vim.cmd("startinsert")
         end)
 
         -- <leader>9I prefills what <leader>aC copies: the same @-reference, and in
