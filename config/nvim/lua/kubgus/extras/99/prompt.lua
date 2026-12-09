@@ -43,8 +43,8 @@ function M.vibe_with_reference()
 end
 
 -- 99 inlines each @file of the prompt, but only a git-tracked file and only
--- whole. claude reads files itself, so @path stays as text, and a line range
--- or an untracked file works as well. 99 asks for the provider again on each
+-- whole. claude --print expands an @path itself, from disk, untracked files
+-- too, so 99's copy would only send the file twice. 99 asks for the provider again on each
 -- refresh, so the module function is wrapped, not the provider. 99 asks for it
 -- first in its setup, so this runs before that
 local function stop_file_inlining()
