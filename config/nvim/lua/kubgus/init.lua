@@ -4,5 +4,5 @@ require("kubgus.autocmd")
 
 require("kubgus.lazy_init")
 
-require("kubgus.features.live_reload").setup()
+require("kubgus.features.agent_sync_buffer").setup()
 require("kubgus.features.backdrop").setup()

@@ -3,7 +3,7 @@ vim.g.mapleader = " "
 
 -- what the mappings below call. anything with a body worth reading lives in
 -- kubgus.features; this file is the keys and nothing else.
-local references = require("kubgus.features.references")
+local references = require("kubgus.features.agent_copy_reference")
 local richtext = require("kubgus.features.richtext")
 local ts_overview = require("kubgus.features.ts_overview")
 

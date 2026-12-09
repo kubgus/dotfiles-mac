@@ -8,7 +8,7 @@ local consumers = require("kubgus.features.ts_overview.consumers")
 local graph = require("kubgus.features.ts_overview.graph")
 local outline = require("kubgus.features.ts_overview.outline")
 local rows = require("kubgus.features.ts_overview.rows")
-local references = require("kubgus.features.references")
+local references = require("kubgus.features.agent_copy_reference")
 
 local M = {}
 

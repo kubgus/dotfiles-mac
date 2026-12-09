@@ -31,7 +31,7 @@ return {
 
             local function copy_reference()
                 local node = api.tree.get_node_under_cursor()
-                require("kubgus.features.references").copy_path(node and node.absolute_path)
+                require("kubgus.features.agent_copy_reference").copy_path(node and node.absolute_path)
             end
 
             -- no selection exists here, so the capitalised one has nothing

@@ -18,7 +18,7 @@ local M = {}
 local FLASH_MS = 1500
 local DEBOUNCE_MS = 100
 
-local ns = vim.api.nvim_create_namespace("kubgus_live_reload")
+local ns = vim.api.nvim_create_namespace("kubgus_agent_sync_buffer")
 local uv = vim.uv
 
 -- dir -> { handle = uv_fs_event_t, bufs = { [bufnr] = basename } }
@@ -110,7 +110,7 @@ local function attach(buf)
         end)
         if not ok then
             handle:close()
-            vim.notify(("live_reload: cannot watch %s: %s"):format(dir, err), vim.log.levels.WARN)
+            vim.notify(("agent_sync_buffer: cannot watch %s: %s"):format(dir, err), vim.log.levels.WARN)
             return
         end
         watcher = { handle = handle, bufs = {} }
@@ -193,7 +193,7 @@ end
 
 function M.setup()
     vim.o.autoread = true
-    local group = vim.api.nvim_create_augroup("KubgusLiveReload", {})
+    local group = vim.api.nvim_create_augroup("KubgusAgentSyncBuffer", {})
     -- BufWritePost covers a new file, which has no directory entry to watch for
     -- until its first write; BufFilePost covers :saveas and :file.
     vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost", "BufFilePost" }, {

@@ -281,7 +281,7 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
 
         -- <leader>9I prefills what <leader>aC copies: the same @-reference, and in
         -- visual mode the selected lines from the buffer after it
-        local references = require("kubgus.features.references")
+        local references = require("kubgus.features.agent_copy_reference")
 
         -- claude reads a bare reference from disk, so unsaved changes do not reach it
         local function warn_if_unsaved(path)
