@@ -27,18 +27,47 @@ function M.forget(followup)
   end
 end
 
--- one "> " row for each line of the prompt, before claude's rows arrive. the
--- rows have no location, so :cnext skips them
+-- the user_data of a prompt row, which render_prompt_rows looks for
+local PROMPT_ROW = "kubgus_99_prompt"
+local PROMPT_NS = vim.api.nvim_create_namespace("kubgus_99_prompt_rows")
+
+-- the prompt rows of the shown list in their own color, with a ">" between
+-- the bars, where a line number would go: "|>| text"
+local function render_prompt_rows()
+  local list = vim.fn.getqflist({ qfbufnr = 0, items = 1 })
+  if list.qfbufnr == 0 then
+    return
+  end
+  vim.api.nvim_buf_clear_namespace(list.qfbufnr, PROMPT_NS, 0, -1)
+  local lines = vim.api.nvim_buf_get_lines(list.qfbufnr, 0, -1, false)
+  for index, item in ipairs(list.items) do
+    if item.user_data == PROMPT_ROW and lines[index] then
+      vim.api.nvim_buf_set_extmark(list.qfbufnr, PROMPT_NS, index - 1, 1, {
+        virt_text = { { ">", "Qf99Prompt" } },
+        virt_text_pos = "inline",
+      })
+      vim.api.nvim_buf_set_extmark(list.qfbufnr, PROMPT_NS, index - 1, 0, {
+        end_col = #lines[index],
+        hl_group = "Qf99Prompt",
+      })
+    end
+  end
+end
+
+-- one row for each line of the prompt, before claude's rows arrive. the rows
+-- have no location, so :cnext skips them. an append fires no BufReadPost, so
+-- the rows are rendered here
 function M.show_prompt(followup, prompt)
   local list = vim.fn.getqflist({ id = followup.qf_id, size = 0 })
   if list.id == 0 then
     return
   end
   local rows = vim.tbl_map(function(line)
-    return { text = "> " .. line, valid = 0 }
+    return { text = line, valid = 0, user_data = PROMPT_ROW }
   end, vim.split(prompt, "\n"))
   followup.first_row = list.size + 1
   vim.fn.setqflist({}, "a", { id = list.id, items = rows })
+  vim.schedule(render_prompt_rows)
   unanswered[list.id] = unanswered[list.id] or {}
   table.insert(unanswered[list.id], followup)
 end
@@ -83,24 +112,16 @@ function M.continue_vibe()
   followups[require("99").vibe()] = { session = session, qf_id = list.id }
 end
 
--- the follow-up prompt rows in their own color. a syntax match follows the
--- text, so it needs no redraw when a list is refilled or swapped. it must come
--- after syntax/qf.vim, which this autocmd runs before: at the same column the
--- last defined item wins. the group keeps it from the au! Syntax in
--- synload.vim, which drops every ungrouped one
+-- a refill keeps the old extmarks and moves them onto other rows, so every
+-- refill renders again. the fill still edits the buffer after BufReadPost, so
+-- the render waits until it is done
 local function color_prompt_rows()
-  vim.api.nvim_set_hl(0, "Qf99Prompt", { default = true, link = "Special" })
-  vim.api.nvim_create_autocmd("Syntax", {
+  vim.api.nvim_set_hl(0, "Qf99Prompt", { default = true, link = "Constant" })
+  vim.api.nvim_create_autocmd("BufReadPost", {
     group = vim.api.nvim_create_augroup("kubgus_99_prompt_rows", {}),
-    pattern = "qf",
-    callback = function(ev)
-      vim.schedule(function()
-        if vim.api.nvim_buf_is_valid(ev.buf) then
-          vim.api.nvim_buf_call(ev.buf, function()
-            vim.cmd([[syntax match Qf99Prompt /^|| > .*$/]])
-          end)
-        end
-      end)
+    pattern = "quickfix",
+    callback = function()
+      vim.schedule(render_prompt_rows)
     end,
   })
 end
