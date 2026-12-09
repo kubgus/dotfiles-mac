@@ -34,6 +34,7 @@ vim.keymap.set("n", "<leader>Y", [["+Y]])
 
 -- delete into the black hole register (don't overwrite the yank register)
 vim.keymap.set({"n", "v"}, "<leader>d", "\"_d")
+vim.keymap.set({"n", "v"}, "<leader>D", "\"_D")
 
 -- copy markdown as rich text, for pasting into a document or a mail client
 vim.keymap.set("n", "<leader>mc", copy_md_richtext.copy_buffer, { desc = "Copy buffer as rich text" })
@@ -57,10 +58,10 @@ vim.keymap.set("n", "<leader>tso", ts_overview.open, { desc = "Overview of this 
 --vim.keymap.set("n", "Q", "<nop>")
 --vim.keymap.set("n", "<C-f>", "<cmd>silent !tmux neww tmux-sessionizer<CR>")
 
---vim.keymap.set("n", "<C-n>", "<cmd>cnext<CR>zz")
---vim.keymap.set("n", "<C-p>", "<cmd>cprev<CR>zz")
---vim.keymap.set("n", "<leader>k", "<cmd>lnext<CR>zz")
---vim.keymap.set("n", "<leader>j", "<cmd>lprev<CR>zz")
+vim.keymap.set("n", "<C-n>", "<cmd>cnext<CR>zz")
+vim.keymap.set("n", "<C-p>", "<cmd>cprev<CR>zz")
+vim.keymap.set("n", "<leader>k", "<cmd>lnext<CR>zz")
+vim.keymap.set("n", "<leader>j", "<cmd>lprev<CR>zz")
 
 --vim.keymap.set("n", "<leader>s", [[:%s/\<<C-r><C-w>\>/<C-r><C-w>/gI<Left><Left><Left>]])
 --vim.keymap.set("n", "<leader>x", "<cmd>!chmod +x %<CR>", { silent = true })
