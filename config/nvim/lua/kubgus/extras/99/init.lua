@@ -1,11 +1,13 @@
 -- what this config adds to the 99 plugin: claude and claudeswitch providers
 -- with sessions, pickers for the provider, model and effort, follow-ups from
--- a vibe's quickfix list, saved tutorials, prompts that start with a
+-- a vibe's quickfix list, a history picker, prompts that start with a
 -- reference, a diagnostics fix and fidget progress. setup runs before
 -- 99's own.
 --
 -- these reach into 99 internals, so recheck each when 99 updates:
 -- - require("99.window").create_split, wrapped in tutorials
+-- - require("99.state.tracking").setup and its serialize_counts, called in
+--   history to keep more requests, and tracking:successful(), listed there
 -- - _99.open_qfix_for_request, wrapped in followup, and looked up through
 --   require("99") by ops/vibe and ops/search
 -- - _99.__get_state().tracking and its requests' fields, polled in progress
@@ -23,6 +25,7 @@
 -- - the prompt buffer's filetype "99", for prompt's :wq abbreviation
 local diagnostics = require("kubgus.extras.99.diagnostics")
 local followup = require("kubgus.extras.99.followup")
+local history = require("kubgus.extras.99.history")
 local progress = require("kubgus.extras.99.progress")
 local prompt = require("kubgus.extras.99.prompt")
 local switchers = require("kubgus.extras.99.switchers")
@@ -42,7 +45,8 @@ M.continue_vibe = followup.continue_vibe
 M.vibe_with_reference = prompt.vibe_with_reference
 M.tutorial_with_reference = prompt.tutorial_with_reference
 M.fix_diagnostics = diagnostics.fix
-M.pick_tutorial = tutorials.pick
+M.keep_history = history.keep
+M.pick_history = history.pick
 
 function M.setup()
   prompt.setup()

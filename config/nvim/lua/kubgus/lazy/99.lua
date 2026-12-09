@@ -8,6 +8,9 @@ return {
         extras.setup()
         -- claude --effort for both providers until <leader>9e changes it
         extras.providers.claude.effort = "high"
+        -- finished requests of each type that survive a restart, for <leader>9h.
+        -- a visual request cannot be opened again, so none are kept
+        extras.keep_history({ vibe = 20, search = 20, tutorial = 20, visual = 0 })
 
         -- for logging that is to a file if you wish to trace through requests
         -- for reporting bugs, i would not rely on this, but instead the provided
@@ -139,8 +142,8 @@ return {
         -- nvim-tree node or the selected lines
         vim.keymap.set({ "n", "v" }, "<leader>9T", extras.tutorial_with_reference)
 
-        -- saved tutorials, newest first, opened on the right like a new one
-        vim.keymap.set("n", "<leader>9h", extras.pick_tutorial)
+        -- this project's finished vibes, searches and tutorials, newest first
+        vim.keymap.set("n", "<leader>9h", extras.pick_history)
 
         -- the provider, model and effort of the next request
         vim.keymap.set("n", "<leader>9p", extras.pick_provider)
