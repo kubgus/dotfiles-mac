@@ -12,12 +12,16 @@ return {
         local _99 = require("99")
 
         -- 99 reads only TEMP_FILE and drops claude's reply, so a question asked
-        -- the usual way would reach no one
+        -- the usual way would reach no one. a vibe's location lines go to the
+        -- quickfix list, where <leader>9c answers in the same session
         local HEADLESS_NOTE = [[
-This run is non-interactive: no person reads your reply or can answer a question.
-Where your instructions say to ask first, do not take that action. Write the
-question into TEMP_FILE in the form the output rules allow: as the NOTES of a
-location line, as a comment above the unchanged selection, or as the tutorial.]]
+This run is non-interactive: no person reads your reply, and no one can answer
+while you work. Where your instructions say to ask first, do not take that
+action. Write the question into TEMP_FILE in the form the output rules allow:
+as the NOTES of a location line, as a comment above the unchanged selection, or
+as the tutorial. The person reads location lines and can answer in a later turn
+of this session, so put a question on the line it concerns, and do not guess
+the answer.]]
 
         -- a version 4 UUID, the form claude --session-id takes
         local function new_uuid()
