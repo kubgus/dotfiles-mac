@@ -164,6 +164,19 @@ local function write(obj, path)
   end
 end
 
+-- fn, with a failure reported as an error that names the likely cause: this
+-- file reaches into 99 internals, which an update can change
+local function reported(what, fn)
+  return function(...)
+    local ok, err = xpcall(fn, debug.traceback, ...)
+    if not ok then
+      vim.notify(string.format(
+        "99 history: %s failed. A 99 update may have changed an internal listed in kubgus/extras/99/init.lua.\n%s",
+        what, err), vim.log.levels.ERROR)
+    end
+  end
+end
+
 local function sync()
   require("99").__get_state():sync()
 end
@@ -222,12 +235,12 @@ function M.keep(max_age)
   require("99.state.tracking").setup({
     serialize_counts = { vibe = math.huge, search = math.huge, tutorial = math.huge, visual = 0 },
   })
-  vim.schedule(load_and_expire)
+  vim.schedule(reported("loading", load_and_expire))
 end
 
 -- 99 uses write_file_json_safe only for its history file
 function M.setup()
-  require("99.utils").write_file_json_safe = write
+  require("99.utils").write_file_json_safe = reported("writing", write)
 end
 
 function M.move_to_trash(request)
