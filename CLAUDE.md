@@ -16,6 +16,9 @@ read it before changing the layout, a setup domain or how the plugin loads.
 - **Setup**: `./_setup.sh <domain>`. Silence means nothing changed. After moving or
   renaming a linked file, run its domain so the link follows - setup never prunes.
 - **Shell**: `shellcheck`-clean, checked with the command in the README.
+- **nvim Lua**: a package's `init.lua` holds its requires and re-exports, plus at most
+  minor glue such as a `setup()` that calls the submodules' setups. Logic goes in a
+  module named after its job. Where it is unclear, ask.
 - **Commits**: commit as you go. `type(scope): summary` - lowercase, present tense,
   scope the top-level area (`claude`, `bin`, `config`, `shell`). The body says why.
 - **The README is part of the change.** Layout, a new domain or a new non-obvious reason
