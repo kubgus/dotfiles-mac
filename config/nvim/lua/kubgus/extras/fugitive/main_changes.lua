@@ -40,7 +40,7 @@ local LABEL_NS = vim.api.nvim_create_namespace("kubgus_main_changes")
 local states = {}
 
 -- clears the quickfix buffer's decorations, then decorates the list it shows if that list has a state
--- a counted row shows its counts in color before its text
+-- a counted row shows its counts in color between the bars, where a line number would go
 -- a labelled row has empty text and shows its label faded at the end of the line, "pending" as the spinner
 local function render_rows()
   local list = vim.fn.getqflist({ id = 0, qfbufnr = 0, items = 1 })
@@ -55,9 +55,10 @@ local function render_rows()
 
   local lines = vim.api.nvim_buf_get_lines(list.qfbufnr, 0, -1, false)
   for index, count in pairs(state.counts) do
-    -- the row's text ends the line, so the counts go where it starts, whatever the file name holds
-    vim.api.nvim_buf_set_extmark(list.qfbufnr, LABEL_NS, index - 1, #lines[index] - #list.items[index].text, {
-      virt_text = { { "+" .. count.added, "Added" }, { " " }, { "-" .. count.removed, "Removed" }, { " " } },
+    -- the row ends in "|| " and its text, so the second bar is found from the end, whatever the file name holds
+    local second_bar = #lines[index] - #list.items[index].text - 2
+    vim.api.nvim_buf_set_extmark(list.qfbufnr, LABEL_NS, index - 1, second_bar, {
+      virt_text = { { "+" .. count.added, "Added" }, { " " }, { "-" .. count.removed, "Removed" } },
       virt_text_pos = "inline",
     })
   end
