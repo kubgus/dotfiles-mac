@@ -12,13 +12,13 @@ return {
     -- the line-count decorator is a class from nvim-tree's own API, so it can
     -- only join the decorator list once the plugin has loaded, not in opts.
     config = function(_, opts)
-        local metric = require("kubgus.extras.nvim-tree").metric
+        local line_counts = require("kubgus.extras.nvim-tree").line_counts
         opts.renderer.decorators = {
             "Git", "Open", "Hidden", "Modified", "Bookmark", "Diagnostics", "Copied", "Cut",
-            metric.Decorator,
+            line_counts.Decorator,
         }
         require("nvim-tree").setup(opts)
-        metric.setup()
+        line_counts.setup()
     end,
     opts = {
         hijack_cursor = true, -- keep the cursor on the filename, not the start of the line
@@ -51,7 +51,7 @@ return {
                 desc = "Create Epoch-Prefixed File Or Directory",
             })
 
-            vim.keymap.set("n", "T", extras.metric.toggle, {
+            vim.keymap.set("n", "T", extras.line_counts.toggle, {
                 buffer = bufnr,
                 desc = "Toggle Line Counts",
             })
