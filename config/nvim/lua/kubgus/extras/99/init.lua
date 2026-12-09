@@ -18,13 +18,13 @@
 --   to queue follow-ups
 -- - the prompt buffer's filetype "99", for prompt's :wq abbreviation
 local followup = require("kubgus.extras.99.followup")
+local progress = require("kubgus.extras.99.progress")
 local prompt = require("kubgus.extras.99.prompt")
 local rules = require("kubgus.extras.99.rules")
 local tutorials = require("kubgus.extras.99.tutorials")
 
 local M = {}
 
-M.setup = require("kubgus.extras.99.setup")
 M.provider = require("kubgus.extras.99.provider")
 
 M.continue_vibe = followup.continue_vibe
@@ -32,5 +32,12 @@ M.vibe_with_reference = prompt.vibe_with_reference
 M.selection_rule = rules.selection
 M.fix_diagnostics = rules.fix_diagnostics
 M.pick_tutorial = tutorials.pick
+
+function M.setup()
+  prompt.setup()
+  followup.setup()
+  tutorials.setup()
+  progress.setup()
+end
 
 return M
