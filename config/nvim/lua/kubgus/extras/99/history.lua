@@ -2,16 +2,51 @@
 -- newest first: the type in orange, then the prompt. enter opens the entry
 -- again: a vibe or a search as its quickfix list, a tutorial in its split.
 -- <C-d> deletes the selected entries from the history.
+local tutorials = require("kubgus.extras.99.tutorials")
+
 local M = {}
 
 -- 99 reopens these; a visual request's result is already in the buffer
 local REOPENABLE = { vibe = true, search = true, tutorial = true }
 
--- how many finished requests of each type 99 keeps across restarts, math.huge
--- for all. 99's own defaults are 1 vibe, 1 search and 3 tutorials, and its
--- setup does not pass this on, so the internal tracking setup takes it
-function M.keep(counts)
-  require("99.state.tracking").setup({ serialize_counts = counts })
+-- drops the requests that finished more than max_age_days ago and writes the
+-- history if any went. a request saved before completed_at existed gets the
+-- current time, so its age counts from the first start that sees it
+local function expire(max_age_days)
+  local state = require("99").__get_state()
+  local now = os.time()
+  local cutoff = now - max_age_days * 24 * 60 * 60
+  local kept = {}
+  for _, request in ipairs(state.tracking.history) do
+    request.data.completed_at = request.data.completed_at or now
+    if request.data.completed_at >= cutoff then
+      table.insert(kept, request)
+    else
+      state.tracking.id_to_request[request.xid] = nil
+    end
+  end
+  if #kept < #state.tracking.history then
+    state.tracking.history = kept
+    state:sync()
+  end
+end
+
+-- keeps every finished vibe, search and tutorial that is at most max_age_days
+-- old, across restarts. 99's own limits are 1 vibe, 1 search and 3 tutorials,
+-- and its setup does not pass them on, so the internal tracking setup takes
+-- them. the expiry waits until 99's setup has read the history
+function M.keep(max_age_days)
+  require("99.state.tracking").setup({
+    serialize_counts = { vibe = math.huge, search = math.huge, tutorial = math.huge, visual = 0 },
+  })
+  vim.schedule(function()
+    expire(max_age_days)
+  end)
+end
+
+-- the prompt on one line: its lines joined by single spaces
+local function one_line(prompt)
+  return vim.trim((prompt:gsub("%s*\n%s*", " ")))
 end
 
 -- 99 writes its history file with io.open and never closes the handle, so
@@ -42,25 +77,14 @@ function M.setup()
   write_history_whole()
 end
 
--- 99 keeps the tutorial's buffer number, which after a restart can name
--- another buffer, and create_split would show that one as the tutorial. the
--- number is kept only while its buffer still holds the tutorial
-local function forget_stale_buffer(data)
-  local buf = data.buffer
-  if not buf then
-    return
-  end
-  local is_tutorial = vim.api.nvim_buf_is_valid(buf)
-    and vim.deep_equal(vim.api.nvim_buf_get_lines(buf, 0, -1, false), data.tutorial)
-  if not is_tutorial then
-    data.buffer = nil
-  end
-end
-
 local function open(request)
   local _99 = require("99")
   if request.operation == "tutorial" then
-    forget_stale_buffer(request.data)
+    -- 99's stored buffer number can name another buffer after a restart, and
+    -- open_tutorial does not store the buffer it makes, so the buffer is
+    -- looked up by the tutorial's fingerprint: an open one, edited or not, or
+    -- none, for a new one
+    request.data.buffer = tutorials.find_buffer(request.data.tutorial)
     _99.open_tutorial(request)
   else
     _99.open_qfix_for_request(request)
@@ -85,10 +109,18 @@ end
 function M.pick()
   local actions = require("telescope.actions")
   local action_state = require("telescope.actions.state")
+  local TYPE_WIDTH = 8
   local displayer = require("telescope.pickers.entry_display").create({
     separator = " ",
-    items = { { width = 8 }, { remaining = true } },
+    items = { { width = TYPE_WIDTH }, { remaining = true } },
   })
+  local picker
+  -- telescope cuts a remaining column at the window edge without a mark, so
+  -- the prompt is cut here, with an ellipsis only when it does not fit
+  local function fit(text)
+    local width = vim.api.nvim_win_get_width(picker.results_win) - TYPE_WIDTH - 1 - #picker.selection_caret
+    return require("plenary.strings").truncate(text, width)
+  end
   local requests = vim.tbl_filter(function(request)
     return REOPENABLE[request.operation]
   end, require("99").__get_state().tracking:successful())
@@ -97,40 +129,39 @@ function M.pick()
     return (a.data.completed_at or 0) > (b.data.completed_at or 0)
   end)
 
-  require("telescope.pickers")
-    .new({}, {
-      prompt_title = "99 History",
-      finder = require("telescope.finders").new_table({
-        results = requests,
-        entry_maker = function(request)
-          local prompt = vim.split(request.user_prompt, "\n")[1]
-          return {
-            value = request,
-            ordinal = request.operation .. " " .. request.user_prompt,
-            display = function()
-              return displayer({ { request.operation, "History99Type" }, prompt })
-            end,
-          }
-        end,
-      }),
-      sorter = require("telescope.config").values.generic_sorter({}),
-      attach_mappings = function(prompt_buf, map)
-        actions.select_default:replace(function()
-          local entry = action_state.get_selected_entry()
-          actions.close(prompt_buf)
-          if entry then
-            open(entry.value)
-          end
-        end)
-        map({ "i", "n" }, "<C-d>", function()
-          action_state.get_current_picker(prompt_buf):delete_selection(function(entry)
-            delete(entry.value)
-          end)
-        end)
-        return true
+  picker = require("telescope.pickers").new({}, {
+    prompt_title = "99 History",
+    finder = require("telescope.finders").new_table({
+      results = requests,
+      entry_maker = function(request)
+        local prompt = one_line(request.user_prompt)
+        return {
+          value = request,
+          ordinal = request.operation .. " " .. prompt,
+          display = function()
+            return displayer({ { request.operation, "History99Type" }, fit(prompt) })
+          end,
+        }
       end,
-    })
-    :find()
+    }),
+    sorter = require("telescope.config").values.generic_sorter({}),
+    attach_mappings = function(prompt_buf, map)
+      actions.select_default:replace(function()
+        local entry = action_state.get_selected_entry()
+        actions.close(prompt_buf)
+        if entry then
+          open(entry.value)
+        end
+      end)
+      map({ "i", "n" }, "<C-d>", function()
+        action_state.get_current_picker(prompt_buf):delete_selection(function(entry)
+          delete(entry.value)
+        end)
+      end)
+      return true
+    end,
+  })
+  picker:find()
 end
 
 vim.api.nvim_set_hl(0, "History99Type", { default = true, link = "Constant" })
