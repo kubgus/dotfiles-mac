@@ -486,8 +486,8 @@ the answer.]]
             vim.cmd("startinsert")
         end)
 
-        -- <leader>9I prefills what <leader>aC copies: the same @-reference, and in
-        -- visual mode the selected lines from the buffer after it
+        -- <leader>9I prefills what <leader>ac copies: the @-reference to the file,
+        -- the nvim-tree node or the selected lines
         local references = require("kubgus.features.agent_copy_reference")
 
         -- claude reads a bare reference from disk, so unsaved changes do not reach it
@@ -525,8 +525,11 @@ the answer.]]
             vibe_prefilled(references.reference(path))
         end)
         vim.keymap.set("v", "<leader>9I", function()
-            local first, last = references.take_selection()
-            vibe_prefilled((references.with_lines(references.current_file(), 0, first, last)))
+            local path = references.current_file()
+            if path then
+                warn_if_unsaved(path)
+            end
+            vibe_prefilled(references.reference(path, references.take_selection()))
         end)
 
         -- the current buffer's diagnostics that touch lines first..last (1-based,
