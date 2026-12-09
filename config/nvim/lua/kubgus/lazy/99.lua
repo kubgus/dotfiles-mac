@@ -52,6 +52,20 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
                 "--print", query,
             })
         end
+        -- a follow-up's prompt goes into its quickfix list when the request
+        -- starts, one "> " row for each line, before claude's rows arrive.
+        -- the rows have no location, so :cnext skips them
+        function ClaudeSwitchProvider:make_request(query, context, observer)
+            local followup = followups[context.xid]
+            local list = followup and vim.fn.getqflist({ id = followup.qf_id })
+            if list and list.id ~= 0 then
+                local rows = vim.tbl_map(function(line)
+                    return { text = "> " .. line, valid = 0 }
+                end, vim.split(context.user_prompt, "\n"))
+                vim.fn.setqflist({}, "a", { id = list.id, items = rows })
+            end
+            return _99.Providers.BaseProvider.make_request(self, query, context, observer)
+        end
         function ClaudeSwitchProvider._get_provider_name()
             return "ClaudeSwitchProvider"
         end
@@ -224,21 +238,39 @@ location line, as a comment above the unchanged selection, or as the tutorial.]]
             return split
         end
 
-        -- a follow-up's rows go under a separator row with its prompt, at the end
-        -- of the list it continues, and that list becomes the current one.
-        -- false when the list has left the quickfix stack, which keeps ten
+        -- a follow-up's rows go at the end of the list it continues, under its
+        -- prompt rows, and that list becomes the current one. false when the
+        -- list has left the quickfix stack, which keeps ten
         local function append_followup(followup, request)
             local list = vim.fn.getqflist({ id = followup.qf_id, nr = 0 })
             if list.id == 0 then
                 return false
             end
-            local separator = { text = "--- " .. vim.split(request.user_prompt, "\n")[1], valid = 0 }
-            local items = vim.list_extend({ separator }, request:qfix_data())
-            vim.fn.setqflist({}, "a", { id = list.id, items = items })
+            vim.fn.setqflist({}, "a", { id = list.id, items = request:qfix_data() })
             vim.cmd(list.nr .. "chistory")
             vim.cmd("copen")
             return true
         end
+
+        -- the follow-up prompt rows in their own color. a syntax match follows
+        -- the text, so it needs no redraw when a list is refilled or swapped.
+        -- it must come after syntax/qf.vim, which this autocmd runs before:
+        -- at the same column the last defined item wins. the group keeps it from
+        -- the au! Syntax in synload.vim, which drops every ungrouped one
+        vim.api.nvim_set_hl(0, "Qf99Prompt", { default = true, link = "Special" })
+        vim.api.nvim_create_autocmd("Syntax", {
+            group = vim.api.nvim_create_augroup("kubgus_99_prompt_rows", {}),
+            pattern = "qf",
+            callback = function(ev)
+                vim.schedule(function()
+                    if vim.api.nvim_buf_is_valid(ev.buf) then
+                        vim.api.nvim_buf_call(ev.buf, function()
+                            vim.cmd([[syntax match Qf99Prompt /^|| > .*$/]])
+                        end)
+                    end
+                end)
+            end,
+        })
 
         -- a finished vibe or search runs :copen in the current window, so a 99
         -- prompt float open at that moment gets the quickfix list. 99 calls it
