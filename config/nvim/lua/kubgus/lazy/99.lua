@@ -118,28 +118,29 @@ return {
             _99.vibe()
         end)
 
-        -- continues the claude session behind the current quickfix list, if a
-        -- vibe made it. the reply's rows go at the end of that list
-        vim.keymap.set("n", "<leader>9c", extras.continue_vibe)
-
         -- the vibe prompt with what <leader>ac copies: the file, the nvim-tree
         -- node or the selected lines
         vim.keymap.set({ "n", "v" }, "<leader>9I", extras.vibe_with_reference)
 
-        -- sends the diagnostics with no prompt window; in visual mode only those in
-        -- the selection, with the selected lines as context
-        vim.keymap.set({ "n", "v" }, "<leader>9d", extras.fix_diagnostics)
+        -- sends the diagnostics with no prompt window, and the reference <leader>ac
+        -- copies; in visual mode only the diagnostics in the selection
+        vim.keymap.set({ "n", "v" }, "<leader>9D", extras.fix_diagnostics)
+
+        -- continues the claude session behind the current quickfix list, if a
+        -- vibe made it. the reply's rows go at the end of that list
+        vim.keymap.set("n", "<leader>9c", extras.continue_vibe)
 
         -- writes a markdown tutorial and opens it in a split
         vim.keymap.set("n", "<leader>9t", function()
             _99.tutorial()
         end)
-        vim.keymap.set("v", "<leader>9t", function()
-            _99.tutorial({ additional_rules = { extras.selection_rule() } })
-        end)
+
+        -- the tutorial prompt with what <leader>ac copies: the file, the
+        -- nvim-tree node or the selected lines
+        vim.keymap.set({ "n", "v" }, "<leader>9T", extras.tutorial_with_reference)
 
         -- saved tutorials, newest first, opened on the right like a new one
-        vim.keymap.set("n", "<leader>9T", extras.pick_tutorial)
+        vim.keymap.set("n", "<leader>9h", extras.pick_tutorial)
 
         -- the provider, model and effort of the next request
         vim.keymap.set("n", "<leader>9p", extras.pick_provider)

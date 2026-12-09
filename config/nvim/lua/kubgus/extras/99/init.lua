@@ -1,7 +1,7 @@
 -- what this config adds to the 99 plugin: claude and claudeswitch providers
 -- with sessions, pickers for the provider, model and effort, follow-ups from
 -- a vibe's quickfix list, saved tutorials, prompts that start with a
--- reference, rules from the buffer and fidget progress. setup runs before
+-- reference, a diagnostics fix and fidget progress. setup runs before
 -- 99's own.
 --
 -- these reach into 99 internals, so recheck each when 99 updates:
@@ -21,10 +21,10 @@
 --   provider, for switchers' model picker
 -- - _99.set_provider resetting the model, which switchers undoes
 -- - the prompt buffer's filetype "99", for prompt's :wq abbreviation
+local diagnostics = require("kubgus.extras.99.diagnostics")
 local followup = require("kubgus.extras.99.followup")
 local progress = require("kubgus.extras.99.progress")
 local prompt = require("kubgus.extras.99.prompt")
-local rules = require("kubgus.extras.99.rules")
 local switchers = require("kubgus.extras.99.switchers")
 local tutorials = require("kubgus.extras.99.tutorials")
 
@@ -40,8 +40,8 @@ M.pick_model = switchers.pick_model
 M.pick_effort = switchers.pick_effort
 M.continue_vibe = followup.continue_vibe
 M.vibe_with_reference = prompt.vibe_with_reference
-M.selection_rule = rules.selection
-M.fix_diagnostics = rules.fix_diagnostics
+M.tutorial_with_reference = prompt.tutorial_with_reference
+M.fix_diagnostics = diagnostics.fix
 M.pick_tutorial = tutorials.pick
 
 function M.setup()

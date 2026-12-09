@@ -12,21 +12,11 @@ local function warn_if_unsaved(path)
   end
 end
 
--- opens the vibe prompt with text typed in and the cursor on a new line after
--- it. nil text means references already said why there is none
-local function vibe_prefilled(text)
-  if not text then
-    return
-  end
-  local lines = vim.list_extend(vim.split(text, "\n"), { "", "" })
-  require("99").vibe()
-  vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
-  vim.api.nvim_win_set_cursor(0, { #lines, 0 })
-end
-
--- opens the vibe prompt with what <leader>ac copies: the @-reference to the
--- current file, the node under the cursor in nvim-tree, or the selected lines
-function M.vibe_with_reference()
+-- what <leader>ac copies: the @-reference to the current file, the node under
+-- the cursor in nvim-tree, or the selected lines, and the selected range. nil
+-- when there is nothing to point at, which references has already said.
+-- claude --print expands the reference, a line range included
+function M.current_reference()
   local path = references.current_file()
   local first, last
   if vim.fn.mode():find("^[vV\22]") then
@@ -38,7 +28,28 @@ function M.vibe_with_reference()
   if path then
     warn_if_unsaved(path)
   end
-  vibe_prefilled(references.reference(path, first, last))
+  return references.reference(path, first, last), first, last
+end
+
+-- opens the prompt of a 99 operation, "vibe" or "tutorial", with the current
+-- reference typed in and the cursor on a new line after it
+local function open_with_reference(operation)
+  local text = M.current_reference()
+  if not text then
+    return
+  end
+  local lines = vim.list_extend(vim.split(text, "\n"), { "", "" })
+  require("99")[operation]()
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+  vim.api.nvim_win_set_cursor(0, { #lines, 0 })
+end
+
+function M.vibe_with_reference()
+  open_with_reference("vibe")
+end
+
+function M.tutorial_with_reference()
+  open_with_reference("tutorial")
 end
 
 -- 99 inlines each @file of the prompt, but only a git-tracked file and only
