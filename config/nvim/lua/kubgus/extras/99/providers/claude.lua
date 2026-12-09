@@ -19,10 +19,21 @@ the answer.]]
 
 -- a version 4 UUID, the form claude --session-id takes
 local function new_uuid()
+  local bit = require("bit")
+
   local b = { vim.uv.random(16):byte(1, 16) }
   b[7] = bit.bor(bit.band(b[7], 0x0f), 0x40)
   b[9] = bit.bor(bit.band(b[9], 0x3f), 0x80)
-  return string.format("%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", unpack(b))
+
+  local hex = vim.tbl_map(function(byte)
+    return string.format("%02x", byte)
+  end, b)
+
+  return table.concat(hex, "", 1, 4)
+    .. "-" .. table.concat(hex, "", 5, 6)
+    .. "-" .. table.concat(hex, "", 7, 8)
+    .. "-" .. table.concat(hex, "", 9, 10)
+    .. "-" .. table.concat(hex, "", 11, 16)
 end
 
 local ClaudeProvider = setmetatable({}, { __index = BaseProvider })
