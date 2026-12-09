@@ -19,8 +19,6 @@
 --   follow-ups
 -- - BaseProvider.make_request and the observer it calls, wrapped in
 --   providers/claude to queue follow-ups
--- - require("99.extensions.telescope").select_model and fetch_models on the
---   provider, for switchers' model picker
 -- - _99.set_provider resetting the model, which switchers undoes
 -- - the prompt buffer's filetype "99", for prompt's :wq abbreviation
 local diagnostics = require("kubgus.extras.99.diagnostics")

@@ -130,7 +130,7 @@ function ClaudeProvider:make_request(query, context, observer)
   start()
 end
 
--- the claude CLI cannot list models, so 99's model picker gets the aliases,
+-- the claude CLI cannot list models, so the model picker gets the aliases,
 -- which claude resolves to the latest model of each family
 function ClaudeProvider.fetch_models(callback)
   callback({ "fable", "opus", "sonnet", "haiku" })
