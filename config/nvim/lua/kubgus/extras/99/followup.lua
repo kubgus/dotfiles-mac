@@ -67,11 +67,12 @@ end
 -- finished list is open again. an append fires no BufReadPost, so the rows
 -- are rendered here
 function M.show_prompt(followup, prompt)
+  -- before the size is read: reopening a finished list adds a log row
+  finished.reopen(followup.qf_id)
   local list = vim.fn.getqflist({ id = followup.qf_id, size = 0 })
   if list.id == 0 then
     return
   end
-  finished.reopen(list.id)
   local rows = prompt_rows(prompt)
   followup.first_row = list.size + 1
   vim.fn.setqflist({}, "a", { id = list.id, items = rows })
@@ -179,7 +180,7 @@ local function replace_open_qfix()
       -- so :colder goes back to the list before it
       vim.fn.setqflist({}, " ", {
         title = finished.title(request),
-        items = items,
+        items = vim.list_extend(vim.list_slice(items), finished.initial_rows(request)),
         context = finished.context(request, request.operation == "vibe" and session or nil),
       })
       open_list()
