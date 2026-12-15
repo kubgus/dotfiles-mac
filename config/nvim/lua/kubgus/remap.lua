@@ -60,8 +60,6 @@ vim.keymap.set("n", "<leader>tso", ts_overview.open, { desc = "Overview of this 
 
 vim.keymap.set("n", "<C-n>", "<cmd>cnext<CR>zz")
 vim.keymap.set("n", "<C-p>", "<cmd>cprev<CR>zz")
-vim.keymap.set("n", "<C-S-n>", "<cmd>cnewer<CR>") -- newer quickfix list; needs a terminal that reports Ctrl+Shift
-vim.keymap.set("n", "<C-S-p>", "<cmd>colder<CR>") -- older quickfix list
 vim.keymap.set("n", "<leader>k", "<cmd>lnext<CR>zz")
 vim.keymap.set("n", "<leader>j", "<cmd>lprev<CR>zz")
 
