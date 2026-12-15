@@ -143,12 +143,15 @@ Tab, `→` or `l` (Shift-Tab, `←` or `h` back) in the picker cycles the mode f
 that one launch:
 
 - **clean** sets `ENABLE_CLAUDEAI_MCP_SERVERS=false` and nothing else. nvim's
-  `<leader>gM` runs it headless through `last`, one Haiku call per changed file,
-  to describe each quickfix row: a one-line summary of a diff uses none of
-  `operator.md`, and each call pays for whatever context it loads. Each call
-  sends the file's full diff to Anthropic, so a secret in a tracked file goes
-  too, and the calls count against the last picked account's usage limits.
-  Both accepted on 2026-12-08.
+  `<leader>gM` runs it headless through `last`, one Haiku call per file whose
+  diff is opened from the list, to describe its quickfix row: a one-line summary
+  of a diff uses none of `operator.md`, and each call pays for whatever context
+  it loads. Each call sends the file's full diff to Anthropic, so a secret in a
+  tracked file goes too, and the calls count against the last picked account's
+  usage limits. Both accepted on 2026-12-08. A description is cached for 30 days
+  in `~/.cache/nvim/kubgus-descriptions`, named by a hash of the model, effort,
+  prompt and diff, so an unchanged diff costs one call and nothing needs
+  invalidating.
 - **kubgus** adds `--plugin-dir claude/kubgus`, `--append-system-prompt-file
   claude/operator.md` and `--settings` naming the output style, and leaves the
   connectors on.
