@@ -63,6 +63,7 @@ function M.setup()
   prompt.setup()
   history_store.setup()
   followup.setup()
+  finished.setup()
   tutorials.setup()
   progress.setup()
 end

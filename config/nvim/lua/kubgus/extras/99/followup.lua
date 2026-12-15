@@ -63,13 +63,15 @@ local function prompt_rows(prompt)
   end, vim.split(prompt, "\n"))
 end
 
--- the prompt's rows go in the list before claude's rows arrive. an append
--- fires no BufReadPost, so the rows are rendered here
+-- the prompt's rows go in the list before claude's rows arrive, and a
+-- finished list is open again. an append fires no BufReadPost, so the rows
+-- are rendered here
 function M.show_prompt(followup, prompt)
   local list = vim.fn.getqflist({ id = followup.qf_id, size = 0 })
   if list.id == 0 then
     return
   end
+  finished.reopen(list.id)
   local rows = prompt_rows(prompt)
   followup.first_row = list.size + 1
   vim.fn.setqflist({}, "a", { id = list.id, items = rows })
@@ -110,7 +112,6 @@ local function append(followup, request)
     end
     vim.fn.setqflist({}, "r", { id = list.id, items = items, idx = list.idx })
   end
-  finished.reopen(list.id)
   vim.cmd(list.nr .. "chistory")
   open_list()
   return true

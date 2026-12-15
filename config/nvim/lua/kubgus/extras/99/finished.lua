@@ -1,10 +1,13 @@
 -- marks 99's vibes and searches as finished. the mark is data.finished_at on
 -- the request, which 99 saves with the rest of its data, so the history picker
 -- shows it and it survives a restart. a vibe and its follow-ups share one
--- quickfix list and one claude session, so they are marked together.
+-- quickfix list and one claude session, so they are marked together. a
+-- finished list shows a light blue "finished" line under its last row.
 local store = require("kubgus.extras.99.history_store")
 
 local M = {}
+
+local NS = vim.api.nvim_create_namespace("kubgus_99_finished")
 
 -- the context key of a quickfix list that names the request behind it
 local XID = "kubgus_99_xid"
@@ -52,6 +55,25 @@ local function request_of(list)
   return xid and tracking().id_to_request[xid] or nil
 end
 
+-- the finished line of the shown list. a virtual line, not a row, so it is no
+-- item to :cnext to and moves no row number a follow-up keeps. it hangs under
+-- the last line, so every change to the rows renders again
+function M.render()
+  local list = vim.fn.getqflist({ qfbufnr = 0, context = 0 })
+  local buf = list.qfbufnr
+  if buf == 0 or not vim.api.nvim_buf_is_loaded(buf) then
+    return
+  end
+  vim.api.nvim_buf_clear_namespace(buf, NS, 0, -1)
+  local request = request_of(list)
+  local count = vim.api.nvim_buf_line_count(buf)
+  if request and count > 0 and all_finished(group(request)) then
+    vim.api.nvim_buf_set_extmark(buf, NS, count - 1, 0, {
+      virt_lines = { { { "finished", "Qf99Finished" } } },
+    })
+  end
+end
+
 -- every list on the quickfix stack gets the title its request's state gives
 local function refresh_titles()
   for nr = 1, vim.fn.getqflist({ nr = "$" }).nr do
@@ -65,6 +87,7 @@ local function refresh_titles()
       end
     end
   end
+  M.render()
 end
 
 -- finished when some of its group is not, unfinished when all of it is.
@@ -87,7 +110,7 @@ function M.toggle_list()
   vim.notify(M.toggle(request) and "99: marked finished" or "99: marked unfinished")
 end
 
--- a reply that arrives in a finished list is new work in it, so the list is
+-- a follow-up submitted in a finished list is new work in it, so the list is
 -- open again
 function M.reopen(qf_id)
   local request = request_of(vim.fn.getqflist({ id = qf_id, context = 0 }))
@@ -99,6 +122,19 @@ function M.reopen(qf_id)
     store.set_finished(requests, false)
     refresh_titles()
   end
+end
+
+-- the line is drawn again whenever the quickfix buffer is filled, as :colder
+-- and :cnewer do, after the fill is done
+function M.setup()
+  vim.api.nvim_set_hl(0, "Qf99Finished", { default = true, fg = "#89ddff" })
+  vim.api.nvim_create_autocmd("BufReadPost", {
+    group = vim.api.nvim_create_augroup("kubgus_99_finished", {}),
+    pattern = "quickfix",
+    callback = function()
+      vim.schedule(M.render)
+    end,
+  })
 end
 
 return M
