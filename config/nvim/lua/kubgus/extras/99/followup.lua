@@ -72,6 +72,15 @@ function M.show_prompt(followup, prompt)
   table.insert(unanswered[list.id], followup)
 end
 
+-- opens the quickfix window on a 99 list with wrap on, as a reply or a prompt
+-- row is prose that runs past the window. wrap belongs to the window, so it
+-- stays when :colder or :cnewer shows another list there, until the window is
+-- closed and opened again, which takes set.lua's default of no wrap
+local function open_list()
+  vim.cmd("copen")
+  vim.wo.wrap = true
+end
+
 -- a follow-up's rows go under its prompt rows, in the list it continues, and
 -- that list becomes the current one. a later prompt already shown stays below
 -- them. false when the list has left the quickfix stack, which keeps ten
@@ -96,12 +105,15 @@ local function append(followup, request)
     vim.fn.setqflist({}, "r", { id = list.id, items = items, idx = list.idx })
   end
   vim.cmd(list.nr .. "chistory")
-  vim.cmd("copen")
+  open_list()
   return true
 end
 
 -- opens the vibe prompt on the session behind the current quickfix list, if a
--- vibe made it
+-- vibe made it. "current" is the list :colder and :cnewer last landed on, read
+-- when the key is pressed, so it needs no quickfix window and does not depend
+-- on which window has focus; the reply goes to that list even if another
+-- becomes the current one before it arrives
 function M.continue_vibe()
   local list = vim.fn.getqflist({ id = 0, context = 0 })
   local session = type(list.context) == "table" and list.context.claude_session
@@ -155,7 +167,7 @@ local function replace_open_qfix()
         items = items,
         context = request.operation == "vibe" and session and { claude_session = session } or nil,
       })
-      vim.cmd("copen")
+      open_list()
     end)
   end
 end
