@@ -226,6 +226,17 @@ function M.touch(request)
   sync()
 end
 
+-- marks entries finished, or takes the mark off. the stamp on updated_at is
+-- what lets the mark win a merge with the file, as for any other change
+function M.set_finished(requests, finished)
+  local now = os.time()
+  for _, request in ipairs(requests) do
+    request.data.finished_at = finished and now or nil
+    request.data.updated_at = now
+  end
+  sync()
+end
+
 -- keeps every finished vibe, search and tutorial used within max_age days.
 -- 99's own limits are 1 vibe, 1 search and 3 tutorials, and its setup does
 -- not pass them on, so the internal tracking setup takes them. loading waits

@@ -3,6 +3,9 @@
 -- the entry again: a vibe or a search as a new quickfix list, a tutorial in
 -- its split. <C-d> moves the selected entries to the trash, and <C-t> opens
 -- the trash, where enter restores an entry and <C-d> deletes it for good.
+-- <C-f> marks the selected vibe or search finished, or takes the mark off, and
+-- a finished entry has [x] before its prompt.
+local finished = require("kubgus.extras.99.finished")
 local store = require("kubgus.extras.99.history_store")
 local tutorials = require("kubgus.extras.99.tutorials")
 
@@ -11,7 +14,11 @@ local M = {}
 -- 99 reopens these; a visual request's result is already in the buffer
 local REOPENABLE = { vibe = true, search = true, tutorial = true }
 
+-- the ones with a quickfix list, which can be finished
+local QUICKFIX = { vibe = true, search = true }
+
 local TYPE_WIDTH = 8
+local MARK = "[x]"
 
 -- the prompt on one line: its lines joined by single spaces
 local function one_line(prompt)
@@ -33,7 +40,8 @@ local function open(request)
   end
 end
 
--- a picker over entries, each { type, prompt, value }. telescope cuts a
+-- a picker over entries, each { type, prompt, value, finished }, where
+-- finished is a function, read each time the entry is drawn. telescope cuts a
 -- remaining column at the window edge without a mark, so the prompt is cut
 -- here, with an ellipsis only when it does not fit. mappings gets the prompt
 -- buffer and map, as attach_mappings does
@@ -42,11 +50,11 @@ local function list(title, entries, on_choice, mappings)
   local action_state = require("telescope.actions.state")
   local displayer = require("telescope.pickers.entry_display").create({
     separator = " ",
-    items = { { width = TYPE_WIDTH }, { remaining = true } },
+    items = { { width = TYPE_WIDTH }, { width = #MARK }, { remaining = true } },
   })
   local picker
   local function fit(text)
-    local width = vim.api.nvim_win_get_width(picker.results_win) - TYPE_WIDTH - 1 - #picker.selection_caret
+    local width = vim.api.nvim_win_get_width(picker.results_win) - TYPE_WIDTH - #MARK - 2 - #picker.selection_caret
     return require("plenary.strings").truncate(text, width)
   end
   picker = require("telescope.pickers").new({}, {
@@ -58,7 +66,11 @@ local function list(title, entries, on_choice, mappings)
           value = entry.value,
           ordinal = entry.type .. " " .. entry.prompt,
           display = function()
-            return displayer({ { entry.type, "History99Type" }, fit(entry.prompt) })
+            return displayer({
+              { entry.type, "History99Type" },
+              { entry.finished() and MARK or "", "History99Finished" },
+              fit(entry.prompt),
+            })
           end,
         }
       end,
@@ -91,13 +103,41 @@ local function by_last_use(a, b)
   return (a.used_at or a.completed_at or 0) > (b.used_at or b.completed_at or 0)
 end
 
+-- marks the selected entry's vibe or search finished, or takes the mark off,
+-- and draws the list again. a refresh puts the selection back on the top row,
+-- so it goes back where it was
+local function toggle_finished(prompt_buf)
+  local picker = require("telescope.actions.state").get_current_picker(prompt_buf)
+  local selection = require("telescope.actions.state").get_selected_entry()
+  if not selection then
+    return
+  end
+  if not QUICKFIX[selection.value.operation] then
+    vim.notify("99: only a vibe or a search has a quickfix list to finish")
+    return
+  end
+  finished.toggle(selection.value)
+  local row = picker:get_selection_row()
+  picker:refresh()
+  vim.schedule(function()
+    picker:set_selection(row)
+  end)
+end
+
 function M.pick_trash()
   local entries = store.trashed()
   table.sort(entries, function(a, b)
     return by_last_use(a.data, b.data)
   end)
   list("99 Trash", vim.tbl_map(function(entry)
-    return { type = entry.data.type, prompt = one_line(entry.user_prompt), value = entry }
+    return {
+      type = entry.data.type,
+      prompt = one_line(entry.user_prompt),
+      value = entry,
+      finished = function()
+        return entry.data.finished_at ~= nil
+      end,
+    }
   end, entries), store.restore, function(prompt_buf, map)
     map({ "i", "n" }, "<C-d>", function()
       remove_selected(prompt_buf, store.delete)
@@ -113,8 +153,18 @@ function M.pick()
     return by_last_use(a.data, b.data)
   end)
   list("99 History", vim.tbl_map(function(request)
-    return { type = request.operation, prompt = one_line(request.user_prompt), value = request }
+    return {
+      type = request.operation,
+      prompt = one_line(request.user_prompt),
+      value = request,
+      finished = function()
+        return finished.is(request)
+      end,
+    }
   end, requests), open, function(prompt_buf, map)
+    map({ "i", "n" }, "<C-f>", function()
+      toggle_finished(prompt_buf)
+    end)
     map({ "i", "n" }, "<C-d>", function()
       remove_selected(prompt_buf, store.move_to_trash)
     end)
@@ -126,5 +176,6 @@ function M.pick()
 end
 
 vim.api.nvim_set_hl(0, "History99Type", { default = true, link = "Constant" })
+vim.api.nvim_set_hl(0, "History99Finished", { default = true, link = "DiagnosticOk" })
 
 return M

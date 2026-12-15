@@ -134,6 +134,11 @@ return {
         -- vibe made it. the reply's rows go at the end of that list
         vim.keymap.set("n", "<leader>9c", extras.continue_vibe)
 
+        -- marks the current quickfix list, a vibe or a search, finished, or
+        -- takes the mark off. the history picker shows it, and <C-f> there
+        -- marks too
+        vim.keymap.set("n", "<leader>9f", extras.toggle_finished)
+
         -- writes a markdown tutorial and opens it in a split
         vim.keymap.set("n", "<leader>9t", function()
             _99.tutorial()

@@ -1,6 +1,7 @@
 -- continues the claude session behind a vibe's quickfix list. the list keeps
 -- the session in its context; a follow-up's prompt goes into the list when it
 -- is submitted, and claude's rows go under it when they arrive.
+local finished = require("kubgus.extras.99.finished")
 local windows = require("kubgus.extras.99.windows")
 
 local M = {}
@@ -109,6 +110,7 @@ local function append(followup, request)
     end
     vim.fn.setqflist({}, "r", { id = list.id, items = items, idx = list.idx })
   end
+  finished.reopen(list.id)
   vim.cmd(list.nr .. "chistory")
   open_list()
   return true
@@ -148,7 +150,8 @@ end
 -- prompt float open at that moment got the quickfix list, and it replaced the
 -- current list. a vibe's list keeps its claude session in the list context
 -- for continue_vibe, and in request.data, which 99 saves, for a list reopened
--- from the history after a restart
+-- from the history after a restart. every list names its request in the
+-- context, for marking it finished
 local function replace_open_qfix()
   require("99").open_qfix_for_request = function(request)
     return windows.from_normal_window(function()
@@ -174,9 +177,9 @@ local function replace_open_qfix()
       -- a new list on the quickfix stack, where 99 replaced the current one,
       -- so :colder goes back to the list before it
       vim.fn.setqflist({}, " ", {
-        title = "99 Results",
+        title = finished.title(request),
         items = items,
-        context = request.operation == "vibe" and session and { claude_session = session } or nil,
+        context = finished.context(request, request.operation == "vibe" and session or nil),
       })
       open_list()
     end)
