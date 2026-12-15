@@ -176,11 +176,11 @@ local function replace_open_qfix()
         request.data.claude_session = session
       end
       local followup = followups[request.xid]
-      if followup then
+      -- a reply whose list is gone gets a list of its own below, so it stays
+      -- in the history like any vibe
+      if followup and append(followup, request) then
         leave_history(request)
-        if append(followup, request) then
-          return
-        end
+        return
       end
       local items = request:qfix_data()
       if #items == 0 then
