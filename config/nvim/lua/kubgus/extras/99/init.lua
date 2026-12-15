@@ -24,7 +24,7 @@
 -- - _99.vibe() focuses its prompt float before it returns, which prompt
 --   prefills and followup starts insert mode in
 -- - a request's xid and data, which survive to open_qfix_for_request, for
---   follow-ups
+--   follow-ups, and its user_prompt, which followup shows at the top of the list
 -- - BaseProvider.make_request and the observer it calls, wrapped in
 --   providers/claude to queue follow-ups
 -- - _99.set_provider resetting the model, which switchers undoes

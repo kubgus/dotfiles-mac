@@ -54,17 +54,22 @@ local function render_prompt_rows()
   end
 end
 
--- one row for each line of the prompt, before claude's rows arrive. the rows
--- have no location, so :cnext skips them. an append fires no BufReadPost, so
--- the rows are rendered here
+-- one row for each line of a prompt. the rows have no location, so :cnext
+-- skips them
+local function prompt_rows(prompt)
+  return vim.tbl_map(function(line)
+    return { text = line, valid = 0, user_data = PROMPT_ROW }
+  end, vim.split(prompt, "\n"))
+end
+
+-- the prompt's rows go in the list before claude's rows arrive. an append
+-- fires no BufReadPost, so the rows are rendered here
 function M.show_prompt(followup, prompt)
   local list = vim.fn.getqflist({ id = followup.qf_id, size = 0 })
   if list.id == 0 then
     return
   end
-  local rows = vim.tbl_map(function(line)
-    return { text = line, valid = 0, user_data = PROMPT_ROW }
-  end, vim.split(prompt, "\n"))
+  local rows = prompt_rows(prompt)
   followup.first_row = list.size + 1
   vim.fn.setqflist({}, "a", { id = list.id, items = rows })
   vim.schedule(render_prompt_rows)
@@ -159,6 +164,12 @@ local function replace_open_qfix()
       if #items == 0 then
         vim.notify("99: there are no quickfix items to show")
         return
+      end
+      -- the prompt that made the list goes on top, as a follow-up's prompt
+      -- goes above its reply. user_prompt is saved with the request, so a list
+      -- reopened from the history has it too
+      if type(request.user_prompt) == "string" and request.user_prompt ~= "" then
+        items = vim.list_extend(prompt_rows(request.user_prompt), items)
       end
       -- a new list on the quickfix stack, where 99 replaced the current one,
       -- so :colder goes back to the list before it
