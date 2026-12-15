@@ -13,7 +13,8 @@
 --   history file, replaced in history_store to merge and close the file
 -- - tracking.history, tracking.id_to_request, request:serialize() and
 --   require("99.prompt").deserialize, which history_store uses to move
---   entries between 99's memory, the file and the trash
+--   entries between 99's memory, the file and the trash, and followup uses
+--   to take a reply out of 99's memory
 -- - State:tmp_dir() and require("99.utils").named_tmp_file, which
 --   history_store uses to find the history file
 -- - _99.open_qfix_for_request, replaced in followup, and looked up through

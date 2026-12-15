@@ -147,6 +147,20 @@ local function color_prompt_rows()
   })
 end
 
+-- a follow-up's reply is rows in the list it continues, not an entry of its
+-- own, so it leaves 99's memory before the sync that follows it writes the
+-- history, where it would show as a second vibe
+local function leave_history(request)
+  local tracking = require("99").__get_state().tracking
+  tracking.id_to_request[request.xid] = nil
+  for i, tracked in ipairs(tracking.history) do
+    if tracked == request then
+      table.remove(tracking.history, i)
+      break
+    end
+  end
+end
+
 -- replaces 99's open_qfix_for_request, which a finished vibe or search calls
 -- through require("99"). 99's ran :copen in the current window, so a 99
 -- prompt float open at that moment got the quickfix list, and it replaced the
@@ -162,8 +176,11 @@ local function replace_open_qfix()
         request.data.claude_session = session
       end
       local followup = followups[request.xid]
-      if followup and append(followup, request) then
-        return
+      if followup then
+        leave_history(request)
+        if append(followup, request) then
+          return
+        end
       end
       local items = request:qfix_data()
       if #items == 0 then
