@@ -19,6 +19,9 @@ local LABEL_NS = vim.api.nvim_create_namespace("kubgus_main_changes")
 -- paths = { [row] = path from root } of the text files, keys = { [row] = cache key of the description shown or pending }
 local states = {}
 
+-- the windows of the diff opened last, { [window] = buffer it showed }
+local diff_windows = {}
+
 -- clears the quickfix buffer's decorations, then decorates the list it shows if that list has a state
 -- a counted row shows its counts in color between the bars, where a line number would go
 -- a labelled row shows its label faded at the end of the line, "pending" as the spinner
@@ -160,17 +163,31 @@ local function describe_row(state, index)
   end)
 end
 
--- closes fugitive's side of earlier diffs in this tab, then diffs the current buffer against the list's base
--- and describes its row
-local function show_diff(state, entry)
-  state.diffed_idx = entry
+-- closes the other windows of earlier diffs in this tab, so stepping through the list does not stack them
+-- a jump from fugitive's side loads the file there, which leaves the earlier file's window to close, not fugitive's
+local function close_earlier_diffs()
+  local current = vim.api.nvim_get_current_win()
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    if vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)):match("^fugitive://") then
+    local buf = vim.api.nvim_win_get_buf(win)
+    local is_fugitive = vim.api.nvim_buf_get_name(buf):match("^fugitive://") ~= nil
+    if win ~= current and (is_fugitive or diff_windows[win] == buf) then
       vim.api.nvim_win_close(win, false)
     end
   end
   vim.cmd("diffoff!")
+end
+
+-- replaces the earlier diff with the current buffer's against the list's base, and describes its row
+local function show_diff(state, entry)
+  state.diffed_idx = entry
+  close_earlier_diffs()
   main_diff.diff_current(state.rev)
+  diff_windows = {}
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if vim.wo[win].diff then
+      diff_windows[win] = vim.api.nvim_win_get_buf(win)
+    end
+  end
   describe_row(state, entry)
 end
 
