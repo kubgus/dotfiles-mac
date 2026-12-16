@@ -48,6 +48,7 @@ BSD against GNU is where portability actually breaks:
 | `date`, `stat`, `mktemp` | Different flags entirely. Check before reaching for one. |
 | `timeout(1)` | Does not exist on macOS. |
 | `grep -P` | Not in BSD grep. |
+| Terminal writes in `/bin/bash` | macOS ships bash 3.2, where a background child that exits during a blocked write fails it with EINTR, and `set -e` ends the script. A long-running script adds `\|\| true` to each. |
 | Unicode filenames | macOS hands back many names decomposed (NFD); Linux keeps the bytes it got. Normalise both sides to NFC before comparing, or a Slovak name matches nothing. |
 
 ## Idempotency
