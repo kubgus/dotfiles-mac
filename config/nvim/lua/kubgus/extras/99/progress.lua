@@ -1,5 +1,7 @@
 -- one fidget progress item per running 99 request. 99 has no events, so its
 -- request list is polled.
+local labels = require("kubgus.extras.99.labels")
+
 local M = {}
 
 -- counts characters, not bytes, so a multibyte prompt is never cut mid-character
@@ -17,7 +19,7 @@ function M.setup()
     for _, request in ipairs(require("99").__get_state().tracking:active()) do
       if not handles[request] then
         handles[request] = progress.handle.create({
-          title = request.operation,
+          title = labels.of(request),
           message = shorten(vim.split(request.user_prompt, "\n")[1], 50),
           lsp_client = { name = "99" },
         })

@@ -1,11 +1,12 @@
 -- 99's finished requests of this startup directory in a telescope picker,
--- newest first: the type in orange, then the prompt on one line. enter opens
--- the entry again: a vibe or a search as a new quickfix list, a tutorial in
--- its split. <C-d> moves the selected entries to the trash, and <C-t> opens
--- the trash, where enter restores an entry and <C-d> deletes it for good.
--- <C-f> marks the selected vibe or search finished, or takes the mark off, and
--- a finished entry has [x] before its prompt.
+-- newest first: the type or label in orange, then the prompt on one line.
+-- enter opens the entry again: a vibe or a search as a new quickfix list, a
+-- tutorial in its split. <C-d> moves the selected entries to the trash, and
+-- <C-t> opens the trash, where enter restores an entry and <C-d> deletes it
+-- for good. <C-f> marks the selected vibe or search finished, or takes the
+-- mark off, and a finished entry has [x] before its prompt.
 local finished = require("kubgus.extras.99.finished")
+local labels = require("kubgus.extras.99.labels")
 local store = require("kubgus.extras.99.history_store")
 local tutorials = require("kubgus.extras.99.tutorials")
 
@@ -131,7 +132,7 @@ function M.pick_trash()
   end)
   list("99 Trash", vim.tbl_map(function(entry)
     return {
-      type = entry.data.type,
+      type = entry.data.kubgus_label or entry.data.type,
       prompt = one_line(entry.user_prompt),
       value = entry,
       finished = function()
@@ -154,7 +155,7 @@ function M.pick()
   end)
   list("99 History", vim.tbl_map(function(request)
     return {
-      type = request.operation,
+      type = labels.of(request),
       prompt = one_line(request.user_prompt),
       value = request,
       finished = function()

@@ -2,6 +2,7 @@
 -- the session in its context; a follow-up's prompt goes into the list when it
 -- is submitted, and claude's rows go under it when they arrive.
 local finished = require("kubgus.extras.99.finished")
+local labels = require("kubgus.extras.99.labels")
 local windows = require("kubgus.extras.99.windows")
 
 local M = {}
@@ -175,6 +176,7 @@ local function replace_open_qfix()
       if request.operation == "vibe" then
         request.data.claude_session = session
       end
+      labels.save(request)
       local followup = followups[request.xid]
       -- a reply whose list is gone gets a list of its own below, so it stays
       -- in the history like any vibe

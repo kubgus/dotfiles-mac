@@ -1,6 +1,7 @@
 -- sends the LSP diagnostics of the current buffer to a vibe with no prompt
 -- window, as a 99 rule. a rule is a file 99 inlines into the prompt as
 -- <name>...</name>, so it carries what a prompt window cannot.
+local labels = require("kubgus.extras.99.labels")
 local prompt = require("kubgus.extras.99.prompt")
 
 local M = {}
@@ -40,10 +41,11 @@ function M.fix()
     vim.notify(first and "99: no diagnostics in the selection" or "99: no diagnostics in this buffer")
     return
   end
-  require("99").vibe({
+  local xid = require("99").vibe({
     additional_prompt = DIAGNOSTICS_PROMPT .. "\n\n" .. reference,
     additional_rules = { rule },
   })
+  labels.set(xid, "fix")
 end
 
 return M

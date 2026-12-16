@@ -1,6 +1,7 @@
 -- a question, answered in the quickfix list. an ask is a vibe with one more 99
--- rule, so the history lists it as a vibe and continue_vibe continues it. a
--- follow-up is a plain vibe without the rule, so it can edit files.
+-- rule and its own label, so continue_vibe continues it. a follow-up is a
+-- plain vibe without the rule, so it can edit files.
+local labels = require("kubgus.extras.99.labels")
 local prompt = require("kubgus.extras.99.prompt")
 
 local M = {}
@@ -19,7 +20,7 @@ local function ask_rule()
 end
 
 function M.ask()
-  require("99").vibe({ additional_rules = { ask_rule() } })
+  labels.set(require("99").vibe({ additional_rules = { ask_rule() } }), "ask")
   vim.api.nvim_win_set_config(0, { title = " 99 Ask " })
 end
 
