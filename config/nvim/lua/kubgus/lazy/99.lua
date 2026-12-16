@@ -148,7 +148,8 @@ return {
         -- nvim-tree node or the selected lines
         vim.keymap.set({ "n", "v" }, "<leader>9T", extras.tutorial_with_reference)
 
-        -- a tutorial with a short, direct answer to a question
+        -- answers a question in the quickfix list and edits nothing. <leader>9c
+        -- continues it as a vibe, which can edit
         vim.keymap.set("n", "<leader>9a", extras.ask)
 
         -- the ask prompt with what <leader>ac copies: the file, the nvim-tree

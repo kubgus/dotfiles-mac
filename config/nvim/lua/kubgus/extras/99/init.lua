@@ -1,8 +1,9 @@
 -- what this config adds to the 99 plugin: claude and claudeswitch providers
 -- with sessions, pickers for the provider, model and effort, follow-ups from
 -- a vibe's quickfix list, marking those lists finished, a history picker,
--- prompts that start with a reference, a diagnostics fix, questions with a
--- short answer and fidget progress. setup runs before 99's own.
+-- prompts that start with a reference, a diagnostics fix, questions
+-- answered in the quickfix list and fidget progress. setup runs before 99's
+-- own.
 --
 -- these reach into 99 internals, so recheck each when 99 updates:
 -- - require("99.window").create_split, wrapped in tutorials
