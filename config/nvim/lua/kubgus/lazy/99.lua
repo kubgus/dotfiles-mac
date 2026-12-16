@@ -148,6 +148,13 @@ return {
         -- nvim-tree node or the selected lines
         vim.keymap.set({ "n", "v" }, "<leader>9T", extras.tutorial_with_reference)
 
+        -- a tutorial with a short, direct answer to a question
+        vim.keymap.set("n", "<leader>9a", extras.ask)
+
+        -- the ask prompt with what <leader>ac copies: the file, the nvim-tree
+        -- node or the selected lines
+        vim.keymap.set({ "n", "v" }, "<leader>9A", extras.ask_with_reference)
+
         -- this project's finished vibes, searches and tutorials, newest first
         vim.keymap.set("n", "<leader>9h", extras.pick_history)
 

@@ -1,8 +1,8 @@
 -- what this config adds to the 99 plugin: claude and claudeswitch providers
 -- with sessions, pickers for the provider, model and effort, follow-ups from
 -- a vibe's quickfix list, marking those lists finished, a history picker,
--- prompts that start with a reference, a diagnostics fix and fidget
--- progress. setup runs before 99's own.
+-- prompts that start with a reference, a diagnostics fix, questions with a
+-- short answer and fidget progress. setup runs before 99's own.
 --
 -- these reach into 99 internals, so recheck each when 99 updates:
 -- - require("99.window").create_split, wrapped in tutorials
@@ -22,8 +22,8 @@
 -- - _99.__get_state().tracking and its requests' fields, polled in progress
 -- - require("99.extensions.files").completion_provider, wrapped in prompt to
 --   stop @file inlining
--- - _99.vibe() focuses its prompt float before it returns, which prompt
---   prefills and followup starts insert mode in
+-- - _99.vibe() and _99.tutorial() focus their prompt float before they return,
+--   which prompt prefills, followup starts insert mode in and ask retitles
 -- - a request's xid and data, which survive to open_qfix_for_request, for
 --   follow-ups, and its user_prompt, which followup shows at the top of the list
 -- - a request's data being saved whole, which keeps finished_at, the finished
@@ -32,6 +32,7 @@
 --   providers/claude to queue follow-ups
 -- - _99.set_provider resetting the model, which switchers undoes
 -- - the prompt buffer's filetype "99", for prompt's :wq abbreviation
+local ask = require("kubgus.extras.99.ask")
 local diagnostics = require("kubgus.extras.99.diagnostics")
 local finished = require("kubgus.extras.99.finished")
 local followup = require("kubgus.extras.99.followup")
@@ -55,6 +56,8 @@ M.pick_effort = switchers.pick_effort
 M.continue_vibe = followup.continue_vibe
 M.vibe_with_reference = prompt.vibe_with_reference
 M.tutorial_with_reference = prompt.tutorial_with_reference
+M.ask = ask.ask
+M.ask_with_reference = ask.ask_with_reference
 M.fix_diagnostics = diagnostics.fix
 M.toggle_finished = finished.toggle_list
 M.keep_history = history_store.keep

@@ -31,25 +31,25 @@ function M.current_reference()
   return references.reference(path, first, last), first, last
 end
 
--- opens the prompt of a 99 operation, "vibe" or "tutorial", with the current
--- reference typed in and the cursor on a new line after it
-local function open_with_reference(operation)
+-- opens a 99 prompt with open, then types the current reference in and puts the
+-- cursor on a new line after it
+function M.open_with_reference(open)
   local text = M.current_reference()
   if not text then
     return
   end
   local lines = vim.list_extend(vim.split(text, "\n"), { "", "" })
-  require("99")[operation]()
+  open()
   vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
   vim.api.nvim_win_set_cursor(0, { #lines, 0 })
 end
 
 function M.vibe_with_reference()
-  open_with_reference("vibe")
+  M.open_with_reference(require("99").vibe)
 end
 
 function M.tutorial_with_reference()
-  open_with_reference("tutorial")
+  M.open_with_reference(require("99").tutorial)
 end
 
 -- 99 inlines each @file of the prompt, but only a git-tracked file and only
