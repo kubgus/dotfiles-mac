@@ -45,7 +45,7 @@ function M.fix()
     additional_prompt = DIAGNOSTICS_PROMPT .. "\n\n" .. reference,
     additional_rules = { rule },
   })
-  labels.set(xid, "fix")
+  labels.set(xid, "diagnostics")
 end
 
 return M

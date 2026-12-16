@@ -18,7 +18,7 @@ local REOPENABLE = { vibe = true, search = true, tutorial = true }
 -- the ones with a quickfix list, which can be finished
 local QUICKFIX = { vibe = true, search = true }
 
-local TYPE_WIDTH = 8
+local TYPE_WIDTH = #"diagnostics"
 local MARK = "[x]"
 
 -- the prompt on one line: its lines joined by single spaces
