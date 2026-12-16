@@ -5,9 +5,9 @@
 # once sleep is restored.
 #
 # Awake with the lid closed, nothing else stops the machine from draining flat or
-# cooking in a bag. So it lets go of sleep below $MIN_CHARGE% on battery or at
-# $MAX_PRESSURE thermal pressure, takes it back once that has passed, and runs the
-# battery in Low Power Mode while the lid is closed.
+# cooking in a bag. So it lets go of sleep below $MIN_CHARGE% on battery, or when
+# the machine is too hot or stays hot for too long, takes it back once that has passed,
+# and runs the battery in Low Power Mode while the lid is closed.
 #
 # Closing the lid no longer sleeps the machine, so it locks the screen instead.
 #
@@ -65,8 +65,11 @@ VOLUME=1
 
 MIN_CHARGE=5
 # OSThermalPressureLevel on macOS: 0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping.
-# Heavy is not the limit, as a long run under load reaches it on a desk.
+# Trapping is too hot at once. Heavy is not, as a long run under load reaches it for a few
+# minutes at a time on a desk; in a bag the heat cannot leave, so it lasts.
+HEAVY_PRESSURE=2
 MAX_PRESSURE=3
+MAX_HEAVY_SECONDS=600
 # How far the charge moves, in %, before it is logged again.
 CHARGE_STEP=5
 
@@ -511,11 +514,22 @@ hold_sleep() {
     log "Sleep disabled again."
 }
 
+# When the pressure last rose to heavy, in $SECONDS; empty while it is lower.
+heavy_since=""
+
 check_limits() {
     local reason=""
 
+    if (( pressure < HEAVY_PRESSURE )); then
+        heavy_since=""
+    elif [[ -z "$heavy_since" ]]; then
+        heavy_since="$SECONDS"
+    fi
+
     if (( pressure >= MAX_PRESSURE )); then
         reason="overheating"
+    elif [[ -n "$heavy_since" ]] && (( SECONDS - heavy_since >= MAX_HEAVY_SECONDS )); then
+        reason="hot for $(( MAX_HEAVY_SECONDS / 60 )) minutes"
     fi
 
     if is_on_battery && (( charge < MIN_CHARGE )); then
@@ -678,7 +692,7 @@ draw_status() {
     add_field mem "$level" "$(printf '%4s' "$memory%")"
 
     level="$GREEN"
-    if (( pressure >= MAX_PRESSURE )); then
+    if (( pressure >= HEAVY_PRESSURE )); then
         level="$RED"
     elif (( pressure > 0 )); then
         level="$YELLOW"
