@@ -8,6 +8,9 @@
 # cooking in a bag. So it lets go of sleep below $MIN_CHARGE% on battery or under
 # heavy thermal pressure, takes it back once that has passed, and runs the battery
 # in Low Power Mode throughout.
+#
+# It logs the lid, power source, charge and thermal pressure at the start and as they
+# change, so a long unattended run can be read back afterwards.
 set -euo pipefail
 
 prog="${0##*/}"
@@ -44,6 +47,8 @@ VOLUME=1
 MIN_CHARGE=5
 # OSThermalPressureLevel on macOS: 0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping.
 HEAVY_PRESSURE=2
+# How far the charge moves, in %, before it is logged again.
+CHARGE_STEP=5
 
 log() {
     echo "[$(date '+%Y/%m/%d %H:%M:%S')] $1"
@@ -92,15 +97,18 @@ printf '\033[31m'
 log "Sleep disabled. Ctrl-C (or close this terminal) to re-enable."
 printf '\033[0m'
 
-# Read once per tick by check_limits.
+# Read once per tick by read_state.
 power_status=""
+charge=""
+pressure=""
+lid=""
 
 is_on_battery() {
     [[ "$power_status" == *"'Battery Power'"* ]]
 }
 
 is_lid_closed() {
-    [[ "$(ioreg -r -k AppleClamshellState -d 1)" == *'"AppleClamshellState" = Yes'* ]]
+    [[ "$lid" == "closed" ]]
 }
 
 # An unreadable value ends the script, which restores sleep: the safe way to fail.
@@ -108,6 +116,71 @@ require_number() {
     if [[ ! "$2" =~ ^[0-9]+$ ]]; then
         log "Cannot read $1: '$2'" >&2
         exit 1
+    fi
+}
+
+read_state() {
+    pressure="$(notifyutil -g com.apple.system.thermalpressurelevel)"
+    pressure="${pressure##* }"
+    require_number "thermal pressure" "$pressure"
+
+    power_status="$(pmset -g batt)"
+    charge=""
+    if [[ "$power_status" =~ ([0-9]+)% ]]; then
+        charge="${BASH_REMATCH[1]}"
+    fi
+    if is_on_battery; then
+        require_number "battery charge" "$charge"
+    fi
+
+    lid="open"
+    if [[ "$(ioreg -r -k AppleClamshellState -d 1)" == *'"AppleClamshellState" = Yes'* ]]; then
+        lid="closed"
+    fi
+}
+
+pressure_name() {
+    case "$1" in
+        0) echo "nominal" ;;
+        1) echo "moderate" ;;
+        2) echo "heavy" ;;
+        3) echo "trapping" ;;
+        4) echo "sleeping" ;;
+        *) echo "level $1" ;;
+    esac
+}
+
+# Empty until the first tick, which therefore logs the starting state.
+announced_lid=""
+announced_source=""
+announced_charge=""
+announced_pressure=""
+
+announce_changes() {
+    local source="charger" delta=0
+
+    if [[ "$lid" != "$announced_lid" ]]; then
+        announced_lid="$lid"
+        log "Lid $lid."
+    fi
+
+    if is_on_battery; then
+        source="battery"
+    fi
+    # Measured from the last logged charge rather than in fixed bands, so that a charge
+    # hovering on a boundary does not log on every tick.
+    if [[ -n "$charge" ]]; then
+        delta=$(( charge - announced_charge ))
+    fi
+    if [[ "$source" != "$announced_source" ]] || (( ${delta#-} >= CHARGE_STEP )); then
+        announced_source="$source"
+        announced_charge="$charge"
+        log "On $source${charge:+ at $charge%}."
+    fi
+
+    if [[ "$pressure" != "$announced_pressure" ]]; then
+        announced_pressure="$pressure"
+        log "Thermal pressure $(pressure_name "$pressure")."
     fi
 }
 
@@ -131,24 +204,14 @@ hold_sleep() {
 }
 
 check_limits() {
-    local charge="" pressure reason=""
+    local reason=""
 
-    pressure="$(notifyutil -g com.apple.system.thermalpressurelevel)"
-    pressure="${pressure##* }"
-    require_number "thermal pressure" "$pressure"
     if (( pressure >= HEAVY_PRESSURE )); then
         reason="overheating"
     fi
 
-    power_status="$(pmset -g batt)"
-    if is_on_battery; then
-        if [[ "$power_status" =~ ([0-9]+)% ]]; then
-            charge="${BASH_REMATCH[1]}"
-        fi
-        require_number "battery charge" "$charge"
-        if (( charge < MIN_CHARGE )); then
-            reason="battery at $charge%"
-        fi
+    if is_on_battery && (( charge < MIN_CHARGE )); then
+        reason="battery at $charge%"
     fi
 
     if [[ -z "$released" ]]; then
@@ -185,6 +248,8 @@ TICK=10
 # reflect it.
 waited=0
 while true; do
+    read_state
+    announce_changes
     check_limits
 
     if (( waited >= interval )); then
