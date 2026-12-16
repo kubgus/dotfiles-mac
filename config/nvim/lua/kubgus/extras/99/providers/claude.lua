@@ -2,20 +2,9 @@
 -- a follow-up can resume it, and follow-ups of one session run one at a time.
 -- the command starts with _command_prefix, which claudeswitch.lua overrides.
 local followups = require("kubgus.extras.99.followup")
+local instructions = require("kubgus.extras.99.instructions")
 
 local BaseProvider = require("99").Providers.BaseProvider
-
--- 99 reads only TEMP_FILE and drops claude's reply, so a question asked the
--- usual way would reach no one. a vibe's location lines go to the quickfix
--- list, where a follow-up answers in the same session
-local HEADLESS_NOTE = [[
-This run is non-interactive: no person reads your reply, and no one can answer
-while you work. Where your instructions say to ask first, do not take that
-action. Write the question into TEMP_FILE in the form the output rules allow:
-as the NOTES of a location line, as a comment above the unchanged selection, or
-as the tutorial. The person reads location lines and can answer in a later turn
-of this session, so put a question on the line it concerns, and do not guess
-the answer.]]
 
 -- a version 4 UUID, the form claude --session-id takes
 local function new_uuid()
@@ -62,7 +51,7 @@ function ClaudeProvider:_build_command(query, context)
     vim.list_extend(command, { "--effort", self.effort })
   end
   return vim.list_extend(command, {
-    "--append-system-prompt", HEADLESS_NOTE,
+    "--append-system-prompt", instructions.headless,
     "--dangerously-skip-permissions",
     "--model", context.model,
     "--print", query,

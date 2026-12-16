@@ -1,11 +1,10 @@
 -- sends the LSP diagnostics of the current buffer to a vibe with no prompt
 -- window, as a 99 rule. a rule is a file 99 inlines into the prompt as
 -- <name>...</name>, so it carries what a prompt window cannot.
+local instructions = require("kubgus.extras.99.instructions")
 local prompt = require("kubgus.extras.99.prompt")
 
 local M = {}
-
-local DIAGNOSTICS_PROMPT = "Fix the LSP diagnostics listed in <diagnostics>. Change only what the fixes need."
 
 -- the current buffer's diagnostics that touch lines first..last (1-based, nil
 -- for the whole buffer) as a rule, one "path:line:col: SEVERITY [source] message" each
@@ -41,7 +40,7 @@ function M.fix()
     return
   end
   require("99").vibe({
-    additional_prompt = DIAGNOSTICS_PROMPT .. "\n\n" .. reference,
+    additional_prompt = instructions.diagnostics .. "\n\n" .. reference,
     additional_rules = { rule },
   })
 end
