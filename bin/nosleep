@@ -3,6 +3,11 @@
 # terminal is closed, then re-enable sleep automatically. While disabled, it
 # chimes every $interval as a "still awake" nudge, and plays a distinct sound
 # once sleep is restored.
+#
+# Awake with the lid closed, nothing else stops the machine from draining flat or
+# cooking in a bag. So it lets go of sleep below $MIN_CHARGE% on battery or under
+# heavy thermal pressure, takes it back once that has passed, and runs the battery
+# in Low Power Mode throughout.
 set -euo pipefail
 
 prog="${0##*/}"
@@ -36,6 +41,10 @@ REMINDER_SOUND="/System/Library/Sounds/Ping.aiff"
 RESTORED_SOUND="/System/Library/Sounds/Purr.aiff"
 VOLUME=1
 
+MIN_CHARGE=5
+# OSThermalPressureLevel on macOS: 0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping.
+HEAVY_PRESSURE=2
+
 # Chimes play in the background, so that a signal arriving mid-chime is acted
 # on at once (bash defers a trap until the foreground command returns) and the
 # restore sound can layer over a chime still in progress rather than queueing
@@ -58,19 +67,99 @@ restore_sleep() {
     # leave sleep disabled with no process left to re-enable it. The sound is
     # a confirmation; only losing the pmset actually matters.
     pmset -a disablesleep 0
+    if [[ -n "$saved_low_power" ]]; then
+        pmset -b lowpowermode "$saved_low_power"
+    fi
     afplay -v "$VOLUME" "$RESTORED_SOUND"
 }
 sleep_pid=""
+saved_low_power="$(pmset -g custom | awk '
+    /^[^ ]/ { on_battery = /^Battery Power/ }
+    on_battery && $1 == "lowpowermode" { print $2 }')"
 trap restore_sleep EXIT
 trap 'trap - EXIT; restore_sleep; exit 130' INT TERM HUP
 
 pmset -a disablesleep 1
+if [[ -n "$saved_low_power" ]]; then
+    pmset -b lowpowermode 1
+fi
 
 echo -e "\033[31m"
 echo "Sleep disabled. Ctrl-C (or close this terminal) to re-enable."
 echo -e "\033[0m"
 
+is_on_battery() {
+    [[ "$(pmset -g batt)" == *"'Battery Power'"* ]]
+}
+
+is_lid_closed() {
+    [[ "$(ioreg -r -k AppleClamshellState -d 1)" == *'"AppleClamshellState" = Yes'* ]]
+}
+
+# An unreadable value ends the script, which restores sleep: the safe way to fail.
+require_number() {
+    if [[ ! "$2" =~ ^[0-9]+$ ]]; then
+        echo "$prog: cannot read $1: '$2'" >&2
+        exit 1
+    fi
+}
+
+released=""
+
+release_sleep() {
+    released="$1"
+    pmset -a disablesleep 0
+    echo "$(date +%H:%M) Sleep allowed: $released."
+    # The lid may have closed long ago, so its close event cannot be relied on to
+    # trigger sleep now. On the charger macOS decides, as an external display may be in use.
+    if is_on_battery && is_lid_closed; then
+        pmset sleepnow
+    fi
+}
+
+hold_sleep() {
+    released=""
+    pmset -a disablesleep 1
+    echo "$(date +%H:%M) Sleep disabled again."
+}
+
+check_limits() {
+    local charge pressure reason=""
+
+    pressure="$(notifyutil -g com.apple.system.thermalpressurelevel | awk '{ print $2 }')"
+    require_number "thermal pressure" "$pressure"
+    if (( pressure >= HEAVY_PRESSURE )); then
+        reason="overheating"
+    fi
+
+    if is_on_battery; then
+        charge="$(pmset -g batt | sed -nE 's/.*[^0-9]([0-9]+)%.*/\1/p')"
+        require_number "battery charge" "$charge"
+        if (( charge < MIN_CHARGE )); then
+            reason="battery at $charge%"
+        fi
+    fi
+
+    if [[ -z "$released" ]]; then
+        if [[ -n "$reason" ]]; then
+            release_sleep "$reason"
+        fi
+        return 0
+    fi
+
+    # Once released, only a cool machine takes sleep back, and never one that is shut and on
+    # battery: a brief background wake inside a bag would otherwise keep it awake again.
+    if [[ -n "$reason" ]] || (( pressure > 0 )); then
+        return 0
+    fi
+    if is_on_battery && is_lid_closed; then
+        return 0
+    fi
+    hold_sleep
+}
+
 POLL=2
+CHECK=30
 
 # Waits out one interval, in POLL-sized steps. Two separate hazards force this
 # shape.
@@ -88,6 +177,9 @@ POLL=2
 wait_interval() {
     local waited=0
     while (( waited < interval )); do
+        if (( waited % CHECK == 0 )); then
+            check_limits
+        fi
         sleep "$POLL" &
         sleep_pid=$!
         wait "$sleep_pid" || true
@@ -101,5 +193,7 @@ wait_interval() {
 
 while true; do
     wait_interval
-    chime "$REMINDER_SOUND"
+    if [[ -z "$released" ]]; then
+        chime "$REMINDER_SOUND"
+    fi
 done
