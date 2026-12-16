@@ -12,7 +12,7 @@
 # Closing the lid no longer sleeps the machine, so it locks the screen instead.
 #
 # It logs the lid, power source, charge, thermal pressure and network at the start and as
-# they change, and photographs whoever opens the lid. All of it is kept in
+# they change, and photographs whoever opens the lid, which takes ffmpeg. All of it is kept in
 # ~/.local/state/nosleep, so a long unattended run can be read back afterwards. Below
 # the log, a status line shows live stats and never becomes part of it.
 set -euo pipefail
@@ -197,6 +197,7 @@ restore_sleep() {
     reset_tab
     afplay -v "$VOLUME" "$RESTORED_SOUND"
 }
+
 # Does nothing on a machine without the setting, where no value was saved.
 set_low_power() {
     if [[ -z "$saved_low_power" || "$1" == "$low_power" ]]; then
@@ -210,6 +211,7 @@ set_low_power() {
         log "Low Power Mode off for battery."
     fi
 }
+
 sleep_pid=""
 saved_low_power="$(pmset -g custom | awk '
     /^[^ ]/ { on_battery = /^Battery Power/ }
@@ -220,9 +222,9 @@ trap 'trap - EXIT; restore_sleep; exit 130' INT TERM HUP
 
 pmset -a disablesleep 1
 
-printf '\033[31m'
+printf '\033[31m' || true
 log "Sleep disabled. Ctrl-C (or close this terminal) to re-enable."
-printf '\033[0m'
+printf '\033[0m' || true
 
 # Read once per tick by read_state.
 power_status=""
@@ -275,7 +277,7 @@ read_state() {
 # alone and cover it with two narrower ones. Looking it up sends nothing.
 read_network() {
     local summary route
-    summary="$(scutil --nwi)"
+    summary="$(scutil --nwi || true)"
     network="$(awk '
         $2 == ":" && $3 == "flags" { name = $1 }
         $1 == "address" && name !~ /^(utun|ipsec|ppp)/ && !found {
