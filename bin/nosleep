@@ -199,14 +199,22 @@ restore_sleep() {
 }
 # Does nothing on a machine without the setting, where no value was saved.
 set_low_power() {
-    if [[ -n "$saved_low_power" ]]; then
-        pmset -b lowpowermode "$1"
+    if [[ -z "$saved_low_power" || "$1" == "$low_power" ]]; then
+        return 0
+    fi
+    pmset -b lowpowermode "$1"
+    low_power="$1"
+    if (( low_power == 1 )); then
+        log "Low Power Mode on for battery."
+    else
+        log "Low Power Mode off for battery."
     fi
 }
 sleep_pid=""
 saved_low_power="$(pmset -g custom | awk '
     /^[^ ]/ { on_battery = /^Battery Power/ }
     on_battery && $1 == "lowpowermode" { print $2 }')"
+low_power="$saved_low_power"
 trap restore_sleep EXIT
 trap 'trap - EXIT; restore_sleep; exit 130' INT TERM HUP
 
