@@ -11,8 +11,8 @@
 #
 # Closing the lid no longer sleeps the machine, so it locks the screen instead.
 #
-# It logs the lid, power source, charge and thermal pressure at the start and as they
-# change. All of it is kept in
+# It logs the lid, power source, charge, thermal pressure and network at the start and as
+# they change. All of it is kept in
 # ~/.local/state/nosleep, so a long unattended run can be read back afterwards.
 set -euo pipefail
 
@@ -63,6 +63,12 @@ MIN_CHARGE=5
 HEAVY_PRESSURE=2
 # How far the charge moves, in %, before it is logged again.
 CHARGE_STEP=5
+
+# The host macOS itself asks whether a network reaches the internet.
+PROBE_URL="http://captive.apple.com/hotspot-detect.html"
+PROBE_INTERVAL=15
+# One lost probe is noise; this many in a row is an outage.
+PROBE_FAILURES=2
 
 owner="${SUDO_USER:-root}"
 
@@ -139,6 +145,8 @@ power_status=""
 charge=""
 pressure=""
 lid=""
+network=""
+vpn=""
 
 is_on_battery() {
     [[ "$power_status" == *"'Battery Power'"* ]]
@@ -174,6 +182,28 @@ read_state() {
     if [[ "$(ioreg -r -k AppleClamshellState -d 1)" == *'"AppleClamshellState" = Yes'* ]]; then
         lid="closed"
     fi
+
+    read_network
+}
+
+# $network is the physical link, "en0 10.0.0.2", and $vpn the tunnel that internet traffic
+# takes. The route is looked up for a public address, as a VPN may leave the default route
+# alone and cover it with two narrower ones. Looking it up sends nothing.
+read_network() {
+    local summary route
+    summary="$(scutil --nwi)"
+    network="$(awk '
+        $2 == ":" && $3 == "flags" { name = $1 }
+        $1 == "address" && name !~ /^(utun|ipsec|ppp)/ && !found {
+            print name, $3
+            found = 1
+        }' <<<"$summary")"
+
+    vpn=""
+    route="$(route -n get 1.1.1.1 2>/dev/null || true)"
+    if [[ "$route" =~ interface:\ ((utun|ipsec|ppp)[0-9]+) ]]; then
+        vpn="${BASH_REMATCH[1]}"
+    fi
 }
 
 pressure_name() {
@@ -192,6 +222,8 @@ announced_lid=""
 announced_source=""
 announced_charge=""
 announced_pressure=""
+announced_network="unknown"
+announced_vpn=""
 
 # Staying awake with the lid shut must not leave the session open to whoever finds the
 # machine. CGSession -suspend is gone from current macOS, so this sleeps the display and
@@ -231,6 +263,86 @@ announce_changes() {
     if [[ "$pressure" != "$announced_pressure" ]]; then
         announced_pressure="$pressure"
         log "Thermal pressure $(pressure_name "$pressure")."
+    fi
+
+    announce_network
+}
+
+announce_network() {
+    local previous="$announced_network"
+
+    if [[ "$network" != "$previous" ]]; then
+        announced_network="$network"
+        if [[ -z "$network" ]]; then
+            log "Network disconnected."
+        elif [[ -z "$previous" || "$previous" == "unknown" ]]; then
+            log "Network connected: $network."
+        else
+            log "Network changed: $previous -> $network."
+        fi
+    fi
+
+    if [[ "$vpn" != "$announced_vpn" ]]; then
+        announced_vpn="$vpn"
+        if [[ -n "$vpn" ]]; then
+            log "VPN up: $vpn."
+        else
+            log "VPN down."
+        fi
+    fi
+}
+
+is_running() {
+    kill -0 "$1" 2>/dev/null
+}
+
+# The probe takes up to seconds, so it runs in the background and a later tick collects
+# the result.
+internet=""
+probe_pid=""
+probe_failures=0
+next_probe=0
+
+# A captive portal answers too, with its own page, so the body is what counts.
+probe_internet() {
+    [[ "$(curl -q -fs -m 5 "$PROBE_URL")" == *Success* ]]
+}
+
+set_internet() {
+    if [[ "$internet" != "$1" ]]; then
+        internet="$1"
+        log "Internet $internet."
+    fi
+}
+
+check_internet() {
+    # The lost network is logged already; the next probe reports on the new one.
+    if [[ -z "$network" ]]; then
+        internet=""
+        probe_failures=0
+        return 0
+    fi
+
+    if [[ -n "$probe_pid" ]]; then
+        if is_running "$probe_pid"; then
+            return 0
+        fi
+        if wait "$probe_pid"; then
+            probe_failures=0
+            set_internet "reachable"
+        else
+            probe_failures=$(( probe_failures + 1 ))
+            if (( probe_failures >= PROBE_FAILURES )); then
+                set_internet "unreachable"
+            fi
+        fi
+        probe_pid=""
+    fi
+
+    if (( SECONDS >= next_probe )); then
+        next_probe=$(( SECONDS + PROBE_INTERVAL ))
+        probe_internet 9>&- &
+        probe_pid=$!
     fi
 }
 
@@ -301,6 +413,7 @@ while true; do
     read_state
     announce_changes
     check_limits
+    check_internet
 
     if (( waited >= interval )); then
         waited=0
