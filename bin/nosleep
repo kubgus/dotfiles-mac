@@ -260,7 +260,7 @@ check_limits() {
     hold_sleep
 }
 
-TICK=10
+TICK=1
 
 # Two separate hazards shape this loop.
 #
