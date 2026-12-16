@@ -154,7 +154,8 @@ that one launch:
   invalidating.
   `<leader>gC` runs it the same way, one call per press, to insert a commit
   message for the staged changes. It sends the full staged diff, the last 15
-  commit messages and the root `CLAUDE.md`, `AGENTS.md` and `CONTRIBUTING.md`.
+  commit messages and the root `CLAUDE.md`, `AGENTS.md` and `CONTRIBUTING.md`,
+  so a staged secret goes too, accepted on 2026-12-16.
   It reads those files itself and passes `--safe-mode`, because `claude` loaded
   no `CLAUDE.md` in some folders. The request goes on stdin alone: `claude` puts
   stdin after the `--print` text, and Haiku dropped the Conventional Commits

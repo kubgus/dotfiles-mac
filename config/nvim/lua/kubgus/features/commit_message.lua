@@ -82,7 +82,7 @@ local function tagged(name, text)
 end
 
 -- asks Haiku for the message and calls on_done(message), or reports the failure
--- the full staged diff goes to Anthropic, secrets in it included
+-- the full staged diff goes to Anthropic, secrets in it included; accepted on 2026-12-16
 -- --safe-mode loads no CLAUDE.md: claude skips it in some folders, so the rules are in the input instead
 local function request(root, diff, commits, on_done)
   local input = tagged("repo_rules", read_rules(root))
