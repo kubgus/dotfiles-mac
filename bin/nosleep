@@ -45,6 +45,10 @@ MIN_CHARGE=5
 # OSThermalPressureLevel on macOS: 0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping.
 HEAVY_PRESSURE=2
 
+log() {
+    echo "[$(date '+%Y/%m/%d %H:%M:%S')] $1"
+}
+
 # Chimes play in the background, so that a signal arriving mid-chime is acted
 # on at once (bash defers a trap until the foreground command returns) and the
 # restore sound can layer over a chime still in progress rather than queueing
@@ -84,12 +88,15 @@ if [[ -n "$saved_low_power" ]]; then
     pmset -b lowpowermode 1
 fi
 
-echo -e "\033[31m"
-echo "Sleep disabled. Ctrl-C (or close this terminal) to re-enable."
-echo -e "\033[0m"
+printf '\033[31m'
+log "Sleep disabled. Ctrl-C (or close this terminal) to re-enable."
+printf '\033[0m'
+
+# Read once per tick by check_limits.
+power_status=""
 
 is_on_battery() {
-    [[ "$(pmset -g batt)" == *"'Battery Power'"* ]]
+    [[ "$power_status" == *"'Battery Power'"* ]]
 }
 
 is_lid_closed() {
@@ -99,7 +106,7 @@ is_lid_closed() {
 # An unreadable value ends the script, which restores sleep: the safe way to fail.
 require_number() {
     if [[ ! "$2" =~ ^[0-9]+$ ]]; then
-        echo "$prog: cannot read $1: '$2'" >&2
+        log "Cannot read $1: '$2'" >&2
         exit 1
     fi
 }
@@ -109,7 +116,7 @@ released=""
 release_sleep() {
     released="$1"
     pmset -a disablesleep 0
-    echo "$(date +%H:%M) Sleep allowed: $released."
+    log "Sleep allowed: $released."
     # The lid may have closed long ago, so its close event cannot be relied on to
     # trigger sleep now. On the charger macOS decides, as an external display may be in use.
     if is_on_battery && is_lid_closed; then
@@ -120,20 +127,24 @@ release_sleep() {
 hold_sleep() {
     released=""
     pmset -a disablesleep 1
-    echo "$(date +%H:%M) Sleep disabled again."
+    log "Sleep disabled again."
 }
 
 check_limits() {
-    local charge pressure reason=""
+    local charge="" pressure reason=""
 
-    pressure="$(notifyutil -g com.apple.system.thermalpressurelevel | awk '{ print $2 }')"
+    pressure="$(notifyutil -g com.apple.system.thermalpressurelevel)"
+    pressure="${pressure##* }"
     require_number "thermal pressure" "$pressure"
     if (( pressure >= HEAVY_PRESSURE )); then
         reason="overheating"
     fi
 
+    power_status="$(pmset -g batt)"
     if is_on_battery; then
-        charge="$(pmset -g batt | sed -nE 's/.*[^0-9]([0-9]+)%.*/\1/p')"
+        if [[ "$power_status" =~ ([0-9]+)% ]]; then
+            charge="${BASH_REMATCH[1]}"
+        fi
         require_number "battery charge" "$charge"
         if (( charge < MIN_CHARGE )); then
             reason="battery at $charge%"
@@ -158,42 +169,38 @@ check_limits() {
     hold_sleep
 }
 
-POLL=2
-CHECK=30
+TICK=10
 
-# Waits out one interval, in POLL-sized steps. Two separate hazards force this
-# shape.
+# Two separate hazards shape this loop.
 #
 # The sleep is backgrounded and awaited because bash defers a trap handler
-# until the foreground command returns, so a foreground `sleep 600` would sit
-# on a signal for up to the full interval. `wait` is interruptible, so Ctrl-C
-# and `kill` both land promptly.
+# until the foreground command returns, so a foreground `sleep` would sit on a
+# signal for up to a full tick. `wait` is interruptible, so Ctrl-C and `kill`
+# both land promptly.
 #
-# The wait is then stepped rather than taken in one go because closing the
-# terminal delivers no signal here at all: sudo sits between this script and
-# the tty, and dies without forwarding, leaving this orphaned with sleep still
-# disabled. Reparenting to PID 1 is the tell, and it has to be polled for -
-# bash's own $PPID is captured at startup and never updates to reflect it.
-wait_interval() {
-    local waited=0
-    while (( waited < interval )); do
-        if (( waited % CHECK == 0 )); then
-            check_limits
-        fi
-        sleep "$POLL" &
-        sleep_pid=$!
-        wait "$sleep_pid" || true
-        sleep_pid=""
-        if [[ "$(ps -o ppid= -p $$ | tr -d ' ')" == "1" ]]; then
-            exit 0
-        fi
-        waited=$(( waited + POLL ))
-    done
-}
-
+# Closing the terminal delivers no signal here at all: sudo sits between this
+# script and the tty, and dies without forwarding, leaving this orphaned with
+# sleep still disabled. Reparenting to PID 1 is the tell, and it has to be
+# polled for - bash's own $PPID is captured at startup and never updates to
+# reflect it.
+waited=0
 while true; do
-    wait_interval
-    if [[ -z "$released" ]]; then
-        chime "$REMINDER_SOUND"
+    check_limits
+
+    if (( waited >= interval )); then
+        waited=0
+        if [[ -z "$released" ]]; then
+            chime "$REMINDER_SOUND"
+        fi
+    fi
+
+    sleep "$TICK" &
+    sleep_pid=$!
+    wait "$sleep_pid" || true
+    sleep_pid=""
+    waited=$(( waited + TICK ))
+
+    if (( $(ps -o ppid= -p $$) == 1 )); then
+        exit 0
     fi
 done
