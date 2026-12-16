@@ -169,12 +169,25 @@ announced_source=""
 announced_charge=""
 announced_pressure=""
 
+# Staying awake with the lid shut must not leave the session open to whoever finds the
+# machine. CGSession -suspend is gone from current macOS, so this sleeps the display and
+# leaves the lock to the "Require password after screen saver begins or display is turned
+# off" setting, which must be Immediately for the lock to be instant.
+lock_screen() {
+    log "Locking screen."
+    pmset displaysleepnow || log "Could not lock screen." >&2
+}
+
 announce_changes() {
-    local source="charger" delta=0
+    local source="charger" delta=0 previous_lid="$announced_lid"
 
     if [[ "$lid" != "$announced_lid" ]]; then
         announced_lid="$lid"
         log "Lid $lid."
+        # Only on a close seen while running: a lid already shut at the start is not news.
+        if [[ "$previous_lid" == "open" ]] && is_lid_closed; then
+            lock_screen
+        fi
     fi
 
     if is_on_battery; then
