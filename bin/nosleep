@@ -9,6 +9,9 @@
 # the machine is too hot or stays hot for too long, takes it back once that has passed,
 # and runs the battery in Low Power Mode while the lid is closed.
 #
+# Killed or frozen, it can do none of that, so it writes a heartbeat on every tick, and
+# daemons/nosleep-watchdog re-enables sleep once that stops.
+#
 # Closing the lid no longer sleeps the machine, so it locks the screen instead.
 #
 # It logs the lid, power source, charge, thermal pressure and network at the start and as
@@ -62,6 +65,9 @@ if ! lockf -s -t 0 9; then
     echo "$prog: already running" >&2
     exit 1
 fi
+
+# Read by daemons/nosleep-watchdog. Only root can write to this directory.
+HEARTBEAT_FILE="/var/run/nosleep.heartbeat"
 
 REMINDER_SOUND="/System/Library/Sounds/Ping.aiff"
 RESTORED_SOUND="/System/Library/Sounds/Purr.aiff"
@@ -218,6 +224,16 @@ set_low_power() {
     fi
 }
 
+beat() {
+    echo "$$" >"$HEARTBEAT_FILE"
+}
+
+# The heartbeat comes first, or the watchdog could undo this at once.
+disable_sleep() {
+    beat
+    pmset -a disablesleep 1
+}
+
 sleep_pid=""
 saved_low_power="$(pmset -g custom | awk '
     /^[^ ]/ { on_battery = /^Battery Power/ }
@@ -226,7 +242,7 @@ low_power="$saved_low_power"
 trap restore_sleep EXIT
 trap 'trap - EXIT; restore_sleep; exit 130' INT TERM HUP
 
-pmset -a disablesleep 1
+disable_sleep
 
 printf '\033[31m' || true
 log "Sleep disabled. Ctrl-C (or close this terminal) to re-enable."
@@ -513,8 +529,22 @@ release_sleep() {
 
 hold_sleep() {
     released=""
-    pmset -a disablesleep 1
+    disable_sleep
     log "Sleep disabled again."
+}
+
+# The watchdog enables sleep while this script is frozen. Once it runs again, that counts
+# as a release like any other, so check_limits decides when to take sleep back.
+check_hold() {
+    local settings
+    if [[ -n "$released" ]]; then
+        return 0
+    fi
+    settings="$(pmset -g)"
+    if [[ ! "$settings" =~ SleepDisabled[[:space:]]+1 ]]; then
+        released="enabled outside $prog"
+        log "Sleep allowed: $released."
+    fi
 }
 
 # When the pressure last rose to heavy, in $SECONDS; empty while it is lower.
@@ -737,6 +767,7 @@ fi
 # reflect it.
 waited=0
 while true; do
+    beat
     read_state
     announce_changes
     check_limits
@@ -757,6 +788,7 @@ while true; do
     wait "$sleep_pid" || true
     sleep_pid=""
     waited=$(( waited + TICK ))
+    check_hold
 
     if (( $(ps -o ppid= -p $$) == 1 )); then
         exit 0

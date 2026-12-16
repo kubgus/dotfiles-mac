@@ -1,0 +1,45 @@
+#!/bin/bash
+# Re-enable sleep when bin/nosleep can no longer do it itself.
+#
+# `pmset disablesleep` is stored on disk and has no owner. A nosleep that was killed, or
+# lost to a panic or a power cut, leaves it set with no limit on heat or charge, and one
+# that is suspended or blocked on its terminal is no better. So nosleep writes a heartbeat
+# on every tick, and launchd runs this at startup and every minute to check it.
+#
+# It runs as root, so ./_setup.sh daemons installs a root-owned copy: a link into the repo
+# would let anything running as the user become root without a password.
+set -euo pipefail
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    echo "usage: ${0##*/}"
+    echo "  Takes no options. launchd runs it as root."
+    exit 0
+fi
+
+# Written by bin/nosleep.
+HEARTBEAT_FILE="/var/run/nosleep.heartbeat"
+# A tick takes about a second, and a few more while it draws a photo.
+MAX_AGE=60
+
+settings="$(pmset -g)"
+if [[ ! "$settings" =~ SleepDisabled[[:space:]]+1 ]]; then
+    exit 0
+fi
+
+# A heartbeat from the future means the clock moved, so it proves nothing.
+written="$(stat -f %m "$HEARTBEAT_FILE" 2>/dev/null || echo 0)"
+age=$(( $(date +%s) - written ))
+if (( age >= 0 && age <= MAX_AGE )); then
+    exit 0
+fi
+
+pmset -a disablesleep 0
+logger -t "${0##*/}" "Sleep enabled: nosleep gave no heartbeat for $MAX_AGE seconds."
+
+# The lid may have closed long ago, so its close event cannot be relied on to trigger
+# sleep now. On the charger macOS decides, as an external display may be in use.
+power="$(pmset -g batt)"
+lid="$(ioreg -r -k AppleClamshellState -d 1)"
+if [[ "$power" == *"'Battery Power'"* && "$lid" == *'"AppleClamshellState" = Yes'* ]]; then
+    pmset sleepnow
+fi

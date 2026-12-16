@@ -31,6 +31,7 @@ whenever; it repairs a missing or misdirected symlink rather than complaining.
 | `_setup/` | One script per domain, plus `lib.sh`. |
 | `bin/` | Commands, linked into `~/Bin` (already on `PATH`). |
 | `config/` | Linked wholesale to `~/.config`. |
+| `daemons/` | Root launchd daemons. Copied into `/Library`, never linked. |
 | `claude/` | Claude Code: the operator context (`operator.md`) and the status line. |
 | `claude/kubgus/` | The `kubgus` plugin - output style, skills, MCP servers. |
 | `.archive/` | Retired files at their old paths. Tracked, never loaded. |
@@ -45,11 +46,22 @@ Each is a script in `_setup/`, runnable on its own:
 - **`shell`** - `~/.zprofile`, and everything in `bin/`
 - **`claude`** - Claude Code status line
 - **`pi`** - Pi agent config
+- **`daemons`** - the `nosleep` watchdog; asks for a password when it installs
 
 `_setup/lib.sh` holds `link_file`, the one helper every domain needs. A helper
 used by a single domain belongs in that domain's script rather than here.
 
 ## Things that are not obvious
+
+**`daemons/` is copied, not linked.** `pmset disablesleep` is stored on disk and
+has no owner, so a `nosleep` that is killed or lost to a panic leaves it set, with
+nothing watching heat or charge. A frozen one is the same. `nosleep` therefore
+writes a heartbeat on every tick, and a root daemon checks it at startup and every
+minute and enables sleep when it is over 60 seconds old. The daemon is outside
+`nosleep` because nothing inside it survives a restart. It is a root-owned copy
+because a link would let anything running as the user edit what root runs, with no
+password. So an edit in `daemons/` is not live until `./_setup.sh daemons` runs.
+It also undoes a `pmset disablesleep 1` set by hand.
 
 **`config/` is opt-in.** `.gitignore` ignores `config/*` and whitelists the
 directories worth keeping. `~/.config` is one symlink to the whole directory,
@@ -222,7 +234,7 @@ Shell scripts here should be `shellcheck`-clean, and start with
 `set -euo pipefail` unless there is a reason not to. Check them with:
 
 ```bash
-shellcheck -x _setup.sh _setup/*.sh claude/*.sh $(grep -l '^#!/bin/' bin/*)
+shellcheck -x _setup.sh _setup/*.sh claude/*.sh daemons/nosleep-watchdog $(grep -l '^#!/bin/' bin/*)
 ```
 
 `bin/claudeswitch` is Python rather than shell - it needs JSON, HTTPS, Unicode

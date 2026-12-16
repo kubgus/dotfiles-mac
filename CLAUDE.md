@@ -15,6 +15,8 @@ read it before changing the layout, a setup domain or how the plugin loads.
 - **`settings.json` is not tracked**, deliberately. Do not bring it back.
 - **Setup**: `./_setup.sh <domain>`. Silence means nothing changed. After moving or
   renaming a linked file, run its domain so the link follows - setup never prunes.
+- **`daemons/` is the exception**: root-owned copies in `/Library`, never links. An edit
+  needs `./_setup.sh daemons`, which asks for a password.
 - **Shell**: `shellcheck`-clean, checked with the command in the README.
 - **nvim Lua layout**: `lua/kubgus/lazy/` holds plugin specs - options, keys, setup
   calls. What the config adds to one plugin goes in `lua/kubgus/extras/<plugin>/`;
