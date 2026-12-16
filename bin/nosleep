@@ -13,7 +13,8 @@
 #
 # It logs the lid, power source, charge, thermal pressure and network at the start and as
 # they change, and photographs whoever opens the lid. All of it is kept in
-# ~/.local/state/nosleep, so a long unattended run can be read back afterwards.
+# ~/.local/state/nosleep, so a long unattended run can be read back afterwards. Between
+# log entries a status line shows live stats; the next entry leaves it in the scrollback.
 set -euo pipefail
 
 prog="${0##*/}"
@@ -101,13 +102,30 @@ is_terminal=""
 if [[ -t 1 ]]; then
     is_terminal=1
 fi
+is_status_drawn=""
 
 # The history comes first: the terminal may already be gone.
 log() {
     local line
     line="[$(date '+%Y/%m/%d %H:%M:%S')] $1"
     echo "$line" >>"$log_file"
+    if [[ -n "$is_status_drawn" ]]; then
+        is_status_drawn=""
+        echo
+    fi
     echo "$line"
+}
+
+# Names the tab and reports a state for it. Rex draws the state as the tab's symbol (OSC
+# 7501, its Program Status Protocol); it has no way to set an icon. Other terminals take
+# the title and ignore the rest.
+announced_tab=""
+set_tab() {
+    if [[ -z "$is_terminal" ]] || [[ "$1 $2" == "$announced_tab" ]]; then
+        return 0
+    fi
+    announced_tab="$1 $2"
+    printf '\033]2;%s\a\033]7501;state=%s:app=nosleep\a' "$2" "$1"
 }
 
 # Chimes play in the background, so that a signal arriving mid-chime is acted
@@ -137,7 +155,8 @@ restore_sleep() {
     if [[ -n "$saved_low_power" ]]; then
         pmset -b lowpowermode "$saved_low_power"
     fi
-    # May not stop the rest: writing to a closed terminal fails.
+    # Neither may stop the rest: writing to a closed terminal fails.
+    set_tab clear "" || true
     log "Sleep enabled." || true
     afplay -v "$VOLUME" "$RESTORED_SOUND"
 }
@@ -465,6 +484,129 @@ check_limits() {
 
 TICK=1
 
+RED=31
+GREEN=32
+YELLOW=33
+
+cpu_count="$(sysctl -n hw.ncpu)"
+counted_interface=""
+bytes_in=0
+bytes_out=0
+
+# Sets $level to the color for a load of $1 percent.
+set_level() {
+    level="$GREEN"
+    if (( $1 >= 85 )); then
+        level="$RED"
+    elif (( $1 >= 60 )); then
+        level="$YELLOW"
+    fi
+}
+
+format_bytes() {
+    if (( $1 >= 1048576 )); then
+        echo "$(( $1 / 1048576 )).$(( $1 % 1048576 * 10 / 1048576 ))M"
+    elif (( $1 >= 1024 )); then
+        echo "$(( $1 / 1024 ))K"
+    else
+        echo "$1B"
+    fi
+}
+
+# Appends one colored field to $status.
+add_field() {
+    status+="${status:+ | }$1 "$'\033['"$2m$3"$'\033[0m'
+}
+
+add_battery_field() {
+    local text="$charge%" color="$GREEN"
+    if [[ -z "$charge" ]]; then
+        return 0
+    fi
+    if ! is_on_battery; then
+        text+=" charger"
+    elif [[ "$power_status" =~ ([0-9]+:[0-9][0-9])\ remaining ]]; then
+        text+=" ${BASH_REMATCH[1]}"
+    fi
+    if (( charge < 20 )); then
+        color="$RED"
+    elif (( charge < 50 )); then
+        color="$YELLOW"
+    fi
+    add_field bat "$color" "$text"
+}
+
+# Traffic since the last tick. A tick is slightly longer than a second, so the rates read
+# slightly high.
+add_network_field() {
+    local interface="${network%% *}" now_in now_out text color="$GREEN"
+    if [[ -z "$network" ]]; then
+        counted_interface=""
+        add_field net "$RED" "off"
+        return 0
+    fi
+
+    read -r now_in now_out < <(netstat -ibn -I "$interface" |
+        awk '$3 ~ /^<Link/ { print $(NF - 4), $(NF - 1) }') || true
+    text="$interface"
+    if [[ "$interface" == "$counted_interface" ]]; then
+        text+=" v$(format_bytes $(( now_in - bytes_in )))"
+        text+=" ^$(format_bytes $(( now_out - bytes_out )))"
+    fi
+    counted_interface="$interface"
+    bytes_in="${now_in:-0}"
+    bytes_out="${now_out:-0}"
+
+    if [[ -n "$vpn" ]]; then
+        text+=" vpn"
+    fi
+    if [[ "$internet" == "unreachable" ]]; then
+        text+=" no internet"
+        color="$YELLOW"
+    fi
+    add_field net "$color" "$text"
+}
+
+# Autowrap is off while it prints: a line that wrapped could not be redrawn with \r.
+draw_status() {
+    local status="" level cpu memory
+    if [[ -z "$is_terminal" ]]; then
+        return 0
+    fi
+
+    add_battery_field
+    add_network_field
+
+    cpu="$(ps -A -o %cpu= | awk -v n="$cpu_count" '{ sum += $1 } END { printf "%d", sum / n }')"
+    set_level "$cpu"
+    add_field cpu "$level" "$cpu%"
+
+    memory=$(( 100 - $(sysctl -n kern.memorystatus_level) ))
+    set_level "$memory"
+    add_field mem "$level" "$memory%"
+
+    level="$GREEN"
+    if (( pressure >= HEAVY_PRESSURE )); then
+        level="$RED"
+    elif (( pressure > 0 )); then
+        level="$YELLOW"
+    fi
+    add_field heat "$level" "$(pressure_name "$pressure")"
+
+    add_field up 0 "$(printf '%d:%02d' $(( SECONDS / 3600 )) $(( SECONDS / 60 % 60 )))"
+
+    printf '\r\033[?7l%s\033[K\033[?7h' "$status"
+    is_status_drawn=1
+}
+
+update_tab() {
+    if [[ -n "$released" ]]; then
+        set_tab idle "nosleep off${charge:+ $charge%}"
+    else
+        set_tab working "nosleep${charge:+ $charge%}"
+    fi
+}
+
 if [[ -n "$photo_at_start" ]]; then
     take_photo
 fi
@@ -488,6 +630,8 @@ while true; do
     check_limits
     check_internet
     check_photo
+    update_tab
+    draw_status
 
     if (( waited >= interval )); then
         waited=0
