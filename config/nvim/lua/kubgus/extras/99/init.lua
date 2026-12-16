@@ -5,6 +5,8 @@
 -- answered in the quickfix list and fidget progress. setup runs before 99's
 -- own.
 --
+-- vibes/ holds the vibes with instructions of their own, one file each.
+--
 -- these reach into 99 internals, so recheck each when 99 updates:
 -- - require("99.window").create_split, wrapped in tutorials
 -- - require("99.state.tracking").setup and its serialize_counts, called in
@@ -33,8 +35,6 @@
 --   providers/claude to queue follow-ups
 -- - _99.set_provider resetting the model, which switchers undoes
 -- - the prompt buffer's filetype "99", for prompt's :wq abbreviation
-local ask = require("kubgus.extras.99.ask")
-local diagnostics = require("kubgus.extras.99.diagnostics")
 local finished = require("kubgus.extras.99.finished")
 local followup = require("kubgus.extras.99.followup")
 local history = require("kubgus.extras.99.history")
@@ -43,6 +43,8 @@ local progress = require("kubgus.extras.99.progress")
 local prompt = require("kubgus.extras.99.prompt")
 local switchers = require("kubgus.extras.99.switchers")
 local tutorials = require("kubgus.extras.99.tutorials")
+local ask = require("kubgus.extras.99.vibes.ask")
+local diagnostics = require("kubgus.extras.99.vibes.diagnostics")
 
 local M = {}
 
