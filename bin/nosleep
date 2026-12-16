@@ -40,6 +40,17 @@ if [[ $EUID -ne 0 ]]; then
     exec sudo "$0" "$@"
 fi
 
+# One at a time: the first of two to exit would re-enable sleep under the other, and the
+# second would save the first's Low Power Mode as the setting to restore. The kernel drops
+# the lock when this process dies, however it dies, so it cannot go stale. Children close
+# fd 9, or one that outlives this script would keep holding it.
+LOCK_FILE="/var/run/nosleep.lock"
+exec 9>"$LOCK_FILE"
+if ! lockf -s -t 0 9; then
+    echo "$prog: already running" >&2
+    exit 1
+fi
+
 REMINDER_SOUND="/System/Library/Sounds/Ping.aiff"
 RESTORED_SOUND="/System/Library/Sounds/Purr.aiff"
 VOLUME=1
@@ -61,7 +72,7 @@ log() {
 # SIG_IGN survives exec, and without it the tty's process-group signal would
 # cut the chime short on terminal close, leaving nothing left to play over.
 chime() {
-    ( trap '' INT TERM HUP; exec afplay -v "$VOLUME" "$1" ) &
+    ( trap '' INT TERM HUP; exec afplay -v "$VOLUME" "$1" ) 9>&- &
 }
 
 chime "$REMINDER_SOUND"
@@ -259,7 +270,7 @@ while true; do
         fi
     fi
 
-    sleep "$TICK" &
+    sleep "$TICK" 9>&- &
     sleep_pid=$!
     wait "$sleep_pid" || true
     sleep_pid=""
