@@ -509,8 +509,11 @@ set_level() {
     fi
 }
 
+# At most five characters, to fit its column.
 format_bytes() {
-    if (( $1 >= 1048576 )); then
+    if (( $1 >= 104857600 )); then
+        echo "$(( $1 / 1048576 ))M"
+    elif (( $1 >= 1048576 )); then
         echo "$(( $1 / 1048576 )).$(( $1 % 1048576 * 10 / 1048576 ))M"
     elif (( $1 >= 1024 )); then
         echo "$(( $1 / 1024 ))K"
@@ -519,58 +522,60 @@ format_bytes() {
     fi
 }
 
-# Appends one colored field to $status.
+# Appends one colored field to $status. Callers pad the text to the width of its longest
+# value, so that no field moves when another one changes.
 add_field() {
     status+="${status:+ | }$1 "$'\033['"$2m$3"$'\033[0m'
 }
 
 add_battery_field() {
-    local text="$charge%" color="$GREEN"
+    local source="" color="$GREEN"
     if [[ -z "$charge" ]]; then
         return 0
     fi
     if ! is_on_battery; then
-        text+=" charger"
+        source="AC"
     elif [[ "$power_status" =~ ([0-9]+:[0-9][0-9])\ remaining ]]; then
-        text+=" ${BASH_REMATCH[1]}"
+        source="${BASH_REMATCH[1]}"
     fi
     if (( charge < 20 )); then
         color="$RED"
     elif (( charge < 50 )); then
         color="$YELLOW"
     fi
-    add_field bat "$color" "$text"
+    add_field bat "$color" "$(printf '%4s %-5s' "$charge%" "$source")"
 }
 
 # Traffic since the last tick. A tick is slightly longer than a second, so the rates read
 # slightly high.
 add_network_field() {
-    local interface="${network%% *}" now_in now_out text color="$GREEN"
-    if [[ -z "$network" ]]; then
-        counted_interface=""
-        add_field net "$RED" "off"
-        return 0
-    fi
+    local interface="${network%% *}" now_in="" now_out="" down="-" up="-" tunnel=""
+    local rates color="$GREEN"
 
-    read -r now_in now_out < <(netstat -ibn -I "$interface" |
-        awk '$3 ~ /^<Link/ { print $(NF - 4), $(NF - 1) }') || true
-    text="$interface"
-    if [[ "$interface" == "$counted_interface" ]]; then
-        text+=" v$(format_bytes $(( now_in - bytes_in )))"
-        text+=" ^$(format_bytes $(( now_out - bytes_out )))"
+    if [[ -z "$network" ]]; then
+        interface="off"
+        color="$RED"
+    else
+        read -r now_in now_out < <(netstat -ibn -I "$interface" |
+            awk '$3 ~ /^<Link/ { print $(NF - 4), $(NF - 1) }') || true
+        if [[ "$interface" == "$counted_interface" ]]; then
+            down="$(format_bytes $(( now_in - bytes_in )))"
+            up="$(format_bytes $(( now_out - bytes_out )))"
+        fi
     fi
     counted_interface="$interface"
     bytes_in="${now_in:-0}"
     bytes_out="${now_out:-0}"
 
     if [[ -n "$vpn" ]]; then
-        text+=" vpn"
+        tunnel="vpn"
     fi
+    rates="$(printf 'v%5s ^%5s' "$down" "$up")"
     if [[ "$internet" == "unreachable" ]]; then
-        text+=" no internet"
+        rates="no internet"
         color="$YELLOW"
     fi
-    add_field net "$color" "$text"
+    add_field net "$color" "$(printf '%-4s %-13s %3s' "$interface" "$rates" "$tunnel")"
 }
 
 # Autowrap is off while it prints: a line that wrapped could not be redrawn with \r.
@@ -585,11 +590,11 @@ draw_status() {
 
     cpu="$(ps -A -o %cpu= | awk -v n="$cpu_count" '{ sum += $1 } END { printf "%d", sum / n }')"
     set_level "$cpu"
-    add_field cpu "$level" "$cpu%"
+    add_field cpu "$level" "$(printf '%4s' "$cpu%")"
 
     memory=$(( 100 - $(sysctl -n kern.memorystatus_level) ))
     set_level "$memory"
-    add_field mem "$level" "$memory%"
+    add_field mem "$level" "$(printf '%4s' "$memory%")"
 
     level="$GREEN"
     if (( pressure >= HEAVY_PRESSURE )); then
@@ -597,9 +602,9 @@ draw_status() {
     elif (( pressure > 0 )); then
         level="$YELLOW"
     fi
-    add_field heat "$level" "$(pressure_name "$pressure")"
+    add_field heat "$level" "$(printf '%-8s' "$(pressure_name "$pressure")")"
 
-    add_field up 0 "$(printf '%d:%02d' $(( SECONDS / 3600 )) $(( SECONDS / 60 % 60 )))"
+    add_field up 0 "$(printf '%2d:%02d' $(( SECONDS / 3600 )) $(( SECONDS / 60 % 60 )))"
 
     printf '\r\033[?7l%s\033[K\033[?7h' "$status"
     is_status_drawn=1
