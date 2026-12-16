@@ -5,7 +5,8 @@
 -- answered in the quickfix list and fidget progress. setup runs before 99's
 -- own.
 --
--- vibes/ holds the vibes with instructions of their own, one file each.
+-- vibes/ holds the vibes with instructions of their own, one file each, and
+-- each sets its label, at most as wide as history's type column.
 --
 -- these reach into 99 internals, so recheck each when 99 updates:
 -- - require("99.window").create_split, wrapped in tutorials
@@ -30,7 +31,9 @@
 -- - a request's xid and data, which survive to open_qfix_for_request, for
 --   follow-ups, and its user_prompt, which followup shows at the top of the list
 -- - a request's data being saved whole, which keeps finished_at, the finished
---   mark, and tracking.id_to_request, which finds the request behind a list
+--   mark, and the label from labels, and tracking.id_to_request, which finds
+--   the request behind a list
+-- - _99.vibe() returning the request's xid, which followup and vibes/ use
 -- - BaseProvider.make_request and the observer it calls, wrapped in
 --   providers/claude to queue follow-ups
 -- - _99.set_provider resetting the model, which switchers undoes
