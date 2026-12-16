@@ -150,6 +150,7 @@ if [ -r "$account_json" ]; then
 fi
 
 # --- assemble ---
+sep=" ${c_dim}|${c_reset} "
 parts=("$location" "${c_model}${model}${c_reset}")
 # The meters stay together as one segment unless a row cannot hold them all.
 if [ ${#meters[@]} -gt 0 ]; then
@@ -159,10 +160,11 @@ if [ ${#meters[@]} -gt 0 ]; then
         parts+=("${meters[@]}")
     fi
 fi
-[ -n "$cost_part" ] && parts+=("$cost_part")
-[ -n "$initials" ] && parts+=("${c_account}${initials}${c_reset}")
+# The cost and the account paying it are one segment, so no wrap parts them.
+spend="$cost_part"
+[ -n "$initials" ] && spend="${spend:+${spend}${sep}}${c_account}${initials}${c_reset}"
+[ -n "$spend" ] && parts+=("$spend")
 
-sep=" ${c_dim}|${c_reset} "
 row=""
 for p in "${parts[@]}"; do
     if [ -z "$row" ]; then
