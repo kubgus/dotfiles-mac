@@ -12,7 +12,8 @@
 # Closing the lid no longer sleeps the machine, so it locks the screen instead.
 #
 # It logs the lid, power source, charge and thermal pressure at the start and as they
-# change, so a long unattended run can be read back afterwards.
+# change. All of it is kept in
+# ~/.local/state/nosleep, so a long unattended run can be read back afterwards.
 set -euo pipefail
 
 prog="${0##*/}"
@@ -63,8 +64,27 @@ HEAVY_PRESSURE=2
 # How far the charge moves, in %, before it is logged again.
 CHARGE_STEP=5
 
+owner="${SUDO_USER:-root}"
+
+# Drops root for what does not need it: the history stays owned by the user. Not sudo, which would take over the terminal again.
+as_owner() {
+    # shellcheck disable=SC2016 # expanded by the shell su starts
+    su "$owner" -c 'exec "$0" "$@"' "$@"
+}
+
+# shellcheck disable=SC2016 # $HOME is the owner's, set by su
+state_dir="$(as_owner /bin/sh -c '
+    dir="$HOME/.local/state/nosleep"
+    umask 077
+    mkdir -p "$dir" && touch "$dir/nosleep.log" && echo "$dir"')"
+log_file="$state_dir/nosleep.log"
+
+# The history comes first: the terminal may already be gone.
 log() {
-    echo "[$(date '+%Y/%m/%d %H:%M:%S')] $1"
+    local line
+    line="[$(date '+%Y/%m/%d %H:%M:%S')] $1"
+    echo "$line" >>"$log_file"
+    echo "$line"
 }
 
 # Chimes play in the background, so that a signal arriving mid-chime is acted
@@ -94,6 +114,8 @@ restore_sleep() {
     if [[ -n "$saved_low_power" ]]; then
         pmset -b lowpowermode "$saved_low_power"
     fi
+    # May not stop the rest: writing to a closed terminal fails.
+    log "Sleep enabled." || true
     afplay -v "$VOLUME" "$RESTORED_SOUND"
 }
 sleep_pid=""
