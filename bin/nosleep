@@ -80,7 +80,9 @@ chime "$REMINDER_SOUND"
 # Runs from both the INT/TERM/HUP handler and the EXIT fallback trap; the
 # INT/TERM/HUP handler unsets the EXIT trap first so this never fires twice.
 restore_sleep() {
-    [[ -n "$sleep_pid" ]] && kill "$sleep_pid" 2>/dev/null
+    if [[ -n "$sleep_pid" ]]; then
+        kill "$sleep_pid" 2>/dev/null || true
+    fi
     # Restore first, make noise second, and never the other way round: the
     # teardown that triggers this can kill the script mid-sound, and anything
     # sequenced after the sound is then simply never reached - which would
