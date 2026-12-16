@@ -146,23 +146,21 @@ rename_rex_tab() {
     fi
 }
 
-# Names the tab and reports a state for it. Rex draws the state as the tab's symbol (OSC
-# 7501, its Program Status Protocol), but does not show the terminal's title on the tab, so
-# the tab is renamed too. Other terminals take the title and ignore the rest.
+# Rex does not show the terminal's title on the tab, so the tab is renamed too.
 announced_tab=""
 set_tab() {
-    if [[ -z "$is_terminal" ]] || [[ "$1 $2" == "$announced_tab" ]]; then
+    if [[ -z "$is_terminal" ]] || [[ "$1" == "$announced_tab" ]]; then
         return 0
     fi
-    announced_tab="$1 $2"
-    printf '\033]2;%s\a\033]7501;state=%s:app=nosleep\a' "$2" "$1"
-    rename_rex_tab "$2"
+    announced_tab="$1"
+    printf '\033]2;%s\a' "$1"
+    rename_rex_tab "$1"
 }
 
 # Writing to a closed terminal fails, which must not stop the caller.
 reset_tab() {
     if [[ -n "$is_terminal" ]]; then
-        printf '\033]2;\a\033]7501;state=clear\a' || true
+        printf '\033]2;\a' || true
         rename_rex_tab "$saved_tab_name"
     fi
 }
@@ -651,9 +649,9 @@ draw_status() {
 
 update_tab() {
     if [[ -n "$released" ]]; then
-        set_tab idle "nosleep off${charge:+ $charge%}"
+        set_tab "nosleep off${charge:+ $charge%}"
     else
-        set_tab working "nosleep${charge:+ $charge%}"
+        set_tab "nosleep${charge:+ $charge%}"
     fi
 }
 
