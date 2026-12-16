@@ -48,6 +48,10 @@ if [[ $EUID -ne 0 ]]; then
         "NOSLEEP_REX=$(command -v rex || true)" "$0" "$@"
 fi
 
+# Root looks in the system's directories first: the user can write to Homebrew's, which
+# is here for ffmpeg.
+PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+
 # One at a time: the first of two to exit would re-enable sleep under the other, and the
 # second would save the first's Low Power Mode as the setting to restore. The kernel drops
 # the lock when this process dies, however it dies, so it cannot go stale. Children close
@@ -84,9 +88,6 @@ PROBE_FAILURES=2
 CAMERA="MacBook"
 PHOTO_TIMEOUT=15
 PHOTO_COLUMNS=48
-
-# sudo may reset PATH, and ffmpeg comes from Homebrew.
-PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
 owner="${SUDO_USER:-root}"
 
