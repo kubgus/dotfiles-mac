@@ -13,8 +13,8 @@
 #
 # It logs the lid, power source, charge, thermal pressure and network at the start and as
 # they change, and photographs whoever opens the lid. All of it is kept in
-# ~/.local/state/nosleep, so a long unattended run can be read back afterwards. Between
-# log entries a status line shows live stats; the next entry leaves it in the scrollback.
+# ~/.local/state/nosleep, so a long unattended run can be read back afterwards. Below
+# the log, a status line shows live stats and never becomes part of it.
 set -euo pipefail
 
 prog="${0##*/}"
@@ -111,7 +111,7 @@ log() {
     echo "$line" >>"$log_file"
     if [[ -n "$is_status_drawn" ]]; then
         is_status_drawn=""
-        echo
+        printf '\r\033[K'
     fi
     echo "$line"
 }
@@ -578,7 +578,8 @@ add_network_field() {
     add_field net "$color" "$(printf '%-4s %-13s %3s' "$interface" "$rates" "$tunnel")"
 }
 
-# Autowrap is off while it prints: a line that wrapped could not be redrawn with \r.
+# Autowrap is off while it prints: a line that wrapped could not be redrawn with \r. The
+# cursor returns to the start, so that the ^C a terminal echoes cannot wrap either.
 draw_status() {
     local status="" level cpu memory
     if [[ -z "$is_terminal" ]]; then
@@ -606,7 +607,7 @@ draw_status() {
 
     add_field up 0 "$(printf '%2d:%02d' $(( SECONDS / 3600 )) $(( SECONDS / 60 % 60 )))"
 
-    printf '\r\033[?7l%s\033[K\033[?7h' "$status"
+    printf '\r\033[K\033[?7l%s\033[?7h\r' "$status"
     is_status_drawn=1
 }
 
