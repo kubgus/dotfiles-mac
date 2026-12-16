@@ -403,9 +403,11 @@ probe_pid=""
 probe_failures=0
 next_probe=0
 
-# A captive portal answers too, with its own page, so the body is what counts.
+# A captive portal answers too, with its own page, so the body is what counts. Anyone on
+# the network can forge that answer, so root does not read it. su makes its child the
+# foreground job if stderr is the terminal, and Ctrl-C would then miss this script.
 probe_internet() {
-    [[ "$(curl -q -fs -m 5 "$PROBE_URL")" == *Success* ]]
+    [[ "$(as_owner curl -q -fs -m 5 "$PROBE_URL" 2>/dev/null)" == *Success* ]]
 }
 
 set_internet() {
