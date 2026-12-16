@@ -7,7 +7,7 @@
 # Awake with the lid closed, nothing else stops the machine from draining flat or
 # cooking in a bag. So it lets go of sleep below $MIN_CHARGE% on battery or under
 # heavy thermal pressure, takes it back once that has passed, and runs the battery
-# in Low Power Mode throughout.
+# in Low Power Mode while the lid is closed.
 #
 # Closing the lid no longer sleeps the machine, so it locks the screen instead.
 #
@@ -152,13 +152,17 @@ restore_sleep() {
     # leave sleep disabled with no process left to re-enable it. The sound is
     # a confirmation; only losing the pmset actually matters.
     pmset -a disablesleep 0
-    if [[ -n "$saved_low_power" ]]; then
-        pmset -b lowpowermode "$saved_low_power"
-    fi
+    set_low_power "$saved_low_power"
     # Neither may stop the rest: writing to a closed terminal fails.
     set_tab clear "" || true
     log "Sleep enabled." || true
     afplay -v "$VOLUME" "$RESTORED_SOUND"
+}
+# Does nothing on a machine without the setting, where no value was saved.
+set_low_power() {
+    if [[ -n "$saved_low_power" ]]; then
+        pmset -b lowpowermode "$1"
+    fi
 }
 sleep_pid=""
 saved_low_power="$(pmset -g custom | awk '
@@ -168,9 +172,6 @@ trap restore_sleep EXIT
 trap 'trap - EXIT; restore_sleep; exit 130' INT TERM HUP
 
 pmset -a disablesleep 1
-if [[ -n "$saved_low_power" ]]; then
-    pmset -b lowpowermode 1
-fi
 
 printf '\033[31m'
 log "Sleep disabled. Ctrl-C (or close this terminal) to re-enable."
@@ -276,6 +277,11 @@ announce_changes() {
     if [[ "$lid" != "$announced_lid" ]]; then
         announced_lid="$lid"
         log "Lid $lid."
+        if is_lid_closed; then
+            set_low_power 1
+        else
+            set_low_power "$saved_low_power"
+        fi
         # Only on a close seen while running: a lid already shut at the start is not news.
         if [[ "$previous_lid" == "open" ]] && is_lid_closed; then
             lock_screen
