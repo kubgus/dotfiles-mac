@@ -12,7 +12,7 @@
 # Closing the lid no longer sleeps the machine, so it locks the screen instead.
 #
 # It logs the lid, power source, charge, thermal pressure and network at the start and as
-# they change. All of it is kept in
+# they change, and photographs whoever opens the lid. All of it is kept in
 # ~/.local/state/nosleep, so a long unattended run can be read back afterwards.
 set -euo pipefail
 
@@ -20,16 +20,18 @@ prog="${0##*/}"
 
 usage() {
     echo "usage: $prog [--test]"
-    echo "  --test    drop the reminder interval to 10s, to check it works"
+    echo "  --test    drop the reminder interval to 10s and take a photo at the start,"
+    echo "            to check both work"
 }
 
 interval=600
+photo_at_start=""
 
 # Parsed before the re-exec below, so that asking for help does not ask for a
 # password first.
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
-    --test) interval=10 ;;
+    --test) interval=10; photo_at_start=1 ;;
     "") ;;
     *) usage >&2; echo "$prog: unknown option: $1" >&2; exit 1 ;;
 esac
@@ -70,9 +72,19 @@ PROBE_INTERVAL=15
 # One lost probe is noise; this many in a row is an outage.
 PROBE_FAILURES=2
 
+# ffmpeg matches a camera by name prefix, so this is the built-in one on any MacBook and
+# never an iPhone nearby.
+CAMERA="MacBook"
+PHOTO_TIMEOUT=15
+PHOTO_COLUMNS=48
+
+# sudo may reset PATH, and ffmpeg comes from Homebrew.
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+
 owner="${SUDO_USER:-root}"
 
-# Drops root for what does not need it: the history stays owned by the user. Not sudo, which would take over the terminal again.
+# Drops root for what does not need it: the history stays owned by the user, and the
+# camera permission is the user's. Not sudo, which would take over the terminal again.
 as_owner() {
     # shellcheck disable=SC2016 # expanded by the shell su starts
     su "$owner" -c 'exec "$0" "$@"' "$@"
@@ -82,8 +94,13 @@ as_owner() {
 state_dir="$(as_owner /bin/sh -c '
     dir="$HOME/.local/state/nosleep"
     umask 077
-    mkdir -p "$dir" && touch "$dir/nosleep.log" && echo "$dir"')"
+    mkdir -p "$dir/photos" && touch "$dir/nosleep.log" && echo "$dir"')"
 log_file="$state_dir/nosleep.log"
+
+is_terminal=""
+if [[ -t 1 ]]; then
+    is_terminal=1
+fi
 
 # The history comes first: the terminal may already be gone.
 log() {
@@ -244,6 +261,9 @@ announce_changes() {
         if [[ "$previous_lid" == "open" ]] && is_lid_closed; then
             lock_screen
         fi
+        if [[ "$previous_lid" == "closed" ]] && ! is_lid_closed; then
+            take_photo
+        fi
     fi
 
     if is_on_battery; then
@@ -296,8 +316,8 @@ is_running() {
     kill -0 "$1" 2>/dev/null
 }
 
-# The probe takes up to seconds, so it runs in the background and a later tick collects
-# the result.
+# The probe and the camera take seconds, so both run in the background and a later tick
+# collects the result.
 internet=""
 probe_pid=""
 probe_failures=0
@@ -344,6 +364,55 @@ check_internet() {
         probe_internet 9>&- &
         probe_pid=$!
     fi
+}
+
+photo=""
+photo_pid=""
+
+# The first second is dropped, while the camera adjusts its exposure. perl's alarm stands
+# in for timeout(1), which macOS lacks. ffmpeg's own errors go to the history.
+take_photo() {
+    if [[ -n "$photo_pid" ]]; then
+        return 0
+    fi
+    photo="$state_dir/photos/$(date '+%Y-%m-%dT%H-%M-%S').jpg"
+    # shellcheck disable=SC2016 # perl's variables
+    as_owner perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$PHOTO_TIMEOUT" \
+        ffmpeg -nostdin -loglevel error -f avfoundation -pixel_format nv12 -framerate 30 \
+        -video_size 1280x720 -i "$CAMERA" -ss 1 -frames:v 1 "$photo" \
+        </dev/null >>"$log_file" 2>&1 9>&- &
+    photo_pid=$!
+}
+
+# Draws with the Kitty graphics protocol, which Ghostty and Rex both speak: a PNG as
+# base64, in chunks of 4096, each but the last marked m=1. q=2 stops the terminal from
+# replying into the shell. viu would do, but it blocks when a terminal does not answer it.
+show_photo() {
+    local control="a=T,f=100,c=$PHOTO_COLUMNS,q=2," chunk="" next
+    while IFS= read -r next; do
+        if [[ -n "$chunk" ]]; then
+            printf '\033_G%sm=1;%s\033\134' "$control" "$chunk"
+            control=""
+        fi
+        chunk="$next"
+    done < <(as_owner ffmpeg -nostdin -loglevel error -i "$photo" -vf scale=640:-1 \
+        -f image2pipe -c:v png - </dev/null 9>&- | base64 | tr -d '\n' | fold -w 4096; echo)
+    printf '\033_G%sm=0;%s\033\134\n' "$control" "$chunk"
+}
+
+check_photo() {
+    if [[ -z "$photo_pid" ]] || is_running "$photo_pid"; then
+        return 0
+    fi
+    if wait "$photo_pid"; then
+        log "Photo: $photo"
+        if [[ -n "$is_terminal" ]]; then
+            show_photo
+        fi
+    else
+        log "Could not take a photo. The cause is above this entry in $log_file." >&2
+    fi
+    photo_pid=""
 }
 
 released=""
@@ -396,6 +465,10 @@ check_limits() {
 
 TICK=1
 
+if [[ -n "$photo_at_start" ]]; then
+    take_photo
+fi
+
 # Two separate hazards shape this loop.
 #
 # The sleep is backgrounded and awaited because bash defers a trap handler
@@ -414,6 +487,7 @@ while true; do
     announce_changes
     check_limits
     check_internet
+    check_photo
 
     if (( waited >= interval )); then
         waited=0
