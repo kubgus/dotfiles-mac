@@ -152,6 +152,13 @@ that one launch:
   in `~/.cache/nvim/kubgus-descriptions`, named by a hash of the model, effort,
   prompt and diff, so an unchanged diff costs one call and nothing needs
   invalidating.
+  `<leader>gC` runs it the same way, one call per press, to insert a commit
+  message for the staged changes. It sends the full staged diff, the last 15
+  commit messages and the root `CLAUDE.md`, `AGENTS.md` and `CONTRIBUTING.md`.
+  It reads those files itself and passes `--safe-mode`, because `claude` loaded
+  no `CLAUDE.md` in some folders. The request goes on stdin alone: `claude` puts
+  stdin after the `--print` text, and Haiku dropped the Conventional Commits
+  fallback unless it came after the diff.
 - **kubgus** adds `--plugin-dir claude/kubgus`, `--append-system-prompt-file
   claude/operator.md` and `--settings` naming the output style, and leaves the
   connectors on.

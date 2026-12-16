@@ -4,6 +4,7 @@ vim.g.mapleader = " "
 -- what the mappings below call. anything with a body worth reading lives in
 -- kubgus.features; this file is the keys and nothing else.
 local references = require("kubgus.features.agent_copy_reference")
+local commit_message = require("kubgus.features.commit_message")
 local copy_md_richtext = require("kubgus.features.copy_md_richtext")
 local ts_overview = require("kubgus.features.ts_overview")
 
@@ -47,6 +48,9 @@ vim.keymap.set("n", "<leader>ac", references.copy_reference, { desc = "Copy refe
 vim.keymap.set("v", "<leader>ac", references.copy_range, { desc = "Copy reference to the selected lines" })
 vim.keymap.set("n", "<leader>aC", references.copy_reference, { desc = "Copy reference to this file" })
 vim.keymap.set("v", "<leader>aC", references.copy_range_with_lines, { desc = "Copy reference and the selected lines" })
+
+-- have Haiku write a commit message for the staged changes, at the cursor
+vim.keymap.set("n", "<leader>gC", commit_message.insert, { desc = "Insert a commit message for the staged changes" })
 
 -- outline this TypeScript file: its imports and file-level definitions, with
 -- arrows from each to the definitions that use it
