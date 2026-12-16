@@ -3,13 +3,21 @@
 # reasoning effort, a meters segment - context and the Claude.ai subscription
 # limits, each with the time left until it resets - then the session cost and
 # the initials of the account spending it. Every percentage is USED, not
-# remaining, so the three read in the same direction.
+# remaining, so the three read in the same direction. On a terminal too narrow
+# for one row, it wraps between segments.
 set -euo pipefail
+shopt -s extglob
 
 command -v jq >/dev/null 2>&1 || exit 0
 
 input="$(cat)"
 now="$(date +%s)"
+
+# Claude Code passes the terminal width in COLUMNS and cuts a row with an
+# ellipsis unless it leaves four columns free. No width means no wrapping.
+columns="${COLUMNS:-0}"
+max_width=0
+[ "$columns" -gt 0 ] && max_width=$((columns > 4 ? columns - 4 : 1))
 
 get() {
     printf '%s' "$input" | jq -r "$1 // empty" 2>/dev/null || true
@@ -33,6 +41,14 @@ c_ok=$'\033[32m'
 c_warn=$'\033[33m'
 c_crit=$'\033[31m'
 c_dim=$'\033[2m'
+
+# Whether text fits on one row, its color codes not counted.
+fits() {
+    local esc=$'\033[' plain
+    [ "$max_width" -gt 0 ] || return 0
+    plain=${1//"$esc"*([0-9;])m/}
+    [ ${#plain} -le "$max_width" ]
+}
 
 # How long until a rolling window resets, at one unit of useful precision:
 # 3d4h, 2h11m, 47m, <1m. The input is a unix epoch in seconds; one that is
@@ -135,18 +151,28 @@ fi
 
 # --- assemble ---
 parts=("$location" "${c_model}${model}${c_reset}")
-[ ${#meters[@]} -gt 0 ] && parts+=("${meters[*]}")
+# The meters stay together as one segment unless a row cannot hold them all.
+if [ ${#meters[@]} -gt 0 ]; then
+    if fits "${meters[*]}"; then
+        parts+=("${meters[*]}")
+    else
+        parts+=("${meters[@]}")
+    fi
+fi
 [ -n "$cost_part" ] && parts+=("$cost_part")
 [ -n "$initials" ] && parts+=("${c_account}${initials}${c_reset}")
 
 sep=" ${c_dim}|${c_reset} "
-out=""
+row=""
 for p in "${parts[@]}"; do
-    if [ -n "$out" ]; then
-        out="${out}${sep}${p}"
+    if [ -z "$row" ]; then
+        row="$p"
+    elif fits "${row}${sep}${p}"; then
+        row="${row}${sep}${p}"
     else
-        out="$p"
+        printf '%s\n' "$row"
+        row="$p"
     fi
 done
 
-printf '%s\n' "$out"
+printf '%s\n' "$row"
