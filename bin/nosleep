@@ -41,9 +41,10 @@ esac
 # needed: a cached sudo timestamp can expire over a multi-hour run, and the
 # exit trap may fire with no TTY left to reauthenticate on (e.g. the terminal
 # closed and sent SIGHUP). Being root for the whole process lifetime removes
-# both failure modes.
+# both failure modes. env carries what the tab's name needs past sudo, which drops it.
 if [[ $EUID -ne 0 ]]; then
-    exec sudo "$0" "$@"
+    exec sudo /usr/bin/env "REX_BLOCK=${REX_BLOCK:-}" "REX_SERVER=${REX_SERVER:-}" \
+        "NOSLEEP_REX=$(command -v rex || true)" "$0" "$@"
 fi
 
 # One at a time: the first of two to exit would re-enable sleep under the other, and the
@@ -116,9 +117,38 @@ log() {
     echo "$line"
 }
 
+# Rex accepts commands from the user only, and must not hold up the loop.
+call_rex() {
+    as_owner "$NOSLEEP_REX" --autostart=false --timeout 2s "$@" </dev/null 2>/dev/null 9>&-
+}
+
+# The Rex tab this runs in, empty elsewhere, and the name to give it back.
+rex_tab=""
+saved_tab_name=""
+if [[ -n "$is_terminal" && -n "${REX_BLOCK:-}" && -n "${NOSLEEP_REX:-}" ]]; then
+    rex_tab="$(call_rex block inspect "$REX_BLOCK" --json |
+        plutil -extract block.window_id raw -o - - || true)"
+fi
+if [[ "$rex_tab" == window:* ]]; then
+    saved_tab_name="$(call_rex window inspect -s "$REX_BLOCK" "$rex_tab" --json |
+        plutil -extract label raw -o - - || true)"
+    # Rex's own name for an unnamed tab, which an empty name brings back.
+    if [[ "$saved_tab_name" =~ ^Window\ [0-9a-f]{8}$ ]]; then
+        saved_tab_name=""
+    fi
+else
+    rex_tab=""
+fi
+
+rename_rex_tab() {
+    if [[ -n "$rex_tab" ]]; then
+        call_rex window rename -s "$REX_BLOCK" "$rex_tab" "$1" >/dev/null || true
+    fi
+}
+
 # Names the tab and reports a state for it. Rex draws the state as the tab's symbol (OSC
-# 7501, its Program Status Protocol); it has no way to set an icon. Other terminals take
-# the title and ignore the rest.
+# 7501, its Program Status Protocol), but does not show the terminal's title on the tab, so
+# the tab is renamed too. Other terminals take the title and ignore the rest.
 announced_tab=""
 set_tab() {
     if [[ -z "$is_terminal" ]] || [[ "$1 $2" == "$announced_tab" ]]; then
@@ -126,6 +156,15 @@ set_tab() {
     fi
     announced_tab="$1 $2"
     printf '\033]2;%s\a\033]7501;state=%s:app=nosleep\a' "$2" "$1"
+    rename_rex_tab "$2"
+}
+
+# Writing to a closed terminal fails, which must not stop the caller.
+reset_tab() {
+    if [[ -n "$is_terminal" ]]; then
+        printf '\033]2;\a\033]7501;state=clear\a' || true
+        rename_rex_tab "$saved_tab_name"
+    fi
 }
 
 # Chimes play in the background, so that a signal arriving mid-chime is acted
@@ -153,9 +192,8 @@ restore_sleep() {
     # a confirmation; only losing the pmset actually matters.
     pmset -a disablesleep 0
     set_low_power "$saved_low_power"
-    # Neither may stop the rest: writing to a closed terminal fails.
-    set_tab clear "" || true
     log "Sleep enabled." || true
+    reset_tab
     afplay -v "$VOLUME" "$RESTORED_SOUND"
 }
 # Does nothing on a machine without the setting, where no value was saved.
