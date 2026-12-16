@@ -1,8 +1,8 @@
 #!/bin/bash
 # Disable system sleep until this script is interrupted (Ctrl-C) or its
-# terminal is closed, then re-enable sleep automatically. While disabled, it
-# chimes every $interval as a "still awake" nudge, and plays a distinct sound
-# once sleep is restored.
+# terminal is closed, then re-enable sleep automatically. While the lid is closed on
+# battery, as in a bag, it chimes every $interval as a "still awake" nudge. It plays a
+# distinct sound once sleep is restored.
 #
 # Awake with the lid closed, nothing else stops the machine from draining flat or
 # cooking in a bag. So it lets go of sleep below $MIN_CHARGE% on battery, or when
@@ -25,18 +25,18 @@ prog="${0##*/}"
 
 usage() {
     echo "usage: $prog [--test]"
-    echo "  --test    drop the reminder interval to 10s and take a photo at the start,"
-    echo "            to check both work"
+    echo "  --test    chime every 10s with the lid open too, and take a photo at the"
+    echo "            start, to check both work"
 }
 
 interval=600
-photo_at_start=""
+is_test=""
 
 # Parsed before the re-exec below, so that asking for help does not ask for a
 # password first.
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
-    --test) interval=10; photo_at_start=1 ;;
+    --test) interval=10; is_test=1 ;;
     "") ;;
     *) usage >&2; echo "$prog: unknown option: $1" >&2; exit 1 ;;
 esac
@@ -189,8 +189,6 @@ reset_tab() {
 chime() {
     ( trap '' INT TERM HUP; exec afplay -v "$VOLUME" "$1" ) 9>&- &
 }
-
-chime "$REMINDER_SOUND"
 
 # Runs from both the INT/TERM/HUP handler and the EXIT fallback trap; the
 # INT/TERM/HUP handler unsets the EXIT trap first so this never fires twice.
@@ -749,7 +747,14 @@ update_tab() {
     fi
 }
 
-if [[ -n "$photo_at_start" ]]; then
+can_chime() {
+    if [[ -n "$released" ]]; then
+        return 1
+    fi
+    [[ -n "$is_test" ]] || { is_on_battery && is_lid_closed; }
+}
+
+if [[ -n "$is_test" ]]; then
     take_photo
 fi
 
@@ -776,11 +781,11 @@ while true; do
     update_tab
     draw_status
 
-    if (( waited >= interval )); then
+    if ! can_chime; then
         waited=0
-        if [[ -z "$released" ]]; then
-            chime "$REMINDER_SOUND"
-        fi
+    elif (( waited >= interval )); then
+        waited=0
+        chime "$REMINDER_SOUND"
     fi
 
     sleep "$TICK" 9>&- &
