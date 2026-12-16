@@ -106,15 +106,19 @@ fi
 is_status_drawn=""
 
 # The history comes first: the terminal may already be gone.
+#
+# No write to the terminal may end the script. While a terminal is too busy to read, as it
+# is when the display wakes, a write blocks, and bash 3.2 fails it with EINTR if a
+# background child exits just then. A closed terminal is noticed by the main loop instead.
 log() {
     local line
     line="[$(date '+%Y/%m/%d %H:%M:%S')] $1"
     echo "$line" >>"$log_file"
     if [[ -n "$is_status_drawn" ]]; then
         is_status_drawn=""
-        printf '\r\033[K'
+        printf '\r\033[K' || true
     fi
-    echo "$line"
+    echo "$line" || true
 }
 
 # Rex accepts commands from the user only, and must not hold up the loop.
@@ -153,11 +157,10 @@ set_tab() {
         return 0
     fi
     announced_tab="$1"
-    printf '\033]2;%s\a' "$1"
+    printf '\033]2;%s\a' "$1" || true
     rename_rex_tab "$1"
 }
 
-# Writing to a closed terminal fails, which must not stop the caller.
 reset_tab() {
     if [[ -n "$is_terminal" ]]; then
         printf '\033]2;\a' || true
@@ -190,7 +193,7 @@ restore_sleep() {
     # a confirmation; only losing the pmset actually matters.
     pmset -a disablesleep 0
     set_low_power "$saved_low_power"
-    log "Sleep enabled." || true
+    log "Sleep enabled."
     reset_tab
     afplay -v "$VOLUME" "$RESTORED_SOUND"
 }
@@ -468,7 +471,8 @@ check_photo() {
     if wait "$photo_pid"; then
         log "Photo: $photo"
         if [[ -n "$is_terminal" ]]; then
-            show_photo
+            # cat does the writing, as it has no children to interrupt it.
+            show_photo | cat || true
         fi
     else
         log "Could not take a photo. The cause is above this entry in $log_file." >&2
@@ -643,7 +647,7 @@ draw_status() {
 
     add_field up 0 "$(printf '%2d:%02d' $(( SECONDS / 3600 )) $(( SECONDS / 60 % 60 )))"
 
-    printf '\r\033[K\033[?7l%s\033[?7h\r' "$status"
+    printf '\r\033[K\033[?7l%s\033[?7h\r' "$status" || true
     is_status_drawn=1
 }
 
