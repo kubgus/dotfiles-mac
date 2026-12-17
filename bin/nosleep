@@ -1,8 +1,8 @@
 #!/bin/bash
 # Disable system sleep until this script is interrupted (Ctrl-C) or its
 # terminal is closed, then re-enable sleep automatically. It chimes at the start, and
-# while the lid is closed on battery, as in a bag, every $interval as a "still awake"
-# nudge. It plays a distinct sound once sleep is restored.
+# while the lid is closed on battery, as in a bag: at once, then every $interval, as a
+# "still awake" nudge. It plays a distinct sound once sleep is restored.
 #
 # Awake with the lid closed, nothing else stops the machine from draining flat or
 # cooking in a bag. So it lets go of sleep below $MIN_CHARGE% on battery, or when
@@ -788,8 +788,9 @@ while true; do
     update_tab
     draw_status
 
+    # Full outside the chime state, so the first tick inside it chimes.
     if ! can_chime; then
-        waited=0
+        waited="$interval"
     elif (( waited >= interval )); then
         waited=0
         chime "$REMINDER_SOUND"
