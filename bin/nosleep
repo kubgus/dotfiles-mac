@@ -1,8 +1,8 @@
 #!/bin/bash
 # Disable system sleep until this script is interrupted (Ctrl-C) or its
-# terminal is closed, then re-enable sleep automatically. While the lid is closed on
-# battery, as in a bag, it chimes every $interval as a "still awake" nudge. It plays a
-# distinct sound once sleep is restored.
+# terminal is closed, then re-enable sleep automatically. It chimes at the start, and
+# while the lid is closed on battery, as in a bag, every $interval as a "still awake"
+# nudge. It plays a distinct sound once sleep is restored.
 #
 # Awake with the lid closed, nothing else stops the machine from draining flat or
 # cooking in a bag. So it lets go of sleep below $MIN_CHARGE% on battery, or when
@@ -189,6 +189,8 @@ reset_tab() {
 chime() {
     ( trap '' INT TERM HUP; exec afplay -v "$VOLUME" "$1" ) 9>&- &
 }
+
+chime "$REMINDER_SOUND"
 
 # Runs from both the INT/TERM/HUP handler and the EXIT fallback trap; the
 # INT/TERM/HUP handler unsets the EXIT trap first so this never fires twice.
