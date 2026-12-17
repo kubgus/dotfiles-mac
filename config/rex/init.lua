@@ -3,4 +3,4 @@
 require("settings/open_dir")
 require("settings/remap")
 require("settings/session_restore")
-require("settings/travel")
+require("settings/open_travel")
