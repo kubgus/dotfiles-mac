@@ -1,0 +1,707 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.9"
+# ///
+"""musicremote - control Music.app on this Mac from a phone browser.
+
+It serves one page that looks like a Now Playing screen, and a small API the
+page polls. Open the printed link on a phone on the same network - the iPhone
+hotspot the Mac is joined to, or any Wi-Fi both share - and add it to the Home
+Screen to use it as an app. Ctrl-C stops it; nothing listens otherwise.
+
+Music is driven with osascript, so the first run asks on the Mac to let the
+terminal control Music, and the macOS firewall asks to accept incoming
+connections. Until someone answers there, every request waits and times out.
+
+Threat model: the port is open to every device on every network the Mac is on
+while this runs, over plain HTTP. The page itself holds nothing; every API call
+needs a token, which the link carries in its #fragment, so a browser never
+sends it as part of a URL. Whoever has the link, or can read the traffic on
+the network, can play, pause, skip, seek and change the volume - nothing more.
+The API takes a fixed list of actions and validates each value, and values
+reach osascript as arguments, never as script text. The token lives in
+$XDG_STATE_HOME/musicremote/token (default ~/.local/state); delete the file to
+make a new one, which breaks every saved link.
+"""
+
+import hmac
+import json
+import os
+import re
+import secrets
+import socket
+import socketserver
+import subprocess
+import sys
+import tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+PORT = 7380
+OSASCRIPT_TIMEOUT = 5  # seconds; a pending consent prompt on the Mac blocks it
+MAX_BODY = 1024
+
+PROG = os.path.basename(sys.argv[0]) or "musicremote"
+
+STATE_SCRIPT = """
+function run() {
+    const m = Application('Music');
+    if (!m.running()) {
+        return JSON.stringify({running: false});
+    }
+    const out = {
+        running: true,
+        state: m.playerState(),
+        volume: m.soundVolume(),
+        shuffle: m.shuffleEnabled(),
+        repeat: m.songRepeat(),
+    };
+    if (out.state === 'stopped') {
+        return JSON.stringify(out);
+    }
+    const t = m.currentTrack;
+    out.track = {
+        id: t.persistentID(),
+        name: t.name(),
+        artist: t.artist(),
+        album: t.album(),
+        duration: t.duration(),
+    };
+    out.position = m.playerPosition();
+    return JSON.stringify(out);
+}
+"""
+
+ACTION_SCRIPT = """
+function run(argv) {
+    const m = Application('Music');
+    const [action, value] = argv;
+    switch (action) {
+        case 'playpause': m.playpause(); break;
+        case 'next': m.nextTrack(); break;
+        case 'previous': m.backTrack(); break;
+        case 'volume': m.soundVolume = Number(value); break;
+        case 'seek': m.playerPosition = Number(value); break;
+        case 'shuffle': m.shuffleEnabled = value === 'true'; break;
+        case 'repeat': m.songRepeat = value; break;
+        default: throw new Error('unknown action ' + action);
+    }
+}
+"""
+
+ARTWORK_SCRIPT = """
+on run argv
+    tell application "Music"
+        if (count of artworks of current track) is 0 then return "none"
+        set d to raw data of artwork 1 of current track
+    end tell
+    set f to open for access (POSIX file (item 1 of argv)) with write permission
+    set eof f to 0
+    write d to f
+    close access f
+    return "ok"
+end run
+"""
+
+
+class AppleScriptError(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+def run_osascript(language, script, *args):
+    try:
+        result = subprocess.run(
+            ["osascript", "-l", language, "-e", script, *args],
+            capture_output=True, text=True, timeout=OSASCRIPT_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        raise AppleScriptError(504, "osascript timed out - answer the Automation prompt on the Mac") from None
+    if result.returncode != 0:
+        raise AppleScriptError(502, result.stderr.strip())
+    return result.stdout.strip()
+
+
+def read_state():
+    return json.loads(run_osascript("JavaScript", STATE_SCRIPT))
+
+
+def read_artwork():
+    """Return (content type, bytes) of the current track's artwork, or None."""
+    with tempfile.TemporaryDirectory(prefix=f"{PROG}-") as tmp:
+        path = Path(tmp) / "artwork"
+        if run_osascript("AppleScript", ARTWORK_SCRIPT, str(path)) == "none":
+            return None
+        data = path.read_bytes()
+    return content_type_of(data), data
+
+
+def content_type_of(data):
+    if data.startswith(b"\x89PNG"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8"):
+        return "image/jpeg"
+    return "application/octet-stream"
+
+
+def parse_volume(value):
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 100:
+        raise ValueError("volume must be an integer from 0 to 100")
+    return str(value)
+
+
+def parse_seek(value):
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 86400:
+        raise ValueError("seek must be a number of seconds from 0 to 86400")
+    return str(value)
+
+
+def parse_shuffle(value):
+    if not isinstance(value, bool):
+        raise ValueError("shuffle must be true or false")
+    return "true" if value else "false"
+
+
+def parse_repeat(value):
+    if value not in ("off", "one", "all"):
+        raise ValueError("repeat must be off, one or all")
+    return value
+
+
+# Each action maps to the parser of its value, or None when it takes none.
+ACTIONS = {
+    "playpause": None,
+    "next": None,
+    "previous": None,
+    "volume": parse_volume,
+    "seek": parse_seek,
+    "shuffle": parse_shuffle,
+    "repeat": parse_repeat,
+}
+
+
+def load_token():
+    state_home = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state")
+    directory = Path(state_home) / PROG
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = directory / "token"
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return path.read_text().strip()
+    token = secrets.token_urlsafe(18)
+    with os.fdopen(fd, "w") as f:
+        f.write(token + "\n")
+    return token
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = PROG
+    token = ""
+
+    def log_message(self, format, *args):
+        pass
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path == "/":
+            self.send_body(200, "text/html; charset=utf-8", PAGE.encode())
+            return
+        if path not in ("/api/state", "/api/artwork"):
+            self.send_json(404, {"error": "not found"})
+            return
+        if not self.is_authorized():
+            self.send_json(401, {"error": "missing or wrong token"})
+            return
+        try:
+            if path == "/api/state":
+                self.send_json(200, read_state())
+                return
+            artwork = read_artwork()
+        except AppleScriptError as e:
+            self.send_json(e.status, {"error": str(e)})
+            return
+        if artwork is None:
+            self.send_json(404, {"error": "no artwork"})
+            return
+        self.send_body(200, *artwork)
+
+    def do_POST(self):
+        action = urlsplit(self.path).path.removeprefix("/api/")
+        if action not in ACTIONS:
+            self.send_json(404, {"error": "not found"})
+            return
+        if not self.is_authorized():
+            self.send_json(401, {"error": "missing or wrong token"})
+            return
+        try:
+            args = self.parse_action_args(action)
+            run_osascript("JavaScript", ACTION_SCRIPT, action, *args)
+        except ValueError as e:
+            self.send_json(400, {"error": str(e)})
+            return
+        except AppleScriptError as e:
+            self.send_json(e.status, {"error": str(e)})
+            return
+        self.send_json(200, {"ok": True})
+
+    def parse_action_args(self, action):
+        parse = ACTIONS[action]
+        if parse is None:
+            return []
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= MAX_BODY:
+            raise ValueError(f"body must be 1 to {MAX_BODY} bytes, got {length}")
+        body = json.loads(self.rfile.read(length))
+        if not isinstance(body, dict) or "value" not in body:
+            raise ValueError('body must be {"value": ...}')
+        return [parse(body["value"])]
+
+    def is_authorized(self):
+        given = self.headers.get("X-Token", "").encode("latin-1")
+        return hmac.compare_digest(given, self.token.encode())
+
+    def send_json(self, status, payload):
+        self.send_body(status, "application/json", json.dumps(payload).encode())
+
+    def send_body(self, status, content_type, body):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; img-src 'self' blob:; style-src 'unsafe-inline'; "
+            "script-src 'unsafe-inline'; connect-src 'self'",
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class Server(ThreadingHTTPServer):
+    """Dual-stack, so a .local name that resolves to IPv6 first still connects."""
+
+    address_family = socket.AF_INET6
+    daemon_threads = True
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        # HTTPServer.server_bind does a reverse DNS lookup that can stall for seconds.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
+
+
+def list_addresses():
+    names = []
+    hostname = subprocess.run(
+        ["scutil", "--get", "LocalHostName"], capture_output=True, text=True,
+    ).stdout.strip()
+    if hostname:
+        names.append(f"{hostname}.local")
+    ifconfig = subprocess.run(["ifconfig"], capture_output=True, text=True, check=True).stdout
+    names += [ip for ip in re.findall(r"^\s+inet (\S+)", ifconfig, re.M) if not ip.startswith("127.")]
+    return names
+
+
+def usage():
+    print(f"""usage: {PROG}
+
+Serve a Music.app remote on port {PORT} of every network interface until
+Ctrl-C, and print the links to open on a phone on the same network.""", file=sys.stderr)
+
+
+def main(args):
+    if args:
+        usage()
+        return 0 if args[0] in ("-h", "--help") else 2
+    Handler.token = load_token()
+    try:
+        server = Server(("::", PORT), Handler)
+    except OSError as e:
+        print(f"{PROG}: cannot listen on port {PORT}: {e.strerror}", file=sys.stderr)
+        return 1
+    print("Open one of these on the phone:")
+    for name in list_addresses():
+        print(f"  http://{name}:{PORT}/#{Handler.token}")
+    print("Ctrl-C stops it.", flush=True)
+    with server:
+        server.serve_forever()
+    return 0
+
+
+PAGE = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mac Music">
+<meta name="theme-color" content="#1c1c1e">
+<title>Mac Music</title>
+<style>
+  :root {
+    --fg: #fff;
+    --dim: rgba(255, 255, 255, .55);
+    --track: rgba(255, 255, 255, .22);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1c1e; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    color: var(--fg);
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  .bg {
+    position: fixed; inset: -20%;
+    background: center / cover no-repeat;
+    filter: blur(70px) saturate(1.8) brightness(.75);
+    transition: background-image .6s ease;
+  }
+  .bg::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(to bottom, rgba(0,0,0,.05), rgba(0,0,0,.45));
+  }
+  main {
+    position: relative; height: 100%;
+    display: flex; flex-direction: column; justify-content: center;
+    gap: 3.2vh;
+    max-width: 480px; margin: 0 auto;
+    padding: calc(env(safe-area-inset-top) + 4vh) 28px calc(env(safe-area-inset-bottom) + 3vh);
+  }
+  .art-wrap { display: flex; justify-content: center; }
+  .art {
+    width: min(100%, 46vh); aspect-ratio: 1;
+    border-radius: 10px; overflow: hidden;
+    background: linear-gradient(135deg, #4a4a52, #2a2a30);
+    box-shadow: 0 18px 50px rgba(0,0,0,.45);
+    display: grid; place-items: center;
+    transform: scale(.8);
+    transition: transform .45s cubic-bezier(.3, 1.4, .5, 1);
+  }
+  .playing .art { transform: scale(1); }
+  .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .art svg { width: 38%; fill: rgba(255,255,255,.35); }
+  .art img + svg { display: none; }
+  .meta { min-height: 52px; }
+  .title, .artist {
+    font-size: 20px; line-height: 1.3; margin: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .title { font-weight: 600; }
+  .artist { color: var(--dim); }
+  input[type=range] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 28px; margin: 0; background: transparent;
+    --pct: 0%;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 7px; border-radius: 4px;
+    background: linear-gradient(to right, rgba(255,255,255,.75) var(--pct), var(--track) var(--pct));
+    transition: height .15s ease;
+  }
+  input[type=range]:active::-webkit-slider-runnable-track { height: 11px; }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 1px; height: 1px; opacity: 0;
+  }
+  .times {
+    display: flex; justify-content: space-between;
+    font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums;
+    margin-top: 2px;
+  }
+  .controls { display: flex; justify-content: space-evenly; align-items: center; }
+  button {
+    border: 0; background: none; color: var(--fg); padding: 10px; border-radius: 50%;
+    display: grid; place-items: center; cursor: pointer;
+    transition: transform .12s ease, background .2s ease;
+  }
+  button:active { transform: scale(.86); background: rgba(255,255,255,.12); }
+  button svg { fill: currentColor; }
+  .skip svg { width: 44px; height: 44px; }
+  .play svg { width: 56px; height: 56px; }
+  #pauseIcon, .playing #playIcon { display: none; }
+  .playing #pauseIcon { display: block; }
+  .volume { display: flex; align-items: center; gap: 12px; }
+  .volume svg { width: 18px; height: 18px; fill: var(--dim); flex: none; }
+  .modes { display: flex; justify-content: space-between; padding: 0 12px; }
+  .mode { color: var(--dim); position: relative; }
+  .mode svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .mode.on { color: var(--fg); background: rgba(255,255,255,.18); }
+  .mode .one {
+    position: absolute; top: 2px; right: 2px; font-size: 10px; font-weight: 700;
+    display: none;
+  }
+  .mode.repeat-one .one { display: block; }
+  .status {
+    position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 6px);
+    text-align: center; font-size: 12px; color: var(--dim); padding: 0 20px;
+  }
+</style>
+</head>
+<body>
+<div class="bg" id="bg"></div>
+<main id="main">
+  <div class="art-wrap"><div class="art" id="art">
+    <svg viewBox="0 0 24 24"><path d="M9 17.5V6.2a1 1 0 0 1 .78-.98l9-2A1 1 0 0 1 20 4.2v11.3a3 3 0 1 1-2-2.83V8.45l-7 1.56v7.49A3 3 0 1 1 9 14.67z"/></svg>
+  </div></div>
+  <div class="meta">
+    <p class="title" id="title">Not Playing</p>
+    <p class="artist" id="artist">&nbsp;</p>
+  </div>
+  <div>
+    <input type="range" id="seek" min="0" max="1" step="0.1" value="0" aria-label="Position">
+    <div class="times"><span id="elapsed">0:00</span><span id="remaining">-0:00</span></div>
+  </div>
+  <div class="controls">
+    <button class="skip" id="previous" aria-label="Previous">
+      <svg viewBox="0 0 24 24"><path transform="translate(24 0) scale(-1 1)" d="M2.5 7.1v9.8a.9.9 0 0 0 1.37.77L11.5 13v3.9a.9.9 0 0 0 1.37.77l8.3-4.9a.9.9 0 0 0 0-1.54l-8.3-4.9a.9.9 0 0 0-1.37.77V11L3.87 6.33A.9.9 0 0 0 2.5 7.1z"/></svg>
+    </button>
+    <button class="play" id="playpause" aria-label="Play or pause">
+      <svg viewBox="0 0 24 24" id="playIcon"><path d="M7 5.2v13.6a1 1 0 0 0 1.52.85l10.9-6.8a1 1 0 0 0 0-1.7L8.52 4.35A1 1 0 0 0 7 5.2z"/></svg>
+      <svg viewBox="0 0 24 24" id="pauseIcon"><rect x="5.5" y="4" width="4.5" height="16" rx="1.2"/><rect x="14" y="4" width="4.5" height="16" rx="1.2"/></svg>
+    </button>
+    <button class="skip" id="next" aria-label="Next">
+      <svg viewBox="0 0 24 24"><path d="M2.5 7.1v9.8a.9.9 0 0 0 1.37.77L11.5 13v3.9a.9.9 0 0 0 1.37.77l8.3-4.9a.9.9 0 0 0 0-1.54l-8.3-4.9a.9.9 0 0 0-1.37.77V11L3.87 6.33A.9.9 0 0 0 2.5 7.1z"/></svg>
+    </button>
+  </div>
+  <div class="volume">
+    <svg viewBox="0 0 24 24"><path d="M4 9h3l5-4v14l-5-4H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z"/></svg>
+    <input type="range" id="volume" min="0" max="100" step="1" value="0" aria-label="Volume">
+    <svg viewBox="0 0 24 24"><path d="M2 9h3l5-4v14l-5-4H2a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zm12.5-1.5a6 6 0 0 1 0 9l-1.1-1.1a4.4 4.4 0 0 0 0-6.8zm3-3a10 10 0 0 1 0 15l-1.1-1.1a8.4 8.4 0 0 0 0-12.8z"/></svg>
+  </div>
+  <div class="modes">
+    <button class="mode" id="shuffle" aria-label="Shuffle">
+      <svg viewBox="0 0 24 24"><path d="M3 7h3.5c2 0 3.3 1 4.3 2.6l2.4 4.8c1 1.6 2.3 2.6 4.3 2.6H21M18 14l3 3-3 3M3 17h3.5c1.4 0 2.4-.5 3.2-1.3M21 7h-3.5c-1.4 0-2.4.5-3.2 1.3M18 4l3 3-3 3"/></svg>
+    </button>
+    <button class="mode" id="repeat" aria-label="Repeat">
+      <svg viewBox="0 0 24 24"><path d="M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3"/></svg>
+      <span class="one">1</span>
+    </button>
+  </div>
+</main>
+<div class="status" id="status"></div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const fromHash = decodeURIComponent(location.hash.slice(1));
+if (fromHash) {
+  localStorage.setItem("token", fromHash);
+}
+const token = fromHash || localStorage.getItem("token") || "";
+
+let state = null;
+let stateAt = 0;
+let trackId = null;
+let artUrl = null;
+let isSeeking = false;
+let isVolumeHeld = false;
+let volumeTimer = null;
+
+function setStatus(text) {
+  $("status").textContent = text;
+}
+
+async function api(method, path, value) {
+  const init = { method, headers: { "X-Token": token } };
+  if (value !== undefined) {
+    init.headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify({ value });
+  }
+  const res = await fetch(path, init);
+  if (!res.ok && res.status !== 404) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || "HTTP " + res.status);
+  }
+  return res;
+}
+
+function formatTime(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+function setRange(el, value, max) {
+  el.max = max;
+  el.value = value;
+  el.style.setProperty("--pct", (max > 0 ? (value / max) * 100 : 0) + "%");
+}
+
+function currentPosition() {
+  if (!state || !state.track) {
+    return 0;
+  }
+  const drift = state.state === "playing" ? (performance.now() - stateAt) / 1000 : 0;
+  return Math.min(state.position + drift, state.track.duration);
+}
+
+function renderTime(position) {
+  const duration = state && state.track ? state.track.duration : 0;
+  $("elapsed").textContent = formatTime(position);
+  $("remaining").textContent = "-" + formatTime(duration - position);
+}
+
+async function loadArtwork(id) {
+  const res = await api("GET", "/api/artwork?id=" + encodeURIComponent(id));
+  if (id !== trackId) {
+    return;
+  }
+  if (artUrl) {
+    URL.revokeObjectURL(artUrl);
+    artUrl = null;
+  }
+  const art = $("art");
+  art.querySelector("img")?.remove();
+  if (res.status === 404) {
+    $("bg").style.backgroundImage = "";
+    return;
+  }
+  artUrl = URL.createObjectURL(await res.blob());
+  const img = new Image();
+  img.src = artUrl;
+  img.alt = "";
+  art.prepend(img);
+  $("bg").style.backgroundImage = "url(" + artUrl + ")";
+}
+
+function render() {
+  const isPlaying = state.running && state.state === "playing";
+  $("main").classList.toggle("playing", isPlaying);
+  const track = state.track;
+  $("title").textContent = !state.running ? "Music Is Not Running" : track ? track.name : "Not Playing";
+  $("artist").textContent = track ? [track.artist, track.album].filter(Boolean).join(" - ") : " ";
+  document.title = track ? track.name + " - Mac Music" : "Mac Music";
+  if (!isVolumeHeld && state.running) {
+    setRange($("volume"), state.volume, 100);
+  }
+  $("shuffle").classList.toggle("on", !!state.shuffle);
+  $("repeat").classList.toggle("on", state.repeat === "all" || state.repeat === "one");
+  $("repeat").classList.toggle("repeat-one", state.repeat === "one");
+  const id = track ? track.id : null;
+  if (id !== trackId) {
+    trackId = id;
+    if (id) {
+      loadArtwork(id).catch((e) => setStatus(e.message));
+    } else {
+      $("art").querySelector("img")?.remove();
+      $("bg").style.backgroundImage = "";
+    }
+  }
+}
+
+async function poll() {
+  try {
+    const res = await api("GET", "/api/state");
+    state = await res.json();
+    stateAt = performance.now();
+    setStatus("");
+    render();
+  } catch (e) {
+    setStatus(e.message === "Load failed" || e.message === "Failed to fetch" ? "Cannot reach the Mac" : e.message);
+  }
+}
+
+function tick() {
+  if (state && state.track && !isSeeking) {
+    const position = currentPosition();
+    setRange($("seek"), position, state.track.duration);
+    renderTime(position);
+  }
+  requestAnimationFrame(tick);
+}
+
+async function send(action, value) {
+  try {
+    await api("POST", "/api/" + action, value);
+  } catch (e) {
+    setStatus(e.message);
+  }
+  await poll();
+}
+
+$("playpause").addEventListener("click", () => {
+  if (state && state.track) {
+    state.position = currentPosition();
+    stateAt = performance.now();
+    state.state = state.state === "playing" ? "paused" : "playing";
+    render();
+  }
+  send("playpause");
+});
+$("next").addEventListener("click", () => send("next"));
+$("previous").addEventListener("click", () => send("previous"));
+$("shuffle").addEventListener("click", () => send("shuffle", !(state && state.shuffle)));
+$("repeat").addEventListener("click", () => {
+  const order = { off: "all", all: "one", one: "off" };
+  send("repeat", order[(state && state.repeat) || "off"]);
+});
+
+const seek = $("seek");
+seek.addEventListener("input", () => {
+  isSeeking = true;
+  setRange(seek, Number(seek.value), Number(seek.max));
+  renderTime(Number(seek.value));
+});
+seek.addEventListener("change", async () => {
+  const position = Number(seek.value);
+  if (state && state.track) {
+    state.position = position;
+    stateAt = performance.now();
+  }
+  await send("seek", position);
+  isSeeking = false;
+});
+
+const volume = $("volume");
+volume.addEventListener("input", () => {
+  isVolumeHeld = true;
+  setRange(volume, Number(volume.value), 100);
+  if (!volumeTimer) {
+    volumeTimer = setTimeout(() => {
+      volumeTimer = null;
+      api("POST", "/api/volume", Number(volume.value)).catch((e) => setStatus(e.message));
+    }, 150);
+  }
+});
+volume.addEventListener("change", async () => {
+  clearTimeout(volumeTimer);
+  volumeTimer = null;
+  await send("volume", Number(volume.value));
+  isVolumeHeld = false;
+});
+
+if (!token) {
+  setStatus("Open the link that musicremote printed on the Mac.");
+} else {
+  poll();
+  setInterval(() => {
+    if (!document.hidden) {
+      poll();
+    }
+  }, 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      poll();
+    }
+  });
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
+"""
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        raise SystemExit(130)
