@@ -19,7 +19,9 @@ plays a track started on its own, then leaves its playlist for music it picks.
 So an album, an artist, a list of songs, or a playlist from its second track
 on, is copied into the playlist "Music Remote" in the folder "Tools", which is
 then played. Both are made when first needed, and sync through iCloud like any
-other playlist. An Apple Music playlist that is not in the library always
+other playlist: Music has no setting to keep one playlist out of the sync, and
+scripts cannot reach Up Next, the only queue that does not sync. Accepted on
+2026-12-17. An Apple Music playlist that is not in the library always
 plays from its start: Music drops its tracks from another playlist.
 
 Threat model: the port is open to every device on every network the Mac is on
