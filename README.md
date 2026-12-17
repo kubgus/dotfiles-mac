@@ -62,6 +62,11 @@ minute and enables sleep when it is over 60 seconds old. The daemon is outside
 because a link would let anything running as the user edit what root runs, with no
 password. So an edit in `daemons/` is not live until `./_setup.sh daemons` runs.
 It also undoes a `pmset disablesleep 1` set by hand.
+Three risks remain, accepted on 2026-12-16 and 2026-12-17. In a bag, moderate heat
+has no time limit, and thermal pressure is not the battery's temperature. Malware
+already running as the user can still reach root through `nosleep`, which the user
+can edit and root runs. A run killed with the lid shut leaves Low Power Mode on for
+battery, and the next run saves that as the setting to restore.
 
 **`config/` is opt-in.** `.gitignore` ignores `config/*` and whitelists the
 directories worth keeping. `~/.config` is one symlink to the whole directory,
