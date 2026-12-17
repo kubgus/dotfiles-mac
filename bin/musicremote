@@ -4,24 +4,34 @@
 # ///
 """musicremote - control Music.app on this Mac from a phone browser.
 
-It serves one page that looks like a Now Playing screen, and a small API the
-page polls. Open the printed link on a phone on the same network - the iPhone
-hotspot the Mac is joined to, or any Wi-Fi both share - and add it to the Home
-Screen to use it as an app. Ctrl-C stops it; nothing listens otherwise.
+It serves one page with a Now Playing screen and the library behind it, and a
+small API the page calls. Open the printed link on a phone on the same network
+- the iPhone hotspot the Mac is joined to, or any Wi-Fi both share - and add it
+to the Home Screen to use it as an app. Ctrl-C stops it; nothing listens
+otherwise.
 
 Music is driven with osascript, so the first run asks on the Mac to let the
 terminal control Music, and the macOS firewall asks to accept incoming
 connections. Until someone answers there, every request waits and times out.
 
+Play from a track keeps playing what follows only through a playlist: Music
+plays a track started on its own, then leaves its playlist for music it picks.
+So an album, an artist, a list of songs, or a playlist from its second track
+on, is copied into the playlist "Music Remote" in the folder "Tools", which is
+then played. Both are made when first needed, and sync through iCloud like any
+other playlist. An Apple Music playlist that is not in the library always
+plays from its start: Music drops its tracks from another playlist.
+
 Threat model: the port is open to every device on every network the Mac is on
 while this runs, over plain HTTP. The page itself holds nothing; every API call
 needs a token, which the link carries in its #fragment, so a browser never
 sends it as part of a URL. Whoever has the link, or can read the traffic on
-the network, can play, pause, skip, seek and change the volume - nothing more.
-The API takes a fixed list of actions and validates each value, and values
-reach osascript as arguments, never as script text. The token lives in
-$XDG_STATE_HOME/musicremote/token (default ~/.local/state); delete the file to
-make a new one, which breaks every saved link.
+the network, can read the library, play from it, skip, seek and change the
+volume - and rewrite "Music Remote", nothing more. The API takes a fixed list
+of actions and validates each value, and values reach osascript as arguments,
+never as script text. The token lives in $XDG_STATE_HOME/musicremote/token
+(default ~/.local/state); delete the file to make a new one, which breaks every
+saved link. Cover thumbnails are cached in $XDG_CACHE_HOME/musicremote.
 """
 
 import hmac
@@ -36,11 +46,15 @@ import sys
 import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 PORT = 7380
-OSASCRIPT_TIMEOUT = 5  # seconds; a pending consent prompt on the Mac blocks it
-MAX_BODY = 1024
+TIMEOUT = 5  # seconds; a pending consent prompt on the Mac blocks osascript
+SLOW_TIMEOUT = 30  # a full library read, or a queue of QUEUE_LIMIT copies
+MAX_BODY = 8192
+QUEUE_LIMIT = 100  # tracks copied into the helper playlist, about 20 ms each
+COVER_SIZE = 300  # pixels, the longer side of a cover thumbnail
+PERSISTENT_ID = re.compile(r"[0-9A-F]{16}")
 
 PROG = os.path.basename(sys.argv[0]) or "musicremote"
 
@@ -90,11 +104,104 @@ function run(argv) {
 }
 """
 
+# A track row: id, name, artist, album artist, album, disc, number, seconds, year,
+# song favorited, album favorited.
+# A bulk property read fails on an empty list, hence the length check.
+LIBRARY_SCRIPT = """
+function rows(ts) {
+    if (ts.length === 0) {
+        return [];
+    }
+    const id = ts.persistentID(), name = ts.name(), artist = ts.artist();
+    const albumArtist = ts.albumArtist(), album = ts.album(), disc = ts.discNumber();
+    const number = ts.trackNumber(), duration = ts.duration(), year = ts.year();
+    const favorited = ts.favorited(), albumFavorited = ts.albumFavorited();
+    return id.map((x, i) => [x, name[i], artist[i], albumArtist[i], album[i],
+        disc[i], number[i], Math.round(duration[i] || 0), year[i], favorited[i], albumFavorited[i]]);
+}
+
+function run(argv) {
+    const m = Application('Music');
+    if (argv[0] === 'playlist') {
+        return JSON.stringify(rows(m.playlists.whose({persistentID: argv[1]})[0].tracks));
+    }
+    const p = m.playlists;
+    const cls = p.class(), kind = p.specialKind(), name = p.name(), id = p.persistentID();
+    const favorited = p.favorited();
+    const playlists = [];
+    for (let i = 0; i < name.length; i++) {
+        const isList = cls[i] === 'userPlaylist' || cls[i] === 'subscriptionPlaylist';
+        if (!isList || kind[i] !== 'none' || name[i] === argv[1]) {
+            continue;
+        }
+        playlists.push({id: id[i], name: name[i], count: p[i].tracks.length, favorited: favorited[i],
+            subscription: cls[i] === 'subscriptionPlaylist'});
+    }
+    return JSON.stringify({tracks: rows(m.libraryPlaylists[0].tracks), playlists});
+}
+"""
+
+PLAY_SCRIPT = """
+function parentName(p) {
+    try {
+        return p.parent.name();
+    } catch (e) {
+        return null;  // a playlist at the top level has no parent
+    }
+}
+
+function findHelper(m, folderName, name) {
+    const found = m.userPlaylists.whose({name})().find((p) => parentName(p) === folderName);
+    if (found) {
+        return found;
+    }
+    const folder = m.playlists.whose({name: folderName})().find((p) => p.class() === 'folderPlaylist')
+        || m.make({new: 'folderPlaylist', withProperties: {name: folderName}});
+    return m.make({new: 'userPlaylist', at: folder, withProperties: {name}});
+}
+
+function run(argv) {
+    const m = Application('Music');
+    const [folderName, name, limit, mode, ...args] = argv;
+    if (mode === 'from') {
+        const source = m.playlists.whose({persistentID: args[0]})[0];
+        const start = Number(args[1]);
+        if (start === 0 || source.class() === 'subscriptionPlaylist') {
+            m.play(source);
+            return;
+        }
+        const helper = findHelper(m, folderName, name);
+        m.delete(helper.tracks);
+        const ts = source.tracks;
+        const end = Math.min(ts.length, start + Number(limit));
+        for (let i = start; i < end; i++) {
+            m.duplicate(ts[i], {to: helper});
+        }
+        m.play(helper);
+        return;
+    }
+    const helper = findHelper(m, folderName, name);
+    m.delete(helper.tracks);
+    const library = m.libraryPlaylists[0];
+    for (const id of args) {
+        m.duplicate(library.tracks.whose({persistentID: id})[0], {to: helper});
+    }
+    m.play(helper);
+}
+"""
+
+# Writes the artwork of the track with the persistent ID in argv 2, or of the
+# current track without one, to the path in argv 1.
 ARTWORK_SCRIPT = """
 on run argv
     tell application "Music"
-        if (count of artworks of current track) is 0 then return "none"
-        set d to raw data of artwork 1 of current track
+        if (count of argv) > 1 then
+            set t to (first track of library playlist 1 whose persistent ID is (item 2 of argv))
+        else
+            set t to current track
+        end if
+        if (count of artworks of t) is 0 then return "none"
+        set d to raw data of artwork 1 of t
     end tell
     set f to open for access (POSIX file (item 1 of argv)) with write permission
     set eof f to 0
@@ -104,6 +211,9 @@ on run argv
 end run
 """
 
+HELPER_FOLDER = "Tools"
+HELPER_PLAYLIST = "Music Remote"
+
 
 class AppleScriptError(Exception):
     def __init__(self, status, message):
@@ -111,31 +221,74 @@ class AppleScriptError(Exception):
         self.status = status
 
 
-def run_osascript(language, script, *args):
+def run_osascript(language, script, *args, timeout=TIMEOUT):
     try:
         result = subprocess.run(
             ["osascript", "-l", language, "-e", script, *args],
-            capture_output=True, text=True, timeout=OSASCRIPT_TIMEOUT,
+            capture_output=True, text=True, timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        raise AppleScriptError(504, "osascript timed out - answer the Automation prompt on the Mac") from None
+        message = f"osascript timed out after {timeout} s - check for an Automation prompt on the Mac"
+        raise AppleScriptError(504, message) from None
     if result.returncode != 0:
         raise AppleScriptError(502, result.stderr.strip())
     return result.stdout.strip()
+
+
+def xdg_dir(variable, default):
+    base = os.environ.get(variable) or str(Path.home() / default)
+    directory = Path(base) / PROG
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return directory
 
 
 def read_state():
     return json.loads(run_osascript("JavaScript", STATE_SCRIPT))
 
 
-def read_artwork():
-    """Return (content type, bytes) of the current track's artwork, or None."""
+def read_library():
+    return json.loads(run_osascript("JavaScript", LIBRARY_SCRIPT, "library", HELPER_PLAYLIST, timeout=SLOW_TIMEOUT))
+
+
+def read_playlist(playlist_id):
+    return json.loads(run_osascript("JavaScript", LIBRARY_SCRIPT, "playlist", playlist_id, timeout=SLOW_TIMEOUT))
+
+
+def read_artwork(path, *track_id):
+    """Write the artwork to path; return False when the track has none."""
+    return run_osascript("AppleScript", ARTWORK_SCRIPT, str(path), *track_id) != "none"
+
+
+def read_now_artwork():
     with tempfile.TemporaryDirectory(prefix=f"{PROG}-") as tmp:
         path = Path(tmp) / "artwork"
-        if run_osascript("AppleScript", ARTWORK_SCRIPT, str(path)) == "none":
+        if not read_artwork(path):
             return None
         data = path.read_bytes()
     return content_type_of(data), data
+
+
+def read_cover(track_id):
+    """Return a JPEG thumbnail of a library track's artwork, or None. Both are cached."""
+    covers = xdg_dir("XDG_CACHE_HOME", ".cache") / "covers"
+    covers.mkdir(exist_ok=True)
+    cover, missing = covers / f"{track_id}.jpg", covers / f"{track_id}.none"
+    if cover.exists():
+        return cover.read_bytes()
+    if missing.exists():
+        return None
+    with tempfile.TemporaryDirectory(prefix=f"{PROG}-") as tmp:
+        raw, thumb = Path(tmp) / "raw", Path(tmp) / "thumb.jpg"
+        if not read_artwork(raw, track_id):
+            missing.touch()
+            return None
+        subprocess.run(
+            ["sips", "-s", "format", "jpeg", "-s", "formatOptions", "70",
+             "-Z", str(COVER_SIZE), str(raw), "--out", str(thumb)],
+            capture_output=True, check=True,
+        )
+        os.replace(thumb, cover)
+    return cover.read_bytes()
 
 
 def content_type_of(data):
@@ -146,28 +299,51 @@ def content_type_of(data):
     return "application/octet-stream"
 
 
+def is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def parse_id(value):
+    if not isinstance(value, str) or not PERSISTENT_ID.fullmatch(value):
+        raise ValueError(f"not a persistent ID: {value!r}")
+    return value
+
+
 def parse_volume(value):
-    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 100:
+    if not is_int(value) or not 0 <= value <= 100:
         raise ValueError("volume must be an integer from 0 to 100")
-    return str(value)
+    return [str(value)]
 
 
 def parse_seek(value):
-    if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 86400:
+    if not (is_int(value) or isinstance(value, float)) or not 0 <= value <= 86400:
         raise ValueError("seek must be a number of seconds from 0 to 86400")
-    return str(value)
+    return [str(value)]
 
 
 def parse_shuffle(value):
     if not isinstance(value, bool):
         raise ValueError("shuffle must be true or false")
-    return "true" if value else "false"
+    return ["true" if value else "false"]
 
 
 def parse_repeat(value):
     if value not in ("off", "one", "all"):
         raise ValueError("repeat must be off, one or all")
-    return value
+    return [value]
+
+
+def parse_play(value):
+    if isinstance(value, dict) and set(value) == {"playlist", "index"}:
+        if not is_int(value["index"]) or value["index"] < 0:
+            raise ValueError("index must be an integer from 0")
+        return ["from", parse_id(value["playlist"]), str(value["index"])]
+    if isinstance(value, dict) and set(value) == {"tracks"}:
+        tracks = value["tracks"]
+        if not isinstance(tracks, list) or not 0 < len(tracks) <= QUEUE_LIMIT:
+            raise ValueError(f"tracks must be a list of 1 to {QUEUE_LIMIT} IDs")
+        return ["tracks", *map(parse_id, tracks)]
+    raise ValueError('play takes {"playlist": id, "index": n} or {"tracks": [id, ...]}')
 
 
 # Each action maps to the parser of its value, or None when it takes none.
@@ -179,14 +355,12 @@ ACTIONS = {
     "seek": parse_seek,
     "shuffle": parse_shuffle,
     "repeat": parse_repeat,
+    "play": parse_play,
 }
 
 
 def load_token():
-    state_home = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state")
-    directory = Path(state_home) / PROG
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = directory / "token"
+    path = xdg_dir("XDG_STATE_HOME", ".local/state") / "token"
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
@@ -205,59 +379,79 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        path = urlsplit(self.path).path
-        if path == "/":
-            self.send_body(200, "text/html; charset=utf-8", PAGE.encode())
+        url = urlsplit(self.path)
+        if url.path == "/":
+            page = PAGE.replace("__QUEUE_LIMIT__", str(QUEUE_LIMIT))
+            self.send_body(200, "text/html; charset=utf-8", page.encode())
             return
-        if path not in ("/api/state", "/api/artwork"):
+        routes = {
+            "/api/state": self.get_state,
+            "/api/artwork": self.get_artwork,
+            "/api/library": self.get_library,
+            "/api/playlist": self.get_playlist,
+            "/api/cover": self.get_cover,
+        }
+        self.dispatch(routes.get(url.path), parse_qs(url.query))
+
+    def do_POST(self):
+        action = urlsplit(self.path).path.removeprefix("/api/")
+        self.dispatch(self.post_action if action in ACTIONS else None, action)
+
+    def dispatch(self, route, argument):
+        if route is None:
             self.send_json(404, {"error": "not found"})
             return
         if not self.is_authorized():
             self.send_json(401, {"error": "missing or wrong token"})
             return
         try:
-            if path == "/api/state":
-                self.send_json(200, read_state())
-                return
-            artwork = read_artwork()
+            route(argument)
+        except ValueError as e:
+            self.send_json(400, {"error": str(e)})
         except AppleScriptError as e:
             self.send_json(e.status, {"error": str(e)})
-            return
+
+    def get_state(self, query):
+        self.send_json(200, read_state())
+
+    def get_artwork(self, query):
+        artwork = read_now_artwork()
         if artwork is None:
             self.send_json(404, {"error": "no artwork"})
             return
         self.send_body(200, *artwork)
 
-    def do_POST(self):
-        action = urlsplit(self.path).path.removeprefix("/api/")
-        if action not in ACTIONS:
-            self.send_json(404, {"error": "not found"})
+    def get_library(self, query):
+        self.send_json(200, read_library())
+
+    def get_playlist(self, query):
+        self.send_json(200, read_playlist(parse_id(query.get("id", [""])[0])))
+
+    def get_cover(self, query):
+        cover = read_cover(parse_id(query.get("id", [""])[0]))
+        if cover is None:
+            self.send_json(404, {"error": "no artwork"})
             return
-        if not self.is_authorized():
-            self.send_json(401, {"error": "missing or wrong token"})
-            return
-        try:
-            args = self.parse_action_args(action)
+        self.send_body(200, "image/jpeg", cover, cache="private, max-age=86400")
+
+    def post_action(self, action):
+        parse = ACTIONS[action]
+        args = [] if parse is None else parse(self.read_value())
+        if action == "play":
+            run_osascript("JavaScript", PLAY_SCRIPT, HELPER_FOLDER, HELPER_PLAYLIST,
+                          str(QUEUE_LIMIT), *args, timeout=SLOW_TIMEOUT)
+        else:
             run_osascript("JavaScript", ACTION_SCRIPT, action, *args)
-        except ValueError as e:
-            self.send_json(400, {"error": str(e)})
-            return
-        except AppleScriptError as e:
-            self.send_json(e.status, {"error": str(e)})
-            return
         self.send_json(200, {"ok": True})
 
-    def parse_action_args(self, action):
-        parse = ACTIONS[action]
-        if parse is None:
-            return []
+    def read_value(self):
         length = int(self.headers.get("Content-Length") or 0)
         if not 0 < length <= MAX_BODY:
             raise ValueError(f"body must be 1 to {MAX_BODY} bytes, got {length}")
         body = json.loads(self.rfile.read(length))
         if not isinstance(body, dict) or "value" not in body:
             raise ValueError('body must be {"value": ...}')
-        return [parse(body["value"])]
+        return body["value"]
 
     def is_authorized(self):
         given = self.headers.get("X-Token", "").encode("latin-1")
@@ -266,11 +460,11 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self, status, payload):
         self.send_body(status, "application/json", json.dumps(payload).encode())
 
-    def send_body(self, status, content_type, body):
+    def send_body(self, status, content_type, body, cache="no-store"):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
             "Content-Security-Policy",
@@ -341,40 +535,170 @@ PAGE = r"""<!DOCTYPE html>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Mac Music">
-<meta name="theme-color" content="#1c1c1e">
+<meta name="theme-color" content="#000000">
 <title>Mac Music</title>
 <style>
   :root {
     --fg: #fff;
-    --dim: rgba(255, 255, 255, .55);
+    --dim: rgba(235, 235, 245, .6);
+    --faint: rgba(235, 235, 245, .3);
+    --sep: rgba(84, 84, 88, .55);
+    --fill: rgba(118, 118, 128, .24);
+    --accent: #fa2d48;
     --track: rgba(255, 255, 255, .22);
     color-scheme: dark;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1c1e; }
+  /* A Home Screen web app gets a viewport short by the status bar; --app-height restores it. */
+  html { height: var(--app-height, 100%); background: #000; }
   body {
+    position: relative; height: 100%; margin: 0; overflow: hidden;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
     color: var(--fg);
     -webkit-user-select: none;
     user-select: none;
     touch-action: manipulation;
   }
+  button {
+    font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0;
+    cursor: pointer; text-align: inherit;
+  }
+
+  /* Library */
+  .views { position: absolute; inset: 0; }
+  .view {
+    position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(env(safe-area-inset-bottom) + 92px);
+  }
+  .view.off { display: none; }
+  .bar {
+    position: sticky; top: 0; z-index: 2;
+    height: calc(env(safe-area-inset-top) + 44px); padding-top: env(safe-area-inset-top);
+    display: flex; align-items: center; justify-content: center;
+    border-bottom: .5px solid transparent;
+    transition: background .2s ease, border-color .2s ease;
+  }
+  .bar.scrolled {
+    background: rgba(22, 22, 24, .82); border-color: var(--sep);
+    -webkit-backdrop-filter: blur(20px) saturate(1.8); backdrop-filter: blur(20px) saturate(1.8);
+  }
+  .bar-title {
+    font-size: 17px; font-weight: 600; max-width: 60%; opacity: 0; transition: opacity .2s ease;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .bar.scrolled .bar-title, .bar.always .bar-title { opacity: 1; }
+  .back {
+    position: absolute; left: 4px; bottom: 0; height: 44px; padding: 0 8px;
+    display: flex; align-items: center; gap: 2px; color: var(--accent); font-size: 17px;
+  }
+  .back svg { width: 13px; height: 21px; fill: none; stroke: currentColor; stroke-width: 3;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .large { font-size: 34px; font-weight: 700; margin: 2px 20px 10px; letter-spacing: .01em; }
+  .list { margin-left: 20px; }
+  .row {
+    display: flex; align-items: center; gap: 12px; width: 100%;
+    min-height: 48px; padding: 6px 20px 6px 0;
+    border-bottom: .5px solid var(--sep);
+    transition: opacity .2s ease;
+  }
+  .row:active { background: rgba(255, 255, 255, .06); }
+  .row.busy { opacity: .4; }
+  .row .icon svg { width: 26px; height: 26px; fill: var(--accent); display: block; }
+  .row .chev { margin-left: auto; width: 8px; height: 14px; fill: none; stroke: var(--faint);
+    stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .text { flex: 1; min-width: 0; }
+  .t1, .t2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t1 { font-size: 17px; }
+  .t2 { font-size: 13px; color: var(--dim); margin-top: 1px; }
+  .num { width: 22px; flex: none; text-align: right; color: var(--dim);
+    font-size: 15px; font-variant-numeric: tabular-nums; }
+  .dur { flex: none; color: var(--dim); font-size: 15px; font-variant-numeric: tabular-nums; }
+  .thumb, .cover {
+    flex: none; overflow: hidden;
+    background: linear-gradient(135deg, #3a3a40, #232327);
+  }
+  .thumb { width: 48px; height: 48px; border-radius: 6px; }
+  .thumb img, .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 16px; padding: 4px 20px 20px; }
+  .card { min-width: 0; }
+  .card .cover { aspect-ratio: 1; border-radius: 8px; }
+  .card .t1 { font-size: 15px; margin-top: 7px; }
+  .card .t2 { font-size: 15px; margin-top: 0; }
+  .search { display: flex; gap: 8px; padding: 0 20px 10px; }
+  .search input {
+    flex: 1; min-width: 0; height: 36px; border: 0; border-radius: 10px; padding: 0 12px;
+    background: var(--fill); color: var(--fg); font: inherit; font-size: 17px;
+    -webkit-appearance: none; appearance: none; outline: none;
+  }
+  .chip {
+    flex: none; height: 36px; padding: 0 12px; border-radius: 18px;
+    background: var(--fill); font-size: 15px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .chip svg { width: 14px; height: 14px; fill: currentColor; }
+  .chip.on { background: var(--accent); }
+  .fav svg { width: 12px; height: 12px; fill: var(--accent); display: block; }
+  .actions { display: flex; gap: 12px; padding: 4px 20px 16px; }
+  .pill {
+    flex: 1; height: 48px; border-radius: 12px; background: var(--fill);
+    color: var(--accent); font-size: 17px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .pill svg { width: 16px; height: 16px; fill: currentColor; }
+  .pill:active { opacity: .6; }
+  .head { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 6px 20px 16px; }
+  .head .cover { width: 66%; aspect-ratio: 1; border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+  .head h2 { font-size: 20px; font-weight: 600; margin: 16px 0 2px; }
+  .head .by { font-size: 20px; color: var(--accent); }
+  .head .info { font-size: 13px; color: var(--dim); margin-top: 6px; }
+  .caption { font-size: 13px; color: var(--dim); padding: 0 20px 12px; }
+  .empty { color: var(--dim); text-align: center; padding: 40px 20px; }
+
+  /* Mini player */
+  .mini {
+    position: absolute; left: 8px; right: 8px; z-index: 5;
+    bottom: calc(env(safe-area-inset-bottom) + 8px); height: 62px; padding: 0 6px 0 8px;
+    display: flex; align-items: center; gap: 12px;
+    border-radius: 14px; background: rgba(40, 40, 44, .82);
+    -webkit-backdrop-filter: blur(24px) saturate(1.8); backdrop-filter: blur(24px) saturate(1.8);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .4);
+  }
+  .mini .thumb { width: 46px; height: 46px; }
+  .mini .t1 { font-size: 15px; }
+  .mini button { padding: 8px; border-radius: 50%; }
+  .mini button:active { background: rgba(255, 255, 255, .12); }
+  .mini button svg { width: 26px; height: 26px; fill: var(--fg); display: block; }
+  .mini .pause, .mini.playing .play { display: none; }
+  .mini.playing .pause { display: block; }
+
+  /* Now Playing */
+  .now {
+    position: absolute; inset: 0; z-index: 10; overflow: hidden; background: #1c1c1e;
+    transition: transform .38s cubic-bezier(.2, .9, .25, 1);
+  }
+  .now.closed { transform: translateY(100%); }
+  .now.dragging { transition: none; }
   .bg {
-    position: fixed; inset: -20%;
+    position: absolute; inset: -20%;
     background: center / cover no-repeat;
     filter: blur(70px) saturate(1.8) brightness(.75);
-    transition: background-image .6s ease;
   }
   .bg::after {
     content: ""; position: absolute; inset: 0;
     background: linear-gradient(to bottom, rgba(0,0,0,.05), rgba(0,0,0,.45));
   }
+  .grabber {
+    position: absolute; z-index: 1; left: 50%; transform: translateX(-50%);
+    top: calc(env(safe-area-inset-top) + 4px); width: 96px; height: 28px;
+    display: grid; place-items: center;
+  }
+  .grabber::before { content: ""; width: 38px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.45); }
   main {
     position: relative; height: 100%;
     display: flex; flex-direction: column; justify-content: center;
     gap: 3.2vh;
     max-width: 480px; margin: 0 auto;
-    padding: calc(env(safe-area-inset-top) + 4vh) 28px calc(env(safe-area-inset-bottom) + 3vh);
+    padding: calc(env(safe-area-inset-top) + 5vh) 28px calc(env(safe-area-inset-bottom) + 3vh);
   }
   .art-wrap { display: flex; justify-content: center; }
   .art {
@@ -418,22 +742,22 @@ PAGE = r"""<!DOCTYPE html>
     margin-top: 2px;
   }
   .controls { display: flex; justify-content: space-evenly; align-items: center; }
-  button {
-    border: 0; background: none; color: var(--fg); padding: 10px; border-radius: 50%;
-    display: grid; place-items: center; cursor: pointer;
+  .now main button {
+    padding: 10px; border-radius: 50%;
+    display: grid; place-items: center;
     transition: transform .12s ease, background .2s ease;
   }
-  button:active { transform: scale(.86); background: rgba(255,255,255,.12); }
-  button svg { fill: currentColor; }
+  .now main button:active { transform: scale(.86); background: rgba(255,255,255,.12); }
+  .now main button svg { fill: currentColor; }
   .skip svg { width: 44px; height: 44px; }
-  .play svg { width: 56px; height: 56px; }
+  .play-big svg { width: 56px; height: 56px; }
   #pauseIcon, .playing #playIcon { display: none; }
   .playing #pauseIcon { display: block; }
   .volume { display: flex; align-items: center; gap: 12px; }
   .volume svg { width: 18px; height: 18px; fill: var(--dim); flex: none; }
   .modes { display: flex; justify-content: space-between; padding: 0 12px; }
   .mode { color: var(--dim); position: relative; }
-  .mode svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2;
+  .now main .mode svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2;
     stroke-linecap: round; stroke-linejoin: round; }
   .mode.on { color: var(--fg); background: rgba(255,255,255,.18); }
   .mode .one {
@@ -442,13 +766,32 @@ PAGE = r"""<!DOCTYPE html>
   }
   .mode.repeat-one .one { display: block; }
   .status {
-    position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 6px);
-    text-align: center; font-size: 12px; color: var(--dim); padding: 0 20px;
+    position: absolute; z-index: 20; left: 50%; transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom) + 80px); max-width: calc(100% - 40px);
+    padding: 6px 12px; border-radius: 10px; background: rgba(0, 0, 0, .7);
+    font-size: 13px; color: var(--fg); text-align: center;
   }
+  .status:empty { display: none; }
 </style>
 </head>
 <body>
+<div class="views" id="views"></div>
+
+<div class="mini" id="mini">
+  <div class="thumb" id="miniArt"></div>
+  <div class="text"><div class="t1" id="miniTitle">Not Playing</div></div>
+  <button id="miniPlay" aria-label="Play or pause">
+    <svg class="play" viewBox="0 0 24 24"><path d="M7 5.2v13.6a1 1 0 0 0 1.52.85l10.9-6.8a1 1 0 0 0 0-1.7L8.52 4.35A1 1 0 0 0 7 5.2z"/></svg>
+    <svg class="pause" viewBox="0 0 24 24"><rect x="5.5" y="4" width="4.5" height="16" rx="1.2"/><rect x="14" y="4" width="4.5" height="16" rx="1.2"/></svg>
+  </button>
+  <button id="miniNext" aria-label="Next">
+    <svg viewBox="0 0 24 24"><path d="M2.5 7.1v9.8a.9.9 0 0 0 1.37.77L11.5 13v3.9a.9.9 0 0 0 1.37.77l8.3-4.9a.9.9 0 0 0 0-1.54l-8.3-4.9a.9.9 0 0 0-1.37.77V11L3.87 6.33A.9.9 0 0 0 2.5 7.1z"/></svg>
+  </button>
+</div>
+
+<section class="now" id="now">
 <div class="bg" id="bg"></div>
+<button class="grabber" id="close" aria-label="Show the library"></button>
 <main id="main">
   <div class="art-wrap"><div class="art" id="art">
     <svg viewBox="0 0 24 24"><path d="M9 17.5V6.2a1 1 0 0 1 .78-.98l9-2A1 1 0 0 1 20 4.2v11.3a3 3 0 1 1-2-2.83V8.45l-7 1.56v7.49A3 3 0 1 1 9 14.67z"/></svg>
@@ -465,7 +808,7 @@ PAGE = r"""<!DOCTYPE html>
     <button class="skip" id="previous" aria-label="Previous">
       <svg viewBox="0 0 24 24"><path transform="translate(24 0) scale(-1 1)" d="M2.5 7.1v9.8a.9.9 0 0 0 1.37.77L11.5 13v3.9a.9.9 0 0 0 1.37.77l8.3-4.9a.9.9 0 0 0 0-1.54l-8.3-4.9a.9.9 0 0 0-1.37.77V11L3.87 6.33A.9.9 0 0 0 2.5 7.1z"/></svg>
     </button>
-    <button class="play" id="playpause" aria-label="Play or pause">
+    <button class="play-big" id="playpause" aria-label="Play or pause">
       <svg viewBox="0 0 24 24" id="playIcon"><path d="M7 5.2v13.6a1 1 0 0 0 1.52.85l10.9-6.8a1 1 0 0 0 0-1.7L8.52 4.35A1 1 0 0 0 7 5.2z"/></svg>
       <svg viewBox="0 0 24 24" id="pauseIcon"><rect x="5.5" y="4" width="4.5" height="16" rx="1.2"/><rect x="14" y="4" width="4.5" height="16" rx="1.2"/></svg>
     </button>
@@ -488,15 +831,43 @@ PAGE = r"""<!DOCTYPE html>
     </button>
   </div>
 </main>
+</section>
 <div class="status" id="status"></div>
 <script>
 "use strict";
+const QUEUE_LIMIT = __QUEUE_LIMIT__;
 const $ = (id) => document.getElementById(id);
+
+// A Home Screen web app with a translucent status bar gets a layout viewport that is
+// short by the status bar height, so the page sizes itself to the screen instead.
+function fitStandalone() {
+  if (!navigator.standalone) {
+    return;
+  }
+  const isLandscape = matchMedia("(orientation: landscape)").matches;
+  const long = Math.max(screen.width, screen.height);
+  const short = Math.min(screen.width, screen.height);
+  document.documentElement.style.setProperty("--app-height", (isLandscape ? short : long) + "px");
+}
+fitStandalone();
+addEventListener("resize", fitStandalone);
+
 const fromHash = decodeURIComponent(location.hash.slice(1));
 if (fromHash) {
   localStorage.setItem("token", fromHash);
 }
 const token = fromHash || localStorage.getItem("token") || "";
+
+const ICONS = {
+  back: '<svg viewBox="0 0 13 21"><path d="M10.5 2 2 10.5l8.5 8.5"/></svg>',
+  chevron: '<svg class="chev" viewBox="0 0 8 14"><path d="m1 1 6 6-6 6"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M7 5.2v13.6a1 1 0 0 0 1.52.85l10.9-6.8a1 1 0 0 0 0-1.7L8.52 4.35A1 1 0 0 0 7 5.2z"/></svg>',
+  playlists: '<svg viewBox="0 0 24 24"><path d="M3 5h13v2H3zm0 5h13v2H3zm0 5h8v2H3zm15-6v7.2a2.6 2.6 0 1 0 2 2.5V11h3V9z"/></svg>',
+  artists: '<svg viewBox="0 0 24 24"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5z"/></svg>',
+  albums: '<svg viewBox="0 0 24 24"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm7 4.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zm0 3.3a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z"/></svg>',
+  star: '<svg viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>',
+  songs: '<svg viewBox="0 0 24 24"><path d="M9 17.5V6.2a1 1 0 0 1 .78-.98l9-2A1 1 0 0 1 20 4.2v11.3a3 3 0 1 1-2-2.83V8.45l-7 1.56v7.49A3 3 0 1 1 9 14.67z"/></svg>',
+};
 
 let state = null;
 let stateAt = 0;
@@ -508,6 +879,17 @@ let volumeTimer = null;
 
 function setStatus(text) {
   $("status").textContent = text;
+}
+
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) {
+    e.className = className;
+  }
+  if (text !== undefined) {
+    e.textContent = text;
+  }
+  return e;
 }
 
 async function api(method, path, value) {
@@ -529,11 +911,13 @@ function formatTime(seconds) {
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 }
 
-function setRange(el, value, max) {
-  el.max = max;
-  el.value = value;
-  el.style.setProperty("--pct", (max > 0 ? (value / max) * 100 : 0) + "%");
+function setRange(input, value, max) {
+  input.max = max;
+  input.value = value;
+  input.style.setProperty("--pct", (max > 0 ? (value / max) * 100 : 0) + "%");
 }
+
+// ---- Now Playing ----
 
 function currentPosition() {
   if (!state || !state.track) {
@@ -549,6 +933,19 @@ function renderTime(position) {
   $("remaining").textContent = "-" + formatTime(duration - position);
 }
 
+function showArtwork(url) {
+  for (const box of [$("art"), $("miniArt")]) {
+    box.querySelector("img")?.remove();
+    if (url) {
+      const img = new Image();
+      img.src = url;
+      img.alt = "";
+      box.prepend(img);
+    }
+  }
+  $("bg").style.backgroundImage = url ? "url(" + url + ")" : "";
+}
+
 async function loadArtwork(id) {
   const res = await api("GET", "/api/artwork?id=" + encodeURIComponent(id));
   if (id !== trackId) {
@@ -558,25 +955,20 @@ async function loadArtwork(id) {
     URL.revokeObjectURL(artUrl);
     artUrl = null;
   }
-  const art = $("art");
-  art.querySelector("img")?.remove();
-  if (res.status === 404) {
-    $("bg").style.backgroundImage = "";
-    return;
+  if (res.status !== 404) {
+    artUrl = URL.createObjectURL(await res.blob());
   }
-  artUrl = URL.createObjectURL(await res.blob());
-  const img = new Image();
-  img.src = artUrl;
-  img.alt = "";
-  art.prepend(img);
-  $("bg").style.backgroundImage = "url(" + artUrl + ")";
+  showArtwork(artUrl);
 }
 
 function render() {
   const isPlaying = state.running && state.state === "playing";
   $("main").classList.toggle("playing", isPlaying);
+  $("mini").classList.toggle("playing", isPlaying);
   const track = state.track;
-  $("title").textContent = !state.running ? "Music Is Not Running" : track ? track.name : "Not Playing";
+  const title = !state.running ? "Music Is Not Running" : track ? track.name : "Not Playing";
+  $("title").textContent = title;
+  $("miniTitle").textContent = title;
   $("artist").textContent = track ? [track.artist, track.album].filter(Boolean).join(" - ") : " ";
   document.title = track ? track.name + " - Mac Music" : "Mac Music";
   if (!isVolumeHeld && state.running) {
@@ -586,14 +978,14 @@ function render() {
   $("repeat").classList.toggle("on", state.repeat === "all" || state.repeat === "one");
   $("repeat").classList.toggle("repeat-one", state.repeat === "one");
   const id = track ? track.id : null;
-  if (id !== trackId) {
-    trackId = id;
-    if (id) {
-      loadArtwork(id).catch((e) => setStatus(e.message));
-    } else {
-      $("art").querySelector("img")?.remove();
-      $("bg").style.backgroundImage = "";
-    }
+  if (id === trackId) {
+    return;
+  }
+  trackId = id;
+  if (id) {
+    loadArtwork(id).catch((e) => setStatus(e.message));
+  } else {
+    showArtwork(null);
   }
 }
 
@@ -627,7 +1019,7 @@ async function send(action, value) {
   await poll();
 }
 
-$("playpause").addEventListener("click", () => {
+function togglePlay() {
   if (state && state.track) {
     state.position = currentPosition();
     stateAt = performance.now();
@@ -635,7 +1027,9 @@ $("playpause").addEventListener("click", () => {
     render();
   }
   send("playpause");
-});
+}
+
+$("playpause").addEventListener("click", togglePlay);
 $("next").addEventListener("click", () => send("next"));
 $("previous").addEventListener("click", () => send("previous"));
 $("shuffle").addEventListener("click", () => send("shuffle", !(state && state.shuffle)));
@@ -678,10 +1072,503 @@ volume.addEventListener("change", async () => {
   isVolumeHeld = false;
 });
 
+// ---- Sheet ----
+
+const now = $("now");
+function setSheetOpen(isOpen) {
+  now.classList.toggle("closed", !isOpen);
+}
+$("close").addEventListener("click", () => setSheetOpen(false));
+$("mini").addEventListener("click", (e) => {
+  if (!e.target.closest("button")) {
+    setSheetOpen(true);
+  }
+});
+$("miniPlay").addEventListener("click", togglePlay);
+$("miniNext").addEventListener("click", () => send("next"));
+
+let dragStart = null;
+now.addEventListener("touchstart", (e) => {
+  dragStart = e.target.closest("input") ? null : e.touches[0].clientY;
+}, { passive: true });
+now.addEventListener("touchmove", (e) => {
+  if (dragStart === null) {
+    return;
+  }
+  const dy = Math.max(0, e.touches[0].clientY - dragStart);
+  now.classList.add("dragging");
+  now.style.transform = "translateY(" + dy + "px)";
+}, { passive: true });
+now.addEventListener("touchend", (e) => {
+  if (dragStart === null) {
+    return;
+  }
+  const dy = e.changedTouches[0].clientY - dragStart;
+  dragStart = null;
+  now.classList.remove("dragging");
+  now.style.transform = "";
+  if (dy > 110) {
+    setSheetOpen(false);
+  }
+});
+
+// ---- Library data ----
+
+const collate = new Intl.Collator(undefined, { sensitivity: "base", numeric: true }).compare;
+const fold = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+function toTrack([id, name, artist, albumArtist, album, disc, number, duration, year, favorited, albumFavorited]) {
+  return { id, name, artist, albumArtist, album, disc, number, duration, year, favorited, albumFavorited };
+}
+
+function buildLibrary(raw) {
+  const tracks = raw.tracks.map(toTrack);
+  const albums = new Map();
+  for (const t of tracks) {
+    const artist = t.albumArtist || t.artist || "Unknown Artist";
+    const key = artist + "\n" + t.album;
+    if (!albums.has(key)) {
+      albums.set(key, { title: t.album || "Unknown Album", artist, year: 0, tracks: [] });
+    }
+    const album = albums.get(key);
+    album.tracks.push(t);
+    album.year = Math.max(album.year, t.year || 0);
+    album.favorited = album.favorited || t.albumFavorited;
+    t.search = fold([t.name, t.artist, t.album].join(" "));
+  }
+  const albumList = [...albums.values()].sort((a, b) => collate(a.title, b.title));
+  const artists = new Map();
+  for (const album of albumList) {
+    album.tracks.sort((a, b) => a.disc - b.disc || a.number - b.number);
+    album.coverId = album.tracks[0].id;
+    album.search = fold(album.title + " " + album.artist);
+    for (const t of album.tracks) {
+      t.coverId = album.coverId;
+    }
+    if (!artists.has(album.artist)) {
+      artists.set(album.artist, { name: album.artist, albums: [], search: fold(album.artist) });
+    }
+    artists.get(album.artist).albums.push(album);
+  }
+  for (const artist of artists.values()) {
+    artist.albums.sort((a, b) => b.year - a.year || collate(a.title, b.title));
+  }
+  return {
+    tracks: tracks.sort((a, b) => collate(a.name, b.name)),
+    byId: new Map(tracks.map((t) => [t.id, t])),
+    albums: albumList,
+    artists: [...artists.values()].sort((a, b) => collate(a.name, b.name)),
+    playlists: raw.playlists,
+  };
+}
+
+let libraryPromise = null;
+function loadLibrary() {
+  if (!libraryPromise) {
+    libraryPromise = api("GET", "/api/library")
+      .then((res) => res.json())
+      .then(buildLibrary)
+      .catch((e) => {
+        libraryPromise = null;
+        throw e;
+      });
+  }
+  return libraryPromise;
+}
+
+// ---- Covers ----
+
+const coverUrls = new Map();
+const coverQueue = [];
+let coversActive = 0;
+
+function loadCover(id) {
+  if (!coverUrls.has(id)) {
+    coverUrls.set(id, new Promise((resolve) => coverQueue.push({ id, resolve })));
+    pumpCovers();
+  }
+  return coverUrls.get(id);
+}
+
+async function fetchCover(id) {
+  const res = await api("GET", "/api/cover?id=" + id);
+  return res.status === 404 ? null : URL.createObjectURL(await res.blob());
+}
+
+// Last in, first out: after a fast scroll, the covers on screen load first.
+function pumpCovers() {
+  while (coversActive < 4 && coverQueue.length) {
+    const { id, resolve } = coverQueue.pop();
+    coversActive++;
+    fetchCover(id)
+      .then(resolve, (e) => {
+        coverUrls.delete(id);
+        setStatus(e.message);
+        resolve(null);
+      })
+      .finally(() => {
+        coversActive--;
+        pumpCovers();
+      });
+  }
+}
+
+const coverObserver = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) {
+      continue;
+    }
+    const box = entry.target;
+    coverObserver.unobserve(box);
+    loadCover(box.dataset.cover).then((url) => {
+      if (url) {
+        const img = new Image();
+        img.src = url;
+        img.alt = "";
+        box.append(img);
+      }
+    });
+  }
+}, { rootMargin: "300px" });
+
+function cover(className, id) {
+  const box = el("div", className);
+  if (id) {
+    box.dataset.cover = id;
+    coverObserver.observe(box);
+  }
+  return box;
+}
+
+// ---- Library views ----
+
+const stack = [];
+
+function makeView(title, backLabel, hasLargeTitle = true) {
+  const root = el("section", "view");
+  const bar = el("header", "bar");
+  if (backLabel) {
+    const back = el("button", "back");
+    back.innerHTML = ICONS.back;
+    back.append(el("span", "", backLabel));
+    back.addEventListener("click", () => history.back());
+    bar.append(back);
+  }
+  bar.append(el("div", "bar-title", title));
+  const body = el("div", "body");
+  root.append(bar, body);
+  if (hasLargeTitle) {
+    const large = el("h1", "large", title);
+    body.append(large);
+    new IntersectionObserver(([entry]) => bar.classList.toggle("scrolled", !entry.isIntersecting), {
+      root, rootMargin: "-60px 0px 0px 0px",
+    }).observe(large);
+  } else {
+    root.addEventListener("scroll", () => bar.classList.toggle("scrolled", root.scrollTop > 8), { passive: true });
+  }
+  return { root, body, bar, title };
+}
+
+function push(view) {
+  stack.at(-1)?.root.classList.add("off");
+  stack.push(view);
+  $("views").append(view.root);
+  if (stack.length > 1) {
+    history.pushState({ depth: stack.length }, "");
+  }
+}
+
+addEventListener("popstate", () => {
+  if (stack.length < 2) {
+    return;
+  }
+  stack.pop().root.remove();
+  const top = stack.at(-1);
+  top.root.classList.remove("off");
+  top.refresh?.();
+});
+
+function textBox(t1, t2) {
+  const box = el("div", "text");
+  box.append(el("div", "t1", t1));
+  if (t2) {
+    box.append(el("div", "t2", t2));
+  }
+  return box;
+}
+
+function navRow(lead, t1, t2, onTap) {
+  const row = el("button", "row");
+  row.append(lead, textBox(t1, t2));
+  row.insertAdjacentHTML("beforeend", ICONS.chevron);
+  row.addEventListener("click", onTap);
+  return row;
+}
+
+function iconLead(name) {
+  const box = el("span", "icon");
+  box.innerHTML = ICONS[name];
+  return box;
+}
+
+function trackRow(lead, t1, t2, duration, onTap, isFavorite = false) {
+  const row = el("button", "row");
+  row.append(lead, textBox(t1, t2));
+  if (isFavorite) {
+    const star = el("span", "fav");
+    star.innerHTML = ICONS.star;
+    row.append(star);
+  }
+  row.append(el("span", "dur", formatTime(duration)));
+  row.addEventListener("click", () => onTap(row));
+  return row;
+}
+
+function songRow(track, onTap) {
+  return trackRow(cover("thumb", track.coverId), track.name, track.artist, track.duration, onTap, track.favorited);
+}
+
+function playButton(onTap) {
+  const box = el("div", "actions");
+  const button = el("button", "pill");
+  button.innerHTML = ICONS.play;
+  button.append("Play");
+  button.addEventListener("click", () => onTap(button));
+  box.append(button);
+  return box;
+}
+
+let favoritesOnly = localStorage.getItem("favoritesOnly") === "1";
+
+// A search box, a Favorites chip, or both. onChange runs when either changes.
+// The chip state is shared by every view and kept between visits.
+function filterControls(placeholder, hasFavorites, onChange) {
+  const box = el("div", "search");
+  let words = [];
+  if (placeholder) {
+    const input = el("input");
+    input.type = "search";
+    input.placeholder = placeholder;
+    input.autocomplete = "off";
+    input.setAttribute("autocorrect", "off");
+    input.setAttribute("autocapitalize", "off");
+    let timer = null;
+    input.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        words = fold(input.value).split(/\s+/).filter(Boolean);
+        onChange();
+      }, 120);
+    });
+    box.append(input);
+  }
+  const chip = el("button", "chip");
+  const sync = () => chip.classList.toggle("on", favoritesOnly);
+  if (hasFavorites) {
+    chip.innerHTML = ICONS.star;
+    chip.append("Favorites");
+    chip.addEventListener("click", () => {
+      favoritesOnly = !favoritesOnly;
+      localStorage.setItem("favoritesOnly", favoritesOnly ? "1" : "0");
+      sync();
+      onChange();
+    });
+    box.append(chip);
+  }
+  sync();
+  return {
+    box,
+    words: () => words,
+    isCurrent: () => chip.classList.contains("on") === favoritesOnly,
+    sync,
+  };
+}
+
+// After a back navigation, a view whose chip is out of date filters again.
+function addFilter(view, controls, apply) {
+  view.body.append(controls.box);
+  view.refresh = () => {
+    if (!controls.isCurrent()) {
+      controls.sync();
+      apply();
+    }
+  };
+}
+
+function listOrEmpty(items, emptyText) {
+  return items.length ? items : [el("div", "empty", emptyText)];
+}
+
+const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+const hasWords = (words, haystack) => words.every((w) => haystack.includes(w));
+
+async function play(value, busyEl) {
+  busyEl?.classList.add("busy");
+  try {
+    await api("POST", "/api/play", value);
+  } catch (e) {
+    setStatus(e.message);
+  }
+  busyEl?.classList.remove("busy");
+  await poll();
+}
+
+function playTracks(tracks, start, busyEl) {
+  play({ tracks: tracks.slice(start, start + QUEUE_LIMIT).map((t) => t.id) }, busyEl);
+}
+
+function open(makeNext) {
+  return async () => {
+    try {
+      push(await makeNext());
+    } catch (e) {
+      setStatus(e.message);
+    }
+  };
+}
+
+function viewRoot() {
+  const v = makeView("Library");
+  const list = el("div", "list");
+  list.append(
+    navRow(iconLead("playlists"), "Playlists", "", open(viewPlaylists)),
+    navRow(iconLead("artists"), "Artists", "", open(viewArtists)),
+    navRow(iconLead("albums"), "Albums", "", open(viewAlbums)),
+    navRow(iconLead("songs"), "Songs", "", open(viewSongs)),
+  );
+  v.body.append(list);
+  return v;
+}
+
+async function viewPlaylists() {
+  const library = await loadLibrary();
+  const v = makeView("Playlists", "Library");
+  const list = el("div", "list");
+  const apply = () => {
+    const shown = library.playlists.filter((p) => !favoritesOnly || p.favorited);
+    list.replaceChildren(...listOrEmpty(shown.map((p) =>
+      navRow(iconLead("playlists"), p.name, plural(p.count, "song"), open(() => viewPlaylist(p)))),
+    "No favorite playlists"));
+  };
+  addFilter(v, filterControls(null, true, apply), apply);
+  v.body.append(list);
+  apply();
+  return v;
+}
+
+async function viewPlaylist(playlist) {
+  const [library, rows] = await Promise.all([
+    loadLibrary(),
+    api("GET", "/api/playlist?id=" + playlist.id).then((res) => res.json()),
+  ]);
+  const tracks = rows.map(toTrack);
+  const v = makeView(playlist.name, "Playlists");
+  const minutes = Math.round(tracks.reduce((sum, t) => sum + t.duration, 0) / 60);
+  v.body.append(el("div", "caption", plural(tracks.length, "song") + ", " + plural(minutes, "minute")));
+  v.body.append(playButton((b) => play({ playlist: playlist.id, index: 0 }, b)));
+  if (playlist.subscription) {
+    v.body.append(el("div", "caption", "An Apple Music playlist plays from its first song."));
+  }
+  const list = el("div", "list");
+  tracks.forEach((t, i) => {
+    const coverId = library.byId.get(t.id)?.coverId;
+    list.append(trackRow(cover("thumb", coverId), t.name, t.artist, t.duration,
+      (row) => play({ playlist: playlist.id, index: i }, row), t.favorited));
+  });
+  v.body.append(list);
+  return v;
+}
+
+async function viewArtists() {
+  const library = await loadLibrary();
+  const v = makeView("Artists", "Library");
+  const list = el("div", "list");
+  const apply = () => {
+    const shown = library.artists.filter((a) => hasWords(controls.words(), a.search));
+    list.replaceChildren(...listOrEmpty(shown.map((a) =>
+      navRow(cover("thumb", a.albums[0].coverId), a.name, plural(a.albums.length, "album"), open(() => viewArtist(a)))),
+    "No artists"));
+  };
+  const controls = filterControls("Search artists", false, apply);
+  addFilter(v, controls, apply);
+  v.body.append(list);
+  apply();
+  return v;
+}
+
+function viewArtist(artist) {
+  const v = makeView(artist.name, "Artists");
+  const tracks = artist.albums.flatMap((a) => a.tracks);
+  v.body.append(playButton((b) => playTracks(tracks, 0, b)));
+  v.body.append(albumGrid(artist.albums, artist.name));
+  return v;
+}
+
+function albumGrid(albums, backLabel) {
+  const grid = el("div", "grid");
+  grid.replaceChildren(...albums.map((a) => {
+    const card = el("button", "card");
+    card.append(cover("cover", a.coverId), el("div", "t1", a.title), el("div", "t2", a.artist));
+    card.addEventListener("click", open(() => viewAlbum(a, backLabel)));
+    return card;
+  }));
+  return grid;
+}
+
+async function viewAlbums() {
+  const library = await loadLibrary();
+  const v = makeView("Albums", "Library");
+  const box = el("div");
+  const apply = () => {
+    const shown = library.albums.filter((a) => (!favoritesOnly || a.favorited) && hasWords(controls.words(), a.search));
+    box.replaceChildren(shown.length ? albumGrid(shown, "Albums") : el("div", "empty", "No albums"));
+  };
+  const controls = filterControls("Search albums", true, apply);
+  addFilter(v, controls, apply);
+  v.body.append(box);
+  apply();
+  return v;
+}
+
+function viewAlbum(album, backLabel) {
+  const v = makeView(album.title, backLabel, false);
+  const head = el("div", "head");
+  const info = [album.year || "", plural(album.tracks.length, "song")].filter(Boolean).join(" - ");
+  head.append(cover("cover", album.coverId), el("h2", "", album.title), el("div", "by", album.artist), el("div", "info", info));
+  v.body.append(head, playButton((b) => playTracks(album.tracks, 0, b)));
+  const list = el("div", "list");
+  album.tracks.forEach((t, i) => {
+    const byline = t.artist !== album.artist ? t.artist : "";
+    list.append(trackRow(el("span", "num", String(t.number || "")), t.name, byline, t.duration,
+      (row) => playTracks(album.tracks, i, row), t.favorited));
+  });
+  v.body.append(list);
+  return v;
+}
+
+async function viewSongs() {
+  const library = await loadLibrary();
+  const v = makeView("Songs", "Library");
+  const list = el("div", "list");
+  const apply = () => {
+    const shown = library.tracks.filter((t) => (!favoritesOnly || t.favorited) && hasWords(controls.words(), t.search));
+    list.replaceChildren(...listOrEmpty(shown.map((t, i) => songRow(t, (row) => playTracks(shown, i, row))), "No songs"));
+  };
+  const controls = filterControls("Search songs", true, apply);
+  addFilter(v, controls, apply);
+  v.body.append(list);
+  apply();
+  return v;
+}
+
+// ---- Start ----
+
+push(viewRoot());
 if (!token) {
   setStatus("Open the link that musicremote printed on the Mac.");
 } else {
   poll();
+  loadLibrary().catch((e) => setStatus(e.message));
   setInterval(() => {
     if (!document.hidden) {
       poll();
