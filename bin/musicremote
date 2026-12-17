@@ -548,6 +548,8 @@ PAGE = r"""<!DOCTYPE html>
     --fill: rgba(118, 118, 128, .24);
     --accent: #fa2d48;
     --track: rgba(255, 255, 255, .22);
+    /* iOS blurs the top edge of a Home Screen web app, so controls start below it. */
+    --top: calc(env(safe-area-inset-top) + 20px);
     color-scheme: dark;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -574,7 +576,7 @@ PAGE = r"""<!DOCTYPE html>
   .view.off { display: none; }
   .bar {
     position: sticky; top: 0; z-index: 2;
-    height: calc(env(safe-area-inset-top) + 44px); padding-top: env(safe-area-inset-top);
+    height: calc(var(--top) + 44px); padding-top: var(--top);
     display: flex; align-items: center; justify-content: center;
     border-bottom: .5px solid transparent;
     transition: background .2s ease, border-color .2s ease;
@@ -690,7 +692,7 @@ PAGE = r"""<!DOCTYPE html>
   }
   .grabber {
     position: absolute; z-index: 1; left: 50%; transform: translateX(-50%);
-    top: calc(env(safe-area-inset-top) + 4px); width: 96px; height: 28px;
+    top: calc(var(--top) + 4px); width: 96px; height: 28px;
     display: grid; place-items: center;
   }
   .grabber::before { content: ""; width: 38px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.45); }
@@ -699,7 +701,7 @@ PAGE = r"""<!DOCTYPE html>
     display: flex; flex-direction: column; justify-content: center;
     gap: 3.2vh;
     max-width: 480px; margin: 0 auto;
-    padding: calc(env(safe-area-inset-top) + 5vh) 28px calc(env(safe-area-inset-bottom) + 3vh);
+    padding: calc(var(--top) + 5vh) 28px calc(env(safe-area-inset-bottom) + 3vh);
   }
   .art-wrap { display: flex; justify-content: center; }
   .art {
