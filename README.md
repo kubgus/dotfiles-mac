@@ -76,6 +76,14 @@ SPDisplaysDataType` takes 0.24 s and marks the built-in display
 `spdisplays_internal`, so a check on each lid close would be cheap. `ioreg` is no
 use: it reports `"external" = Yes` with no display connected.
 
+**`musicremote` opens a port to the network while it runs.** Every request needs
+the token that its printed link carries in the `#` fragment, and the API takes only
+a fixed list of validated actions, so whoever has the link can steer Music and
+nothing else. To play on from a tapped track it fills the playlist "Music Remote"
+in the folder "Tools", which iCloud syncs: Music cannot keep one playlist out of
+the sync, and scripts cannot reach Up Next. Accepted on 2026-12-17. The script's
+docstring holds the full threat model.
+
 **`config/` is opt-in.** `.gitignore` ignores `config/*` and whitelists the
 directories worth keeping. `~/.config` is one symlink to the whole directory,
 so anything not whitelisted still works locally, it just isn't tracked.
