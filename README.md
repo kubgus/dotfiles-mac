@@ -68,6 +68,14 @@ already running as the user can still reach root through `nosleep`, which the us
 can edit and root runs. A run killed with the lid shut leaves Low Power Mode on for
 battery, and the next run saves that as the setting to restore.
 
+**`nosleep` does not know about an external display.** With a display, power and a
+closed lid, macOS stays awake for desk use without `nosleep`. A lid close under
+`nosleep` still turns every display off and locks the screen, which ends that use.
+So stop `nosleep` before you connect a display. `system_profiler
+SPDisplaysDataType` takes 0.24 s and marks the built-in display
+`spdisplays_internal`, so a check on each lid close would be cheap. `ioreg` is no
+use: it reports `"external" = Yes` with no display connected.
+
 **`config/` is opt-in.** `.gitignore` ignores `config/*` and whitelists the
 directories worth keeping. `~/.config` is one symlink to the whole directory,
 so anything not whitelisted still works locally, it just isn't tracked.
