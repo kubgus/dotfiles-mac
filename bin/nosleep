@@ -246,6 +246,11 @@ printf '\033[31m' || true
 log "Sleep disabled. Ctrl-C (or close this terminal) to re-enable."
 printf '\033[0m' || true
 
+# Without it, a run that is killed or frozen leaves sleep disabled. Nothing else needs it.
+if ! launchctl print system/com.kubgus.nosleep-watchdog >/dev/null 2>&1; then
+    log "Watchdog not loaded: if this run dies, sleep stays disabled. Run ./_setup.sh daemons in the dotfiles." >&2
+fi
+
 # Read once per tick by read_state.
 power_status=""
 charge=""
