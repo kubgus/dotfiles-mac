@@ -35,7 +35,7 @@ rex.action{
     local created, create_err = rex.call("session.create", {
       label = LABEL,
       initial_windows = {
-        shell_tab("music", "musicremote"),
+        shell_tab("musicremote", "musicremote"),
         shell_tab("nosleep", "nosleep"),
       },
     })
