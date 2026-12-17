@@ -34,10 +34,17 @@ of actions and validates each value, and values reach osascript as arguments,
 never as script text. The token lives in $XDG_STATE_HOME/musicremote/token
 (default ~/.local/state); delete the file to make a new one, which breaks every
 saved link. Cover thumbnails are cached in $XDG_CACHE_HOME/musicremote.
+
+Every action - play, pause, skip, seek, volume, shuffle, repeat - is logged to
+the terminal with the address it came from, failed ones included. So is a
+refused token, at most once a minute per address, because a page with an old
+link retries every second. Reads, such as the state the page polls, covers and
+the library, are not logged. The log is not kept in a file.
 """
 
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -46,6 +53,8 @@ import socketserver
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -170,7 +179,7 @@ function run(argv) {
         const start = Number(args[1]);
         if (start === 0 || source.class() === 'subscriptionPlaylist') {
             m.play(source);
-            return;
+            return `"${source.name()}" from the start`;
         }
         const helper = findHelper(m, folderName, name);
         m.delete(helper.tracks);
@@ -180,15 +189,17 @@ function run(argv) {
             m.duplicate(ts[i], {to: helper});
         }
         m.play(helper);
-        return;
+        return `"${source.name()}" from "${ts[start].name()}"`;
     }
     const helper = findHelper(m, folderName, name);
     m.delete(helper.tracks);
     const library = m.libraryPlaylists[0];
-    for (const id of args) {
-        m.duplicate(library.tracks.whose({persistentID: id})[0], {to: helper});
+    const tracks = args.map((id) => library.tracks.whose({persistentID: id})[0]);
+    for (const t of tracks) {
+        m.duplicate(t, {to: helper});
     }
     m.play(helper);
+    return `"${tracks[0].name()}" and ${tracks.length - 1} more`;
 }
 """
 
@@ -361,6 +372,25 @@ ACTIONS = {
 }
 
 
+log = logging.getLogger(PROG)
+
+
+def setup_log():
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(logging.Formatter("[%(asctime)s] %(message)s", "%Y-%m-%d %H:%M:%S"))
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+
+
+def describe_action(action, args):
+    if not args:
+        return action
+    if action == "seek":
+        seconds = int(float(args[0]))
+        return f"seek to {seconds // 60}:{seconds % 60:02d}"
+    return f"{action} {args[0]}"
+
+
 def load_token():
     path = xdg_dir("XDG_STATE_HOME", ".local/state") / "token"
     try:
@@ -376,6 +406,8 @@ def load_token():
 class Handler(BaseHTTPRequestHandler):
     server_version = PROG
     token = ""
+    refused_at = {}  # client address -> monotonic time of its last logged refusal
+    refused_lock = threading.Lock()
 
     def log_message(self, format, *args):
         pass
@@ -404,6 +436,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "not found"})
             return
         if not self.is_authorized():
+            self.log_refused()
             self.send_json(401, {"error": "missing or wrong token"})
             return
         try:
@@ -437,14 +470,36 @@ class Handler(BaseHTTPRequestHandler):
         self.send_body(200, "image/jpeg", cover, cache="private, max-age=86400")
 
     def post_action(self, action):
+        try:
+            description = self.run_action(action)
+        except (ValueError, AppleScriptError) as e:
+            log.info(f"{self.client()} {action} failed: {e}")
+            raise
+        log.info(f"{self.client()} {description}")
+        self.send_json(200, {"ok": True})
+
+    def run_action(self, action):
+        """Run the action and return how the log describes it."""
         parse = ACTIONS[action]
         args = [] if parse is None else parse(self.read_value())
         if action == "play":
-            run_osascript("JavaScript", PLAY_SCRIPT, HELPER_FOLDER, HELPER_PLAYLIST,
-                          str(QUEUE_LIMIT), *args, timeout=SLOW_TIMEOUT)
-        else:
-            run_osascript("JavaScript", ACTION_SCRIPT, action, *args)
-        self.send_json(200, {"ok": True})
+            played = run_osascript("JavaScript", PLAY_SCRIPT, HELPER_FOLDER, HELPER_PLAYLIST,
+                                   str(QUEUE_LIMIT), *args, timeout=SLOW_TIMEOUT)
+            return f"play {played}"
+        run_osascript("JavaScript", ACTION_SCRIPT, action, *args)
+        return describe_action(action, args)
+
+    def log_refused(self):
+        address, now = self.client(), time.monotonic()
+        with self.refused_lock:
+            last = self.refused_at.get(address)
+            if last is not None and now - last < 60:
+                return
+            self.refused_at[address] = now
+        log.info(f"{address} refused: missing or wrong token")
+
+    def client(self):
+        return self.client_address[0].removeprefix("::ffff:")
 
     def read_value(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -513,6 +568,7 @@ def main(args):
     if args:
         usage()
         return 0 if args[0] in ("-h", "--help") else 2
+    setup_log()
     Handler.token = load_token()
     try:
         server = Server(("::", PORT), Handler)
@@ -522,9 +578,13 @@ def main(args):
     print("Open one of these on the phone:")
     for name in list_addresses():
         print(f"  http://{name}:{PORT}/#{Handler.token}")
-    print("Ctrl-C stops it.", flush=True)
+    log.info(f"Listening on port {PORT}. Ctrl-C stops it.")
     with server:
-        server.serve_forever()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            log.info("Stopped.")
+            raise
     return 0
 
 
