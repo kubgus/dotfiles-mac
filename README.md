@@ -81,8 +81,13 @@ the token that its printed link carries in the `#` fragment, and the API takes o
 a fixed list of validated actions, so whoever has the link can steer Music and
 nothing else. To play on from a tapped track it fills the playlist "Music Remote"
 in the folder "Tools", which iCloud syncs: Music cannot keep one playlist out of
-the sync, and scripts cannot reach Up Next. Accepted on 2026-12-17. The script's
-docstring holds the full threat model.
+the sync, and scripts cannot reach Up Next. Accepted on 2026-12-17. The same
+playlist is the queue, so the queue shows on the phone and Play Next works for
+library songs. The Apple Music search sends each term from the Mac to Apple's
+iTunes Search API, and a song from it plays or queues only through the shortcut
+"Music Remote", built by hand in Shortcuts: no script interface reaches the
+catalog. Its Up Next songs do not show in the queue. Accepted on 2026-12-18. The
+script's docstring holds the full threat model and the shortcut's input.
 
 **`config/` is opt-in.** `.gitignore` ignores `config/*` and whitelists the
 directories worth keeping. `~/.config` is one symlink to the whole directory,

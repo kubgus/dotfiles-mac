@@ -24,22 +24,41 @@ scripts cannot reach Up Next, the only queue that does not sync. Accepted on
 2026-12-17. An Apple Music playlist that is not in the library always
 plays from its start: Music drops its tracks from another playlist.
 
+The queue is that same playlist, while Music plays from it. Play Next and Add
+to Queue copy library songs into it; when Music plays from elsewhere, an add
+refills it with the current song, the new songs and what followed in a user
+playlist, then plays it from the same position, so the current song restarts
+for a moment. An add turns shuffle off, because Music plays a shuffled
+playlist in its own order. A jump drops the songs before the target.
+
+The Apple Music search sends the term from the Mac to the public iTunes Search
+API, storefront "sk". A song from it plays, joins Up Next or joins the library
+through the shortcut "Music Remote", because no script interface reaches the
+catalog; scripts cannot read Up Next, so the queue does not show those songs.
+The shortcut gets a JSON file: {"mode": "now" | "next" | "last" | "library",
+"id", "name", "artist", "album", "url"}, where id is the catalog track ID and
+url its music.apple.com link. Build it once in the Shortcuts app.
+
 Threat model: the port is open to every device on every network the Mac is on
 while this runs, over plain HTTP. The page itself holds nothing; every API call
 needs a token, which the link carries in its #fragment, so a browser never
 sends it as part of a URL. Whoever has the link, or can read the traffic on
 the network, can read the library, play from it, skip, seek and change the
-volume - and rewrite "Music Remote", nothing more. The API takes a fixed list
-of actions and validates each value, and values reach osascript as arguments,
-never as script text. The token lives in $XDG_STATE_HOME/musicremote/token
-(default ~/.local/state); delete the file to make a new one, which breaks every
-saved link. Cover thumbnails are cached in $XDG_CACHE_HOME/musicremote.
+volume, rewrite "Music Remote", search Apple Music from the Mac, and play,
+queue or add to the library a song from such a search - nothing more. The API
+takes a fixed list of actions and validates each value, and values reach
+osascript as arguments, never as script text. The shortcut gets only songs
+that a search of this run returned, never text from the page. The token lives
+in $XDG_STATE_HOME/musicremote/token (default ~/.local/state); delete the file
+to make a new one, which breaks every saved link. Cover thumbnails are cached
+in $XDG_CACHE_HOME/musicremote.
 
-Every action - play, pause, skip, seek, volume, shuffle, repeat - is logged to
-the terminal with the address it came from, failed ones included. So is a
-refused token, at most once a minute per address, because a page with an old
-link retries every second. Reads, such as the state the page polls, covers and
-the library, are not logged. The log is not kept in a file.
+Every action - play, pause, skip, seek, volume, shuffle, repeat, queue, a
+catalog song - is logged to the terminal with the address it came from, failed
+ones included. So is a refused token, at most once a minute per address,
+because a page with an old link retries every second. Reads, such as the state
+the page polls, covers, the library, the queue and searches, are not logged.
+The log is not kept in a file.
 """
 
 import hmac
@@ -57,15 +76,27 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import Request, urlopen
 
 PORT = 7380
 TIMEOUT = 5  # seconds; a pending consent prompt on the Mac blocks osascript
 SLOW_TIMEOUT = 30  # a full library read, or a queue of QUEUE_LIMIT copies
 MAX_BODY = 8192
 QUEUE_LIMIT = 100  # tracks copied into the helper playlist, about 20 ms each
+QUEUE_MAX = 500  # tracks in the queue; a Play Next copies every track behind the new ones
 COVER_SIZE = 300  # pixels, the longer side of a cover thumbnail
 PERSISTENT_ID = re.compile(r"[0-9A-F]{16}")
+CATALOG_ID = re.compile(r"[0-9]{1,20}")
+CATALOG_URL = "https://itunes.apple.com/search"
+CATALOG_COUNTRY = "sk"
+CATALOG_LIMIT = 50  # songs a search returns
+CATALOG_KEEP = 2000  # songs from earlier searches that the shortcut can still get
+CATALOG_TIMEOUT = 10
+CATALOG_MODES = ("now", "next", "last", "library")
+CATALOG_SHORTCUT = "Music Remote"
+ARTWORK_URL = re.compile(r"https://[a-z0-9-]+\.mzstatic\.com/[^\s\"'()<>]+/100x100bb\.jpg")
+MAX_TERM = 200
 
 PROG = os.path.basename(sys.argv[0]) or "musicremote"
 
@@ -118,7 +149,7 @@ function run(argv) {
 # A track row: id, name, artist, album artist, album, disc, number, seconds, year,
 # song favorited, album favorited.
 # A bulk property read fails on an empty list, hence the length check.
-LIBRARY_SCRIPT = """
+ROWS_JS = """
 function rows(ts) {
     if (ts.length === 0) {
         return [];
@@ -130,7 +161,9 @@ function rows(ts) {
     return id.map((x, i) => [x, name[i], artist[i], albumArtist[i], album[i],
         disc[i], number[i], Math.round(duration[i] || 0), year[i], favorited[i], albumFavorited[i]]);
 }
+"""
 
+LIBRARY_SCRIPT = ROWS_JS + """
 function run(argv) {
     const m = Application('Music');
     if (argv[0] === 'playlist') {
@@ -152,7 +185,7 @@ function run(argv) {
 }
 """
 
-PLAY_SCRIPT = """
+HELPER_JS = """
 function parentName(p) {
     try {
         return p.parent.name();
@@ -162,7 +195,11 @@ function parentName(p) {
 }
 
 function findHelper(m, folderName, name) {
-    const found = m.userPlaylists.whose({name})().find((p) => parentName(p) === folderName);
+    return m.userPlaylists.whose({name})().find((p) => parentName(p) === folderName);
+}
+
+function makeHelper(m, folderName, name) {
+    const found = findHelper(m, folderName, name);
     if (found) {
         return found;
     }
@@ -170,7 +207,9 @@ function findHelper(m, folderName, name) {
         || m.make({new: 'folderPlaylist', withProperties: {name: folderName}});
     return m.make({new: 'userPlaylist', at: folder, withProperties: {name}});
 }
+"""
 
+PLAY_SCRIPT = HELPER_JS + """
 function run(argv) {
     const m = Application('Music');
     const [folderName, name, limit, mode, ...args] = argv;
@@ -181,7 +220,7 @@ function run(argv) {
             m.play(source);
             return `"${source.name()}" from the start`;
         }
-        const helper = findHelper(m, folderName, name);
+        const helper = makeHelper(m, folderName, name);
         m.delete(helper.tracks);
         const ts = source.tracks;
         const end = Math.min(ts.length, start + Number(limit));
@@ -191,7 +230,7 @@ function run(argv) {
         m.play(helper);
         return `"${source.name()}" from "${ts[start].name()}"`;
     }
-    const helper = findHelper(m, folderName, name);
+    const helper = makeHelper(m, folderName, name);
     m.delete(helper.tracks);
     const library = m.libraryPlaylists[0];
     const tracks = args.map((id) => library.tracks.whose({persistentID: id})[0]);
@@ -200,6 +239,178 @@ function run(argv) {
     }
     m.play(helper);
     return `"${tracks[0].name()}" and ${tracks.length - 1} more`;
+}
+"""
+
+# The queue is the helper playlist while Music plays from it. A song moves by a copy at the end
+# and a delete, because Music cannot move a track inside a playlist.
+QUEUE_SCRIPT = ROWS_JS + HELPER_JS + """
+function isActive(m, helper) {
+    if (m.playerState() === 'stopped') {
+        return false;
+    }
+    try {
+        return m.currentPlaylist.persistentID() === helper.persistentID();
+    } catch (e) {
+        return false;  // a song started on its own has no current playlist
+    }
+}
+
+// The index of the current track in the current playlist, from 0.
+function currentIndex(m) {
+    return m.currentTrack.index() - 1;
+}
+
+function libraryTrack(m, id) {
+    const found = m.libraryPlaylists[0].tracks.whose({persistentID: id})();
+    if (found.length === 0) {
+        throw new Error(`song ${id} is not in the library`);
+    }
+    return found[0];
+}
+
+function describe(tracks) {
+    return tracks.length === 1 ? `"${tracks[0].name()}"` : `${tracks.length} songs`;
+}
+
+function readQueue(m, helper) {
+    if (!helper) {
+        return {active: false, shuffle: m.shuffleEnabled(), current: -1, tracks: []};
+    }
+    const active = isActive(m, helper);
+    return {active, shuffle: m.shuffleEnabled(), current: active ? currentIndex(m) : -1, tracks: rows(helper.tracks)};
+}
+
+// What follows the current track, copied only from a user playlist: the library's
+// order is not the order Music plays it in.
+function following(m, limit) {
+    const p = m.currentPlaylist;
+    if (p.class() !== 'userPlaylist' || p.specialKind() !== 'none') {
+        return [];
+    }
+    const ts = p.tracks;
+    const start = currentIndex(m) + 1;
+    const out = [];
+    for (let i = start; i < Math.min(ts.length, start + limit); i++) {
+        out.push(ts[i]);
+    }
+    return out;
+}
+
+function insertInQueue(m, helper, where, tracks, max) {
+    const ts = helper.tracks;
+    const length = ts.length;
+    if (length + tracks.length > max) {
+        throw new Error(`the queue holds at most ${max} songs, and it has ${length}`);
+    }
+    const first = where === 'next' ? currentIndex(m) + 1 : length;
+    for (const t of tracks) {
+        m.duplicate(t, {to: helper});
+    }
+    for (let i = first; i < length; i++) {
+        m.duplicate(ts[i], {to: helper});
+    }
+    for (let i = length - 1; i >= first; i--) {
+        m.delete(ts[i]);
+    }
+}
+
+// Refills the helper with the current track, the new tracks and what followed, and plays it
+// from the same position. The current track restarts for a moment.
+function startQueue(m, helper, where, tracks, limit) {
+    const state = m.playerState();
+    let head = [], tail = [], position = 0;
+    if (state !== 'stopped') {
+        const found = m.libraryPlaylists[0].tracks.whose({persistentID: m.currentTrack.persistentID()})();
+        if (found.length === 0) {
+            throw new Error('the current song is not in the library, so the queue cannot start with it - play the songs instead');
+        }
+        head = [found[0]];
+        tail = following(m, limit);
+        position = m.playerPosition();
+    }
+    m.delete(helper.tracks);
+    const order = where === 'next' ? [...head, ...tracks, ...tail] : [...head, ...tail, ...tracks];
+    for (const t of order) {
+        m.duplicate(t, {to: helper});
+    }
+    m.play(helper);
+    if (position > 0) {
+        m.playerPosition = position;
+    }
+    if (state === 'paused') {
+        m.pause();
+    }
+}
+
+// Music plays a shuffled playlist in its own order, so a song added next would not play next.
+function addToQueue(m, folderName, name, max, limit, where, ids) {
+    const tracks = ids.map((id) => libraryTrack(m, id));
+    const helper = makeHelper(m, folderName, name);
+    const wasShuffled = m.shuffleEnabled();
+    m.shuffleEnabled = false;
+    if (isActive(m, helper)) {
+        insertInQueue(m, helper, where, tracks, max);
+    } else {
+        startQueue(m, helper, where, tracks, limit);
+    }
+    const place = where === 'next' ? 'to play next' : 'to the end of the queue';
+    return `add ${describe(tracks)} ${place}` + (wasShuffled ? ', shuffle off' : '');
+}
+
+function queueTrack(helper, index, id) {
+    if (!helper || index >= helper.tracks.length || helper.tracks[index].persistentID() !== id) {
+        throw new Error('the queue changed - open it again');
+    }
+    return helper.tracks[index];
+}
+
+function clearQueue(m, helper) {
+    if (!helper) {
+        return 'clear an empty queue';
+    }
+    const ts = helper.tracks;
+    const first = isActive(m, helper) ? currentIndex(m) + 1 : 0;
+    for (let i = ts.length - 1; i >= first; i--) {
+        m.delete(ts[i]);
+    }
+    return 'clear the queue';
+}
+
+function removeFromQueue(m, helper, index, id) {
+    const track = queueTrack(helper, index, id);
+    if (isActive(m, helper) && index === currentIndex(m)) {
+        throw new Error('the song that plays cannot leave the queue - skip it instead');
+    }
+    const title = track.name();
+    m.delete(track);
+    return `remove "${title}" from the queue`;
+}
+
+// What came before the track leaves the queue, so the queue plays on from the track.
+function jumpInQueue(m, helper, index, id) {
+    const title = queueTrack(helper, index, id).name();
+    for (let i = index - 1; i >= 0; i--) {
+        m.delete(helper.tracks[i]);
+    }
+    m.play(helper);
+    return `jump in the queue to "${title}"`;
+}
+
+function run(argv) {
+    const m = Application('Music');
+    const [folderName, name, max, limit, op, ...args] = argv;
+    if (op === 'add') {
+        return addToQueue(m, folderName, name, Number(max), Number(limit), args[0], args.slice(1));
+    }
+    const helper = findHelper(m, folderName, name);
+    switch (op) {
+        case 'read': return JSON.stringify(readQueue(m, helper));
+        case 'clear': return clearQueue(m, helper);
+        case 'remove': return removeFromQueue(m, helper, Number(args[0]), args[1]);
+        case 'jump': return jumpInQueue(m, helper, Number(args[0]), args[1]);
+        default: throw new Error('unknown queue op ' + op);
+    }
 }
 """
 
@@ -228,24 +439,34 @@ HELPER_FOLDER = "Tools"
 HELPER_PLAYLIST = "Music Remote"
 
 
-class AppleScriptError(Exception):
+class UpstreamError(Exception):
+    """Music, Shortcuts or the catalog failed; status is the HTTP status to answer with."""
+
     def __init__(self, status, message):
         super().__init__(message)
         self.status = status
 
 
+def run_command(argv, timeout):
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        message = f"{argv[0]} timed out after {timeout} s - check for a prompt on the Mac"
+        raise UpstreamError(504, message) from None
+    if result.returncode != 0:
+        raise UpstreamError(502, f"{argv[0]}: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
 def run_osascript(language, script, *args, timeout=TIMEOUT):
     try:
-        result = subprocess.run(
-            ["osascript", "-l", language, "-e", script, *args],
-            capture_output=True, text=True, timeout=timeout,
-        )
-    except subprocess.TimeoutExpired:
-        message = f"osascript timed out after {timeout} s - check for an Automation prompt on the Mac"
-        raise AppleScriptError(504, message) from None
-    if result.returncode != 0:
-        raise AppleScriptError(502, result.stderr.strip())
-    return result.stdout.strip()
+        return run_command(["osascript", "-l", language, "-e", script, *args], timeout)
+    except UpstreamError as e:
+        # "osascript: ... execution error: Error: Error: <thrown text> (-2700)" keeps the thrown text.
+        thrown = re.search(r"execution error: (?:Error: )*(.*) \(-2700\)$", str(e))
+        if thrown is None:
+            raise
+        raise UpstreamError(e.status, thrown.group(1)) from None
 
 
 def xdg_dir(variable, default):
@@ -265,6 +486,11 @@ def read_library():
 
 def read_playlist(playlist_id):
     return json.loads(run_osascript("JavaScript", LIBRARY_SCRIPT, "playlist", playlist_id, timeout=SLOW_TIMEOUT))
+
+
+def read_queue():
+    return json.loads(run_osascript("JavaScript", QUEUE_SCRIPT, HELPER_FOLDER, HELPER_PLAYLIST,
+                                    str(QUEUE_MAX), str(QUEUE_LIMIT), "read"))
 
 
 def read_artwork(path, *track_id):
@@ -302,6 +528,62 @@ def read_cover(track_id):
         )
         os.replace(thumb, cover)
     return cover.read_bytes()
+
+
+# Songs from the searches of this run, by catalog ID. The shortcut gets only these, so the
+# page cannot pass it text of its own.
+catalog_songs = {}
+catalog_lock = threading.Lock()
+
+
+def search_catalog(term):
+    query = urlencode({"term": term, "country": CATALOG_COUNTRY, "media": "music",
+                       "entity": "song", "limit": CATALOG_LIMIT})
+    request = Request(f"{CATALOG_URL}?{query}", headers={"User-Agent": PROG})
+    try:
+        with urlopen(request, timeout=CATALOG_TIMEOUT) as response:
+            payload = json.load(response)
+    except (OSError, ValueError) as e:
+        raise UpstreamError(502, f"Apple Music search failed: {e}") from None
+    results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(results, list):
+        raise UpstreamError(502, "Apple Music search returned no result list")
+    songs = [song for song in map(to_catalog_song, results) if song]
+    with catalog_lock:
+        for song in songs:
+            catalog_songs.pop(song["id"], None)
+            catalog_songs[song["id"]] = song
+        while len(catalog_songs) > CATALOG_KEEP:
+            del catalog_songs[next(iter(catalog_songs))]
+    return songs
+
+
+def to_catalog_song(item):
+    """Return the song the page shows, or None for an item Apple Music cannot stream."""
+    if not isinstance(item, dict) or item.get("isStreamable") is not True:
+        return None
+    texts = [item.get(key) for key in ("trackName", "artistName", "collectionName", "trackViewUrl")]
+    if not is_int(item.get("trackId")) or not all(isinstance(text, str) for text in texts):
+        return None
+    if not is_int(item.get("trackTimeMillis")):
+        return None
+    name, artist, album, url = texts
+    artwork = item.get("artworkUrl100")
+    is_artwork = isinstance(artwork, str) and ARTWORK_URL.fullmatch(artwork)
+    return {
+        "id": str(item["trackId"]), "name": name, "artist": artist, "album": album, "url": url,
+        "duration": round(item["trackTimeMillis"] / 1000),
+        "artwork": artwork.replace("/100x100bb.", "/300x300bb.") if is_artwork else None,
+    }
+
+
+def run_shortcut(mode, song):
+    """Hand the song to the shortcut, which plays it, queues it or adds it to the library."""
+    payload = {"mode": mode, **{key: song[key] for key in ("id", "name", "artist", "album", "url")}}
+    with tempfile.TemporaryDirectory(prefix=f"{PROG}-") as tmp:
+        path = Path(tmp) / "song.json"
+        path.write_text(json.dumps(payload))
+        run_command(["shortcuts", "run", CATALOG_SHORTCUT, "--input-path", str(path)], SLOW_TIMEOUT)
 
 
 def content_type_of(data):
@@ -346,17 +628,63 @@ def parse_repeat(value):
     return [value]
 
 
+def parse_index(value):
+    if not is_int(value) or value < 0:
+        raise ValueError("index must be an integer from 0")
+    return str(value)
+
+
+def parse_ids(tracks):
+    if not isinstance(tracks, list) or not 0 < len(tracks) <= QUEUE_LIMIT:
+        raise ValueError(f"tracks must be a list of 1 to {QUEUE_LIMIT} IDs")
+    return [parse_id(track) for track in tracks]
+
+
 def parse_play(value):
     if isinstance(value, dict) and set(value) == {"playlist", "index"}:
-        if not is_int(value["index"]) or value["index"] < 0:
-            raise ValueError("index must be an integer from 0")
-        return ["from", parse_id(value["playlist"]), str(value["index"])]
+        return ["from", parse_id(value["playlist"]), parse_index(value["index"])]
     if isinstance(value, dict) and set(value) == {"tracks"}:
-        tracks = value["tracks"]
-        if not isinstance(tracks, list) or not 0 < len(tracks) <= QUEUE_LIMIT:
-            raise ValueError(f"tracks must be a list of 1 to {QUEUE_LIMIT} IDs")
-        return ["tracks", *map(parse_id, tracks)]
+        return ["tracks", *parse_ids(value["tracks"])]
     raise ValueError('play takes {"playlist": id, "index": n} or {"tracks": [id, ...]}')
+
+
+QUEUE_KEYS = {
+    "add": {"op", "where", "tracks"},
+    "remove": {"op", "index", "id"},
+    "jump": {"op", "index", "id"},
+    "clear": {"op"},
+}
+
+
+def parse_queue(value):
+    op = value.get("op") if isinstance(value, dict) else None
+    if op not in QUEUE_KEYS or set(value) != QUEUE_KEYS[op]:
+        raise ValueError('queue takes {"op": "add", "where": "next" or "last", "tracks": [id, ...]}, '
+                         '{"op": "remove" or "jump", "index": n, "id": id} or {"op": "clear"}')
+    if op == "clear":
+        return ["clear"]
+    if op != "add":
+        return [op, parse_index(value["index"]), parse_id(value["id"])]
+    if value["where"] not in ("next", "last"):
+        raise ValueError("where must be next or last")
+    return ["add", value["where"], *parse_ids(value["tracks"])]
+
+
+def parse_catalog(value):
+    if not isinstance(value, dict) or set(value) != {"id", "mode"}:
+        raise ValueError('catalog takes {"id": catalog ID, "mode": mode}')
+    if value["mode"] not in CATALOG_MODES:
+        raise ValueError(f"mode must be one of {', '.join(CATALOG_MODES)}")
+    if not isinstance(value["id"], str) or not CATALOG_ID.fullmatch(value["id"]):
+        raise ValueError(f"not a catalog ID: {value['id']!r}")
+    return [value["mode"], value["id"]]
+
+
+def parse_term(query):
+    term = query.get("q", [""])[0].strip()
+    if not 0 < len(term) <= MAX_TERM:
+        raise ValueError(f"the search must be 1 to {MAX_TERM} characters")
+    return term
 
 
 # Each action maps to the parser of its value, or None when it takes none.
@@ -369,6 +697,8 @@ ACTIONS = {
     "shuffle": parse_shuffle,
     "repeat": parse_repeat,
     "play": parse_play,
+    "queue": parse_queue,
+    "catalog": parse_catalog,
 }
 
 
@@ -380,6 +710,15 @@ def setup_log():
     handler.setFormatter(logging.Formatter("[%(asctime)s] %(message)s", "%Y-%m-%d %H:%M:%S"))
     log.addHandler(handler)
     log.setLevel(logging.INFO)
+
+
+def run_catalog(mode, song_id):
+    with catalog_lock:
+        song = catalog_songs.get(song_id)
+    if song is None:
+        raise ValueError(f"song {song_id} is not in a search of this run - search again")
+    run_shortcut(mode, song)
+    return f'catalog {mode} "{song["name"]}" by {song["artist"]}'
 
 
 def describe_action(action, args):
@@ -424,6 +763,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/library": self.get_library,
             "/api/playlist": self.get_playlist,
             "/api/cover": self.get_cover,
+            "/api/queue": self.get_queue,
+            "/api/catalog": self.get_catalog,
         }
         self.dispatch(routes.get(url.path), parse_qs(url.query))
 
@@ -443,7 +784,7 @@ class Handler(BaseHTTPRequestHandler):
             route(argument)
         except ValueError as e:
             self.send_json(400, {"error": str(e)})
-        except AppleScriptError as e:
+        except UpstreamError as e:
             self.send_json(e.status, {"error": str(e)})
 
     def get_state(self, query):
@@ -469,10 +810,16 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_body(200, "image/jpeg", cover, cache="private, max-age=86400")
 
+    def get_queue(self, query):
+        self.send_json(200, read_queue())
+
+    def get_catalog(self, query):
+        self.send_json(200, search_catalog(parse_term(query)))
+
     def post_action(self, action):
         try:
             description = self.run_action(action)
-        except (ValueError, AppleScriptError) as e:
+        except (ValueError, UpstreamError) as e:
             log.info(f"{self.client()} {action} failed: {e}")
             raise
         log.info(f"{self.client()} {description}")
@@ -486,6 +833,11 @@ class Handler(BaseHTTPRequestHandler):
             played = run_osascript("JavaScript", PLAY_SCRIPT, HELPER_FOLDER, HELPER_PLAYLIST,
                                    str(QUEUE_LIMIT), *args, timeout=SLOW_TIMEOUT)
             return f"play {played}"
+        if action == "queue":
+            return run_osascript("JavaScript", QUEUE_SCRIPT, HELPER_FOLDER, HELPER_PLAYLIST,
+                                 str(QUEUE_MAX), str(QUEUE_LIMIT), *args, timeout=SLOW_TIMEOUT)
+        if action == "catalog":
+            return run_catalog(*args)
         run_osascript("JavaScript", ACTION_SCRIPT, action, *args)
         return describe_action(action, args)
 
@@ -525,7 +877,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; img-src 'self' blob:; style-src 'unsafe-inline'; "
+            "default-src 'none'; img-src 'self' blob: https://*.mzstatic.com; style-src 'unsafe-inline'; "
             "script-src 'unsafe-inline'; connect-src 'self'",
         )
         self.end_headers()
@@ -716,6 +1068,35 @@ PAGE = r"""<!DOCTYPE html>
   .head .info { font-size: 13px; color: var(--dim); margin-top: 6px; }
   .caption { font-size: 13px; color: var(--dim); padding: 0 20px 12px; }
   .empty { color: var(--dim); text-align: center; padding: 40px 20px; }
+  .more { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-right: -8px;
+    color: var(--accent); }
+  .more svg { width: 22px; height: 22px; fill: currentColor; }
+  .pill.square { flex: none; width: 48px; }
+  .pill.square svg { width: 22px; height: 22px; }
+  .row.current .t1 { color: var(--accent); }
+  .section { display: flex; align-items: baseline; justify-content: space-between; margin: 18px 20px 4px; }
+  .section h2 { font-size: 20px; font-weight: 700; margin: 0; }
+  .section button { color: var(--accent); font-size: 17px; }
+
+  /* Action sheet */
+  .sheet-back {
+    position: absolute; inset: 0; z-index: 30; background: rgba(0, 0, 0, .4);
+    display: flex; flex-direction: column; justify-content: flex-end; gap: 8px;
+    padding: 8px 8px calc(env(safe-area-inset-bottom) + 8px);
+  }
+  .sheet-group {
+    border-radius: 14px; overflow: hidden; background: rgba(44, 44, 48, .94);
+    -webkit-backdrop-filter: blur(24px) saturate(1.8); backdrop-filter: blur(24px) saturate(1.8);
+  }
+  .sheet-group button {
+    display: block; width: 100%; padding: 17px; text-align: center; font-size: 20px; color: var(--accent);
+    border-top: .5px solid var(--sep);
+  }
+  .sheet-group button:active { background: rgba(255, 255, 255, .08); }
+  .sheet-group .cancel { font-weight: 600; border-top: 0; }
+  .sheet-title { padding: 14px 16px; text-align: center; font-size: 13px; color: var(--dim); }
+  .sheet-title b { display: block; color: var(--fg); font-weight: 600; margin-bottom: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* Mini player */
   .mini {
@@ -888,6 +1269,9 @@ PAGE = r"""<!DOCTYPE html>
     <button class="mode" id="shuffle" aria-label="Shuffle">
       <svg viewBox="0 0 24 24"><path d="M3 7h3.5c2 0 3.3 1 4.3 2.6l2.4 4.8c1 1.6 2.3 2.6 4.3 2.6H21M18 14l3 3-3 3M3 17h3.5c1.4 0 2.4-.5 3.2-1.3M21 7h-3.5c-1.4 0-2.4.5-3.2 1.3M18 4l3 3-3 3"/></svg>
     </button>
+    <button class="mode" id="queue" aria-label="Queue">
+      <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h9M17 16v5l4-2.5z"/></svg>
+    </button>
     <button class="mode" id="repeat" aria-label="Repeat">
       <svg viewBox="0 0 24 24"><path d="M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3"/></svg>
       <span class="one">1</span>
@@ -916,6 +1300,9 @@ const ICONS = {
   albums: '<svg viewBox="0 0 24 24"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm7 4.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zm0 3.3a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z"/></svg>',
   star: '<svg viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>',
   songs: '<svg viewBox="0 0 24 24"><path d="M9 17.5V6.2a1 1 0 0 1 .78-.98l9-2A1 1 0 0 1 20 4.2v11.3a3 3 0 1 1-2-2.83V8.45l-7 1.56v7.49A3 3 0 1 1 9 14.67z"/></svg>',
+  more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+  queue: '<svg viewBox="0 0 24 24"><path d="M3 5h14v2H3zm0 5h14v2H3zm0 5h9v2H3zm12 0 6 3.5-6 3.5z"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>',
 };
 
 let state = null;
@@ -925,9 +1312,16 @@ let artUrl = null;
 let isSeeking = false;
 let isVolumeHeld = false;
 let volumeTimer = null;
+let noticeUntil = 0;
 
 function setStatus(text) {
   $("status").textContent = text;
+}
+
+// A notice stays up for two seconds, though the next poll clears the status.
+function notify(text) {
+  noticeUntil = performance.now() + 2000;
+  setStatus(text);
 }
 
 function el(tag, className, text) {
@@ -1036,6 +1430,7 @@ function render() {
   } else {
     showArtwork(null);
   }
+  stack.at(-1)?.onChange?.();
 }
 
 async function poll() {
@@ -1043,7 +1438,9 @@ async function poll() {
     const res = await api("GET", "/api/state");
     state = await res.json();
     stateAt = performance.now();
-    setStatus("");
+    if (performance.now() > noticeUntil) {
+      setStatus("");
+    }
     render();
   } catch (e) {
     setStatus(e.message === "Load failed" || e.message === "Failed to fetch" ? "Cannot reach the Mac" : e.message);
@@ -1134,6 +1531,14 @@ $("mini").addEventListener("click", (e) => {
   }
 });
 $("miniPlay").addEventListener("click", togglePlay);
+$("queue").addEventListener("click", () => {
+  setSheetOpen(false);
+  if (stack.at(-1).isQueue) {
+    stack.at(-1).onChange();
+  } else {
+    open(viewQueue)();
+  }
+});
 $("miniNext").addEventListener("click", () => send("next"));
 
 let dragStart = null;
@@ -1360,8 +1765,10 @@ function iconLead(name) {
   return box;
 }
 
-function trackRow(lead, t1, t2, duration, onTap, isFavorite = false) {
-  const row = el("button", "row");
+// A div, not a button, because it holds the more button.
+function trackRow(lead, t1, t2, duration, onTap, { isFavorite = false, onMore = null } = {}) {
+  const row = el("div", "row");
+  row.setAttribute("role", "button");
   row.append(lead, textBox(t1, t2));
   if (isFavorite) {
     const star = el("span", "fav");
@@ -1369,22 +1776,72 @@ function trackRow(lead, t1, t2, duration, onTap, isFavorite = false) {
     row.append(star);
   }
   row.append(el("span", "dur", formatTime(duration)));
+  if (onMore) {
+    row.append(moreButton("more", onMore));
+  }
   row.addEventListener("click", () => onTap(row));
   return row;
 }
 
-function songRow(track, onTap) {
-  return trackRow(cover("thumb", track.coverId), track.name, track.artist, track.duration, onTap, track.favorited);
+function moreButton(className, onTap) {
+  const button = el("button", className);
+  button.innerHTML = ICONS.more;
+  button.setAttribute("aria-label", "More");
+  button.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onTap();
+  });
+  return button;
 }
 
-function playButton(onTap) {
+function songRow(track, onTap) {
+  return trackRow(cover("thumb", track.coverId), track.name, track.artist, track.duration, onTap,
+    { isFavorite: track.favorited, onMore: () => queueSheet(track.name, [track]) });
+}
+
+function playButton(onTap, onMore) {
   const box = el("div", "actions");
   const button = el("button", "pill");
   button.innerHTML = ICONS.play;
   button.append("Play");
   button.addEventListener("click", () => onTap(button));
-  box.append(button);
+  box.append(button, moreButton("pill square", onMore));
   return box;
+}
+
+// choices: [label, onTap] pairs.
+function showSheet(title, note, choices) {
+  const back = el("div", "sheet-back");
+  const group = el("div", "sheet-group");
+  const head = el("div", "sheet-title", note);
+  head.prepend(el("b", "", title));
+  group.append(head);
+  for (const [label, onTap] of choices) {
+    const button = el("button", "", label);
+    button.addEventListener("click", () => {
+      back.remove();
+      onTap();
+    });
+    group.append(button);
+  }
+  const cancel = el("div", "sheet-group");
+  cancel.append(el("button", "cancel", "Cancel"));
+  back.append(group, cancel);
+  back.addEventListener("click", (e) => {
+    if (e.target === back || e.target.classList.contains("cancel")) {
+      back.remove();
+    }
+  });
+  document.body.append(back);
+}
+
+function queueSheet(title, tracks) {
+  const ids = tracks.slice(0, QUEUE_LIMIT).map((t) => t.id);
+  const add = (where, done) => () => post("queue", { op: "add", where, tracks: ids }, null, done);
+  showSheet(title, tracks.length > QUEUE_LIMIT ? "The first " + QUEUE_LIMIT + " songs" : "", [
+    ["Play Next", add("next", "Plays next")],
+    ["Add to Queue", add("last", "Added to the queue")],
+  ]);
 }
 
 let favoritesOnly = localStorage.getItem("favoritesOnly") === "1";
@@ -1451,15 +1908,25 @@ function listOrEmpty(items, emptyText) {
 const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
 const hasWords = (words, haystack) => words.every((w) => haystack.includes(w));
 
-async function play(value, busyEl) {
+async function post(action, value, busyEl, doneText) {
   busyEl?.classList.add("busy");
+  let isDone = false;
   try {
-    await api("POST", "/api/play", value);
+    await api("POST", "/api/" + action, value);
+    isDone = true;
   } catch (e) {
-    setStatus(e.message);
+    notify(e.message);
   }
   busyEl?.classList.remove("busy");
   await poll();
+  if (isDone && doneText) {
+    notify(doneText);
+  }
+  stack.at(-1).onChange?.();
+}
+
+function play(value, busyEl) {
+  return post("play", value, busyEl);
 }
 
 function playTracks(tracks, start, busyEl) {
@@ -1484,6 +1951,8 @@ function viewRoot() {
     navRow(iconLead("artists"), "Artists", "", open(viewArtists)),
     navRow(iconLead("albums"), "Albums", "", open(viewAlbums)),
     navRow(iconLead("songs"), "Songs", "", open(viewSongs)),
+    navRow(iconLead("queue"), "Queue", "", open(viewQueue)),
+    navRow(iconLead("search"), "Apple Music", "Search songs that are not in the library", open(viewCatalog)),
   );
   v.body.append(list);
   return v;
@@ -1514,7 +1983,7 @@ async function viewPlaylist(playlist) {
   const v = makeView(playlist.name, "Playlists");
   const minutes = Math.round(tracks.reduce((sum, t) => sum + t.duration, 0) / 60);
   v.body.append(el("div", "caption", plural(tracks.length, "song") + ", " + plural(minutes, "minute")));
-  v.body.append(playButton((b) => play({ playlist: playlist.id, index: 0 }, b)));
+  v.body.append(playButton((b) => play({ playlist: playlist.id, index: 0 }, b), () => queueSheet(playlist.name, tracks)));
   if (playlist.subscription) {
     v.body.append(el("div", "caption", "An Apple Music playlist plays from its first song."));
   }
@@ -1522,7 +1991,8 @@ async function viewPlaylist(playlist) {
   tracks.forEach((t, i) => {
     const coverId = library.byId.get(t.id)?.coverId;
     list.append(trackRow(cover("thumb", coverId), t.name, t.artist, t.duration,
-      (row) => play({ playlist: playlist.id, index: i }, row), t.favorited));
+      (row) => play({ playlist: playlist.id, index: i }, row),
+      { isFavorite: t.favorited, onMore: () => queueSheet(t.name, [t]) }));
   });
   v.body.append(list);
   return v;
@@ -1548,7 +2018,7 @@ async function viewArtists() {
 function viewArtist(artist) {
   const v = makeView(artist.name, "Artists");
   const tracks = artist.albums.flatMap((a) => a.tracks);
-  v.body.append(playButton((b) => playTracks(tracks, 0, b)));
+  v.body.append(playButton((b) => playTracks(tracks, 0, b), () => queueSheet(artist.name, tracks)));
   v.body.append(albumGrid(artist.albums, artist.name));
   return v;
 }
@@ -1584,12 +2054,12 @@ function viewAlbum(album, backLabel) {
   const head = el("div", "head");
   const info = [album.year || "", plural(album.tracks.length, "song")].filter(Boolean).join(" - ");
   head.append(cover("cover", album.coverId), el("h2", "", album.title), el("div", "by", album.artist), el("div", "info", info));
-  v.body.append(head, playButton((b) => playTracks(album.tracks, 0, b)));
+  v.body.append(head, playButton((b) => playTracks(album.tracks, 0, b), () => queueSheet(album.title, album.tracks)));
   const list = el("div", "list");
   album.tracks.forEach((t, i) => {
     const byline = t.artist !== album.artist ? t.artist : "";
     list.append(trackRow(el("span", "num", String(t.number || "")), t.name, byline, t.duration,
-      (row) => playTracks(album.tracks, i, row), t.favorited));
+      (row) => playTracks(album.tracks, i, row), { isFavorite: t.favorited, onMore: () => queueSheet(t.name, [t]) }));
   });
   v.body.append(list);
   return v;
@@ -1608,6 +2078,109 @@ async function viewSongs() {
   v.body.append(list);
   apply();
   return v;
+}
+
+// ---- Queue ----
+
+async function viewQueue() {
+  const v = makeView("Queue", "Library");
+  const box = el("div");
+  v.body.append(box);
+  v.isQueue = true;
+  v.onChange = () => fillQueue(box).catch((e) => setStatus(e.message));
+  v.refresh = v.onChange;
+  await fillQueue(box);
+  return v;
+}
+
+async function fillQueue(box) {
+  const [library, queue] = await Promise.all([
+    loadLibrary(),
+    api("GET", "/api/queue").then((res) => res.json()),
+  ]);
+  if (!queue.active) {
+    box.replaceChildren(el("div", "empty",
+      "Music does not play from the queue. Play songs from this page, or add them with the more button."));
+    return;
+  }
+  const tracks = queue.tracks.map(toTrack);
+  const row = (t, i) => {
+    const isCurrent = i === queue.current;
+    const jump = (busyEl) => post("queue", { op: "jump", index: i, id: t.id }, busyEl);
+    const result = trackRow(cover("thumb", library.byId.get(t.id)?.coverId), t.name, t.artist, t.duration,
+      isCurrent ? () => setSheetOpen(true) : jump,
+      { isFavorite: t.favorited, onMore: isCurrent ? null : () => showSheet(t.name, "", [
+        ["Play Now", jump],
+        ["Remove from Queue", () => post("queue", { op: "remove", index: i, id: t.id })],
+      ]) });
+    result.classList.toggle("current", isCurrent);
+    return result;
+  };
+  const head = el("div", "section");
+  const clear = el("button", "", "Clear");
+  clear.addEventListener("click", () => post("queue", { op: "clear" }, clear));
+  head.append(el("h2", "", "Up Next"), clear);
+  const now = el("div", "list");
+  now.append(row(tracks[queue.current], queue.current));
+  const next = el("div", "list");
+  const upcoming = tracks.slice(queue.current + 1).map((t, k) => row(t, queue.current + 1 + k));
+  next.append(...listOrEmpty(upcoming, "No songs follow"));
+  box.replaceChildren(now, head, next);
+  if (queue.shuffle) {
+    box.append(el("div", "caption", "Shuffle is on, so Music picks what plays next. An add to the queue turns it off."));
+  }
+}
+
+// ---- Apple Music ----
+
+function viewCatalog() {
+  const v = makeView("Apple Music", "Library");
+  const form = el("form", "search");
+  const input = el("input");
+  input.type = "search";
+  input.placeholder = "Songs in Apple Music";
+  input.enterKeyHint = "search";
+  input.autocomplete = "off";
+  input.setAttribute("autocorrect", "off");
+  form.append(input);
+  const list = el("div", "list");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    input.blur();
+    const term = input.value.trim();
+    if (!term) {
+      return;
+    }
+    list.replaceChildren(el("div", "empty", "Searching..."));
+    try {
+      const songs = await api("GET", "/api/catalog?q=" + encodeURIComponent(term)).then((res) => res.json());
+      list.replaceChildren(...listOrEmpty(songs.map(catalogRow), "No songs"));
+    } catch (err) {
+      list.replaceChildren();
+      setStatus(err.message);
+    }
+  });
+  v.body.append(form, el("div", "caption", "Tap a song to play it now. The search goes to Apple from the Mac."), list);
+  return v;
+}
+
+function catalogRow(song) {
+  const thumb = el("div", "thumb");
+  if (song.artwork) {
+    const img = new Image();
+    img.src = song.artwork;
+    img.alt = "";
+    img.loading = "lazy";
+    thumb.append(img);
+  }
+  const run = (mode, done) => (busyEl) => post("catalog", { id: song.id, mode }, busyEl, done);
+  return trackRow(thumb, song.name, song.artist + " - " + song.album, song.duration, run("now"), {
+    onMore: () => showSheet(song.name, "Play Next and Play Last use Music's Up Next, which the queue does not show.", [
+      ["Play Next", run("next", "Plays next")],
+      ["Play Last", run("last", "Added to Up Next")],
+      ["Add to Library", run("library", "Added to the library")],
+    ]),
+  });
 }
 
 // ---- Start ----
