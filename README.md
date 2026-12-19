@@ -82,8 +82,9 @@ Location Services shows its dialog only for a program inside an app bundle: for 
 `CoreLocationAgent` logs `client bundle is NULL. Skip showing AuthPrompt` and the
 request never gets an answer. `whereami` therefore holds its Swift and Info.plist
 as text, and builds `~/.cache/whereami/whereami.app` from them on the first run and
-after an edit. The permission belongs to the bundle ID, so a rebuild keeps it. A Mac has no GPS: CoreLocation places it by nearby
-Wi-Fi, so with Wi-Fi off or no internet the log says the location is unknown.
+after an edit. The permission belongs to the bundle ID, so a rebuild keeps it. A
+Mac has no GPS: CoreLocation places it by nearby Wi-Fi, so with Wi-Fi off or no
+internet the log says the location is unknown.
 
 **`musicremote` opens a port to the network while it runs.** Every request needs
 the token that its printed link carries in the `#` fragment, and the API takes only
