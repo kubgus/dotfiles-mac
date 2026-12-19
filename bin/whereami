@@ -1,0 +1,125 @@
+#!/bin/bash
+# Print where this Mac is, as "latitude longitude accuracy", the accuracy in metres.
+#
+# bin/nosleep logs it during a long unattended run. A Mac has no GPS: CoreLocation
+# places it by the Wi-Fi networks around it, so Wi-Fi must be on, and it usually needs
+# the internet to answer.
+#
+# Location Services asks only a program that carries an Info.plist, and a swift script
+# has none, so it is never asked and never answered. This compiles the Swift below with
+# one embedded: once, into the cache, and again after an edit here. macOS asks once for
+# permission, and may ask again after a rebuild, which changes the signature.
+set -euo pipefail
+
+prog="${0##*/}"
+
+usage() {
+    echo "usage: $prog"
+    echo "  Takes no options. Prints \"latitude longitude accuracy\", the accuracy in"
+    echo "  metres. The first run compiles it, which takes a few seconds."
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    "") ;;
+    *) usage >&2; echo "$prog: unknown option: $1" >&2; exit 1 ;;
+esac
+
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/whereami"
+binary="$cache_dir/whereami"
+
+write_info_plist() {
+    cat <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.kubgus.whereami</string>
+    <key>CFBundleName</key>
+    <string>whereami</string>
+    <key>NSLocationUsageDescription</key>
+    <string>nosleep logs where the Mac is during a long unattended run.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>nosleep logs where the Mac is during a long unattended run.</string>
+</dict>
+</plist>
+PLIST
+}
+
+write_swift() {
+    cat <<'SWIFT'
+import CoreLocation
+import Foundation
+
+let timeoutSeconds = 30.0
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data("whereami: \(message)\n".utf8))
+    exit(1)
+}
+
+final class Locator: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+
+    // The delegate hears the authorization status at once, which starts the request.
+    func start() {
+        manager.delegate = self
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        switch manager.authorizationStatus {
+        case .notDetermined:
+            manager.requestWhenInUseAuthorization()
+        case .denied, .restricted:
+            fail("Location Services refused: allow whereami in System Settings > "
+                + "Privacy & Security > Location Services")
+        default:
+            manager.requestLocation()
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else {
+            return
+        }
+        print(String(format: "%.6f %.6f %.0f", location.coordinate.latitude,
+            location.coordinate.longitude, location.horizontalAccuracy))
+        exit(0)
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        fail(error.localizedDescription)
+    }
+}
+
+let locator = Locator()
+locator.start()
+DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds) {
+    fail("no location after \(Int(timeoutSeconds)) seconds")
+}
+RunLoop.main.run()
+SWIFT
+}
+
+# Built aside and moved into place, so that a run in parallel never starts half a binary.
+build() {
+    local work
+    work="$(mktemp -d)"
+    write_swift >"$work/main.swift"
+    write_info_plist >"$work/Info.plist"
+    if ! swiftc -O -o "$work/whereami" "$work/main.swift" \
+        -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$work/Info.plist"; then
+        rm -rf "$work"
+        echo "$prog: could not compile; swiftc comes with the Xcode Command Line Tools" >&2
+        exit 1
+    fi
+    mkdir -p "$cache_dir"
+    mv "$work/whereami" "$binary"
+    rm -rf "$work"
+}
+
+if [[ ! -x "$binary" || "$0" -nt "$binary" ]]; then
+    build
+fi
+exec "$binary"

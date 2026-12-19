@@ -76,6 +76,14 @@ SPDisplaysDataType` takes 0.24 s and marks the built-in display
 `spdisplays_internal`, so a check on each lid close would be cheap. `ioreg` is no
 use: it reports `"external" = Yes` with no display connected.
 
+**`whereami` compiles itself.** `nosleep` logs the location with it. Location
+Services asks only a program that carries an Info.plist, and a `swift` script has
+none, so it is never asked and its request never gets an answer. `whereami`
+therefore holds its Swift and Info.plist as text, compiles them into
+`~/.cache/whereami` on the first run and after an edit, and runs the binary. The
+first run asks for permission. A Mac has no GPS: CoreLocation places it by nearby
+Wi-Fi, so with Wi-Fi off or no internet the log says the location is unknown.
+
 **`musicremote` opens a port to the network while it runs.** Every request needs
 the token that its printed link carries in the `#` fragment, and the API takes only
 a fixed list of validated actions, so whoever has the link can steer Music and
