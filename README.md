@@ -76,12 +76,13 @@ SPDisplaysDataType` takes 0.24 s and marks the built-in display
 `spdisplays_internal`, so a check on each lid close would be cheap. `ioreg` is no
 use: it reports `"external" = Yes` with no display connected.
 
-**`whereami` compiles itself.** `nosleep` logs the location with it. Location
-Services asks only a program that carries an Info.plist, and a `swift` script has
-none, so it is never asked and its request never gets an answer. `whereami`
-therefore holds its Swift and Info.plist as text, compiles them into
-`~/.cache/whereami` on the first run and after an edit, and runs the binary. The
-first run asks for permission. A Mac has no GPS: CoreLocation places it by nearby
+**`whereami` compiles itself into an app.** `nosleep` logs the location with it.
+Location Services shows its dialog only for a program inside an app bundle: for a
+`swift` script or a bare binary, even one with an embedded Info.plist,
+`CoreLocationAgent` logs `client bundle is NULL. Skip showing AuthPrompt` and the
+request never gets an answer. `whereami` therefore holds its Swift and Info.plist
+as text, and builds `~/.cache/whereami/whereami.app` from them on the first run and
+after an edit. The permission belongs to the bundle ID, so a rebuild keeps it. A Mac has no GPS: CoreLocation places it by nearby
 Wi-Fi, so with Wi-Fi off or no internet the log says the location is unknown.
 
 **`musicremote` opens a port to the network while it runs.** Every request needs

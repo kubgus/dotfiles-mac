@@ -5,10 +5,10 @@
 # places it by the Wi-Fi networks around it, so Wi-Fi must be on, and it usually needs
 # the internet to answer.
 #
-# Location Services asks only a program that carries an Info.plist, and a swift script
-# has none, so it is never asked and never answered. This compiles the Swift below with
-# one embedded: once, into the cache, and again after an edit here. macOS asks once for
-# permission, and may ask again after a rebuild, which changes the signature.
+# Location Services shows its dialog only for a program inside an app bundle, and a
+# swift script or a bare binary never gets an answer. So this compiles the Swift below
+# into a bundle with the Info.plist below: once, into the cache, and again after an edit
+# here. The first run asks for permission.
 set -euo pipefail
 
 prog="${0##*/}"
@@ -26,7 +26,8 @@ case "${1:-}" in
 esac
 
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/whereami"
-binary="$cache_dir/whereami"
+app="$cache_dir/whereami.app"
+binary="$app/Contents/MacOS/whereami"
 
 write_info_plist() {
     cat <<'PLIST'
@@ -38,6 +39,12 @@ write_info_plist() {
     <string>com.kubgus.whereami</string>
     <key>CFBundleName</key>
     <string>whereami</string>
+    <key>CFBundleExecutable</key>
+    <string>whereami</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSUIElement</key>
+    <true/>
     <key>NSLocationUsageDescription</key>
     <string>nosleep logs where the Mac is during a long unattended run.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
@@ -102,20 +109,24 @@ RunLoop.main.run()
 SWIFT
 }
 
-# Built aside and moved into place, so that a run in parallel never starts half a binary.
+# Built aside and moved into place, so that a run in parallel rarely meets half a bundle.
+# The ad-hoc signature covers the bundle, so that it binds the Info.plist.
 build() {
-    local work
+    local work contents
     work="$(mktemp -d)"
+    contents="$work/whereami.app/Contents"
+    mkdir -p "$contents/MacOS"
     write_swift >"$work/main.swift"
-    write_info_plist >"$work/Info.plist"
-    if ! swiftc -O -o "$work/whereami" "$work/main.swift" \
-        -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$work/Info.plist"; then
+    write_info_plist >"$contents/Info.plist"
+    if ! swiftc -O -o "$contents/MacOS/whereami" "$work/main.swift"; then
         rm -rf "$work"
         echo "$prog: could not compile; swiftc comes with the Xcode Command Line Tools" >&2
         exit 1
     fi
+    codesign --sign - --force "$work/whereami.app" 2>/dev/null
     mkdir -p "$cache_dir"
-    mv "$work/whereami" "$binary"
+    rm -rf "$app"
+    mv "$work/whereami.app" "$app"
     rm -rf "$work"
 }
 
