@@ -1,21 +1,22 @@
 #!/bin/bash
 # Disable system sleep until this script is interrupted (Ctrl-C) or its
 # terminal is closed, then re-enable sleep automatically. It chimes at the start, and
-# while the lid is closed on battery, as in a bag: at once, then every $interval, as a
-# "still awake" nudge. It plays a distinct sound once sleep is restored.
+# while the lid is closed on battery, as in a bag: at once, then every $EVERY_CHIME cycles,
+# as a "still awake" nudge. It plays a distinct sound once sleep is restored.
 #
 # Awake with the lid closed, nothing else stops the machine from draining flat or
 # cooking in a bag. So it lets go of sleep below $MIN_CHARGE% on battery, or when
 # the machine is too hot or stays hot for too long, takes it back once that has passed,
 # and runs the battery in Low Power Mode while the lid is closed.
 #
-# Killed or frozen, it can do none of that, so it writes a heartbeat on every tick, and
+# Killed or frozen, it can do none of that, so it writes a heartbeat on every cycle, and
 # daemons/nosleep-watchdog re-enables sleep once that stops.
 #
 # Closing the lid no longer sleeps the machine, so it locks the screen instead.
 #
 # It logs the lid, power source, charge, thermal pressure and network at the start and as
-# they change, and photographs whoever opens the lid, which takes ffmpeg. All of it is kept in
+# they change, and photographs whoever opens the lid, which takes ffmpeg. It logs where the Mac
+# is every $EVERY_LOCATION cycles, which takes bin/whereami beside it. All of it is kept in
 # ~/.local/state/nosleep, so a long unattended run can be read back afterwards. Below
 # the log, a status line shows live stats and never becomes part of it. On a narrow
 # terminal, such as a phone, it takes more than one row.
@@ -29,14 +30,29 @@ usage() {
     echo "            start, to check both work"
 }
 
-interval=600
+# The main loop runs once a second: a cycle. Each task runs once every that many cycles,
+# so 1 runs it on every cycle and 2 on every other one. All of them run on the first cycle.
+# The heartbeat, the checks for a closed terminal and for a release by the watchdog, and
+# the collection of background results run on every cycle.
+CYCLE_SECONDS=1
+# Read the lid, power, heat and network, log what changed, and apply the limits.
+EVERY_STATE=1
+# Ask whether the network reaches the internet.
+EVERY_PROBE=15
+# Redraw the status line and the tab name.
+EVERY_STATUS=1
+# Chime while shut on battery, counted from when that starts.
+EVERY_CHIME=600
+# Log where the Mac is.
+EVERY_LOCATION=600
+
 is_test=""
 
 # Parsed before the re-exec below, so that asking for help does not ask for a
 # password first.
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
-    --test) interval=10; is_test=1 ;;
+    --test) EVERY_CHIME=10; is_test=1 ;;
     "") ;;
     *) usage >&2; echo "$prog: unknown option: $1" >&2; exit 1 ;;
 esac
@@ -85,7 +101,6 @@ CHARGE_STEP=5
 
 # The host macOS itself asks whether a network reaches the internet.
 PROBE_URL="http://captive.apple.com/hotspot-detect.html"
-PROBE_INTERVAL=15
 # One lost probe is noise; this many in a row is an outage.
 PROBE_FAILURES=2
 
@@ -94,6 +109,11 @@ PROBE_FAILURES=2
 CAMERA="MacBook"
 PHOTO_TIMEOUT=15
 PHOTO_COLUMNS=48
+
+# Beside this script, as both are linked into the same directory. The first run compiles
+# it, which takes seconds before its own wait for a location.
+WHEREAMI="${0%/*}/whereami"
+LOCATION_TIMEOUT=60
 
 owner="${SUDO_USER:-root}"
 
@@ -108,8 +128,11 @@ as_owner() {
 state_dir="$(as_owner /bin/sh -c '
     dir="$HOME/.local/state/nosleep"
     umask 077
-    mkdir -p "$dir/photos" && touch "$dir/nosleep.log" && echo "$dir"')"
+    mkdir -p "$dir/photos" && touch "$dir/nosleep.log" "$dir/location" && echo "$dir"')"
 log_file="$state_dir/nosleep.log"
+# The last answer from whereami. Made by the owner above, so that root writing to it does
+# not take it over.
+location_file="$state_dir/location"
 
 is_terminal=""
 if [[ -t 1 ]]; then
@@ -253,7 +276,7 @@ if ! launchctl print system/com.kubgus.nosleep-watchdog >/dev/null 2>&1; then
     log "Watchdog not loaded: if this run dies, sleep stays disabled. Run ./_setup.sh daemons in the dotfiles." >&2
 fi
 
-# Read once per tick by read_state.
+# Read by read_state, on the cycles that it runs.
 power_status=""
 charge=""
 pressure=""
@@ -330,7 +353,7 @@ pressure_name() {
     esac
 }
 
-# Empty until the first tick, which therefore logs the starting state.
+# Empty until the first cycle, which therefore logs the starting state.
 announced_lid=""
 announced_source=""
 announced_charge=""
@@ -371,7 +394,7 @@ announce_changes() {
         source="battery"
     fi
     # Measured from the last logged charge rather than in fixed bands, so that a charge
-    # hovering on a boundary does not log on every tick.
+    # hovering on a boundary does not log on every cycle.
     if [[ -n "$charge" ]]; then
         delta=$(( charge - announced_charge ))
     fi
@@ -417,12 +440,11 @@ is_running() {
     kill -0 "$1" 2>/dev/null
 }
 
-# The probe and the camera take seconds, so both run in the background and a later tick
-# collects the result.
+# The probe, the camera and the location take seconds, so they run in the background and
+# a later cycle collects the result.
 internet=""
 probe_pid=""
 probe_failures=0
-next_probe=0
 
 # A captive portal answers too, with its own page, so the body is what counts. Anyone on
 # the network can forge that answer, so root does not read it. su makes its child the
@@ -446,27 +468,28 @@ check_internet() {
         return 0
     fi
 
-    if [[ -n "$probe_pid" ]]; then
-        if is_running "$probe_pid"; then
-            return 0
-        fi
-        if wait "$probe_pid"; then
-            probe_failures=0
-            set_internet "reachable"
-        else
-            probe_failures=$(( probe_failures + 1 ))
-            if (( probe_failures >= PROBE_FAILURES )); then
-                set_internet "unreachable"
-            fi
-        fi
-        probe_pid=""
+    if [[ -z "$probe_pid" ]] || is_running "$probe_pid"; then
+        return 0
     fi
+    if wait "$probe_pid"; then
+        probe_failures=0
+        set_internet "reachable"
+    else
+        probe_failures=$(( probe_failures + 1 ))
+        if (( probe_failures >= PROBE_FAILURES )); then
+            set_internet "unreachable"
+        fi
+    fi
+    probe_pid=""
+}
 
-    if (( SECONDS >= next_probe )); then
-        next_probe=$(( SECONDS + PROBE_INTERVAL ))
-        probe_internet 9>&- &
-        probe_pid=$!
+# A probe still out when the next one is due counts as that one.
+start_probe() {
+    if [[ -z "$network" || -n "$probe_pid" ]]; then
+        return 0
     fi
+    probe_internet 9>&- &
+    probe_pid=$!
 }
 
 photo=""
@@ -517,6 +540,39 @@ check_photo() {
         log "Could not take a photo. The cause is above this entry in $log_file." >&2
     fi
     photo_pid=""
+}
+
+location_pid=""
+
+# whereami runs as the owner, whose Location Services permission it needs.
+start_location() {
+    if [[ -n "$location_pid" ]]; then
+        return 0
+    fi
+    # shellcheck disable=SC2016 # perl's variables
+    as_owner perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$LOCATION_TIMEOUT" \
+        "$WHEREAMI" </dev/null >"$location_file" 2>&1 9>&- &
+    location_pid=$!
+}
+
+# A failure logs whereami's own message, the last one, as a first run can put the compiler's
+# above it. Anything else is what the alarm left.
+check_location() {
+    local answer latitude longitude accuracy
+    if [[ -z "$location_pid" ]] || is_running "$location_pid"; then
+        return 0
+    fi
+    answer="$(<"$location_file")"
+    if wait "$location_pid"; then
+        read -r latitude longitude accuracy <<<"$answer"
+        log "Location: $latitude, $longitude (within $accuracy m)."
+    elif [[ "$answer" == *"whereami: "* ]]; then
+        answer="${answer##*whereami: }"
+        log "Location unknown: ${answer%%$'\n'*}." >&2
+    else
+        log "Location unknown: no answer in $LOCATION_TIMEOUT seconds." >&2
+    fi
+    location_pid=""
 }
 
 released=""
@@ -592,8 +648,6 @@ check_limits() {
     hold_sleep
 }
 
-TICK=1
-
 RED=31
 GREEN=32
 YELLOW=33
@@ -663,11 +717,11 @@ add_battery_field() {
     add_field bat "$color" "$(printf '%4s %-5s' "$charge%" "$source")"
 }
 
-# Traffic since the last tick. A tick is slightly longer than a second, so the rates read
-# slightly high.
+# Traffic per second since the last draw. A cycle that runs past its second makes the
+# rates read slightly high.
 add_network_field() {
     local interface="${network%% *}" now_in="" now_out="" down="-" up="-" tunnel=""
-    local rates color="$GREEN"
+    local rates color="$GREEN" seconds=$(( EVERY_STATUS * CYCLE_SECONDS ))
 
     if [[ -z "$network" ]]; then
         interface="off"
@@ -676,8 +730,8 @@ add_network_field() {
         read -r now_in now_out < <(netstat -ibn -I "$interface" |
             awk '$3 ~ /^<Link/ { print $(NF - 4), $(NF - 1) }') || true
         if [[ "$interface" == "$counted_interface" ]]; then
-            down="$(format_bytes $(( now_in - bytes_in )))"
-            up="$(format_bytes $(( now_out - bytes_out )))"
+            down="$(format_bytes $(( (now_in - bytes_in) / seconds )))"
+            up="$(format_bytes $(( (now_out - bytes_out) / seconds )))"
         fi
     fi
     counted_interface="$interface"
@@ -761,6 +815,11 @@ can_chime() {
     [[ -n "$is_test" ]] || { is_on_battery && is_lid_closed; }
 }
 
+# Whether a task that runs once every $1 cycles runs on this one.
+is_due() {
+    (( cycle % $1 == 0 ))
+}
+
 if [[ -n "$is_test" ]]; then
     take_photo
 fi
@@ -769,38 +828,54 @@ fi
 #
 # The sleep is backgrounded and awaited because bash defers a trap handler
 # until the foreground command returns, so a foreground `sleep` would sit on a
-# signal for up to a full tick. `wait` is interruptible, so Ctrl-C and `kill`
-# both land promptly.
+# signal for up to a full cycle. `wait` is interruptible, so Ctrl-C and `kill`
+# both land promptly. It starts before the work, so that a cycle lasts
+# $CYCLE_SECONDS however long the work takes, up to that.
 #
 # Closing the terminal delivers no signal here at all: sudo sits between this
 # script and the tty, and dies without forwarding, leaving this orphaned with
 # sleep still disabled. Reparenting to PID 1 is the tell, and it has to be
 # polled for - bash's own $PPID is captured at startup and never updates to
 # reflect it.
+cycle=0
+# Cycles since the last chime.
 waited=0
 while true; do
-    beat
-    read_state
-    announce_changes
-    check_limits
-    check_internet
-    check_photo
-    update_tab
-    draw_status
+    sleep "$CYCLE_SECONDS" 9>&- &
+    sleep_pid=$!
 
-    # Full outside the chime state, so the first tick inside it chimes.
+    beat
+    if is_due "$EVERY_STATE"; then
+        read_state
+        announce_changes
+        check_limits
+    fi
+    check_internet
+    if is_due "$EVERY_PROBE"; then
+        start_probe
+    fi
+    check_photo
+    check_location
+    if is_due "$EVERY_LOCATION"; then
+        start_location
+    fi
+    if is_due "$EVERY_STATUS"; then
+        update_tab
+        draw_status
+    fi
+
+    # Full outside the chime state, so the first cycle inside it chimes.
     if ! can_chime; then
-        waited="$interval"
-    elif (( waited >= interval )); then
+        waited="$EVERY_CHIME"
+    elif (( waited >= EVERY_CHIME )); then
         waited=0
         chime "$REMINDER_SOUND"
     fi
 
-    sleep "$TICK" 9>&- &
-    sleep_pid=$!
     wait "$sleep_pid" || true
     sleep_pid=""
-    waited=$(( waited + TICK ))
+    cycle=$(( cycle + 1 ))
+    waited=$(( waited + 1 ))
     check_hold
 
     if (( $(ps -o ppid= -p $$) == 1 )); then
