@@ -36,3 +36,4 @@ rex.action{
 
 rex.bind("cmd+o>w", "open_dir", { dir = home .. "/Documents/Workspaces", prefix = "workspaces" })
 rex.bind("cmd+o>c", "open_dir", { dir = home .. "/Documents/Code", prefix = "code" })
+rex.bind("cmd+o>d", "open_dir", { dir = home .. "/Dotfiles", prefix = "dotfiles" })
