@@ -31,8 +31,8 @@ whenever; it repairs a missing or misdirected symlink rather than complaining.
 | `_setup/` | One script per domain, plus `lib.sh`. |
 | `bin/` | Commands, linked into `~/Bin` (already on `PATH`). |
 | `config/` | Linked wholesale to `~/.config`. |
-| `daemons/` | Root launchd daemons. Copied into `/Library`, never linked. |
-| `agents/` | User launchd agents. Copied into `~/Library/LaunchAgents`, never linked. |
+| `launchdaemons/` | Root launchd daemons. Copied into `/Library`, never linked. |
+| `launchagents/` | User launchd agents. Copied into `~/Library/LaunchAgents`, never linked. |
 | `claude/` | Claude Code: the operator context (`operator.md`) and the status line. |
 | `claude/kubgus/` | The `kubgus` plugin - output style, skills, MCP servers. |
 | `.archive/` | Retired files at their old paths. Tracked, never loaded. |
@@ -47,33 +47,33 @@ Each is a script in `_setup/`, runnable on its own:
 - **`shell`** - `~/.zprofile`, and everything in `bin/`
 - **`claude`** - Claude Code status line
 - **`pi`** - Pi agent config
-- **`daemons`** - the `nosleep` watchdog; asks for a password when it installs
-- **`agents`** - the llama.cpp router that serves local models
+- **`launchdaemons`** - the `nosleep` watchdog; asks for a password when it installs
+- **`launchagents`** - the llama.cpp router that serves local models
 
 `_setup/lib.sh` holds `link_file`, the one helper every domain needs. A helper
 used by a single domain belongs in that domain's script rather than here.
 
 ## Things that are not obvious
 
-**`daemons/` is copied, not linked.** `pmset disablesleep` is stored on disk and
+**`launchdaemons/` is copied, not linked.** `pmset disablesleep` is stored on disk and
 has no owner, so a `nosleep` that is killed or lost to a panic leaves it set, with
 nothing watching heat or charge. A frozen one is the same. `nosleep` therefore
 writes a heartbeat on every tick, and a root daemon checks it at startup and every
 minute and enables sleep when it is over 60 seconds old. The daemon is outside
 `nosleep` because nothing inside it survives a restart. It is a root-owned copy
 because a link would let anything running as the user edit what root runs, with no
-password. So an edit in `daemons/` is not live until `./_setup.sh daemons` runs.
-It also undoes a `pmset disablesleep 1` set by hand.
+password. So an edit in `launchdaemons/` is not live until
+`./_setup.sh launchdaemons` runs. It also undoes a `pmset disablesleep 1` set by hand.
 Three risks remain, accepted on 2026-12-16 and 2026-12-17. In a bag, moderate heat
 has no time limit, and thermal pressure is not the battery's temperature. Malware
 already running as the user can still reach root through `nosleep`, which the user
 can edit and root runs. A run killed with the lid shut leaves Low Power Mode on for
 battery, and the next run saves that as the setting to restore.
 
-**`agents/` is copied too, so an edit there is not live.** The agents run as the
-user, so a link would be safe, but launchd may skip a symlinked plist at login.
-After an edit in `agents/`, run `./_setup.sh agents`: it installs the new copy
-and reloads the agent. The llama.cpp router's presets are a different case.
+**`launchagents/` is copied too, so an edit there is not live.** The agents run as
+the user, so a link would be safe, but launchd may skip a symlinked plist at login.
+After an edit in `launchagents/`, run `./_setup.sh launchagents`: it installs the new
+copy and reloads the agent. The llama.cpp router's presets are a different case.
 They are read by the router, not by launchd, so an edit to
 `~/.config/llama.cpp/models.ini` needs only `llama service restart`.
 
@@ -286,7 +286,7 @@ Shell scripts here should be `shellcheck`-clean, and start with
 `set -euo pipefail` unless there is a reason not to. Check them with:
 
 ```bash
-shellcheck -x _setup.sh _setup/*.sh claude/*.sh daemons/nosleep-watchdog $(grep -l '^#!/bin/' bin/*)
+shellcheck -x _setup.sh _setup/*.sh claude/*.sh launchdaemons/nosleep-watchdog $(grep -l '^#!/bin/' bin/*)
 ```
 
 `bin/claudeswitch` is Python rather than shell - it needs JSON, HTTPS, Unicode

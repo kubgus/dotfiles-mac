@@ -10,7 +10,7 @@
 # and runs the battery in Low Power Mode while the lid is closed.
 #
 # Killed or frozen, it can do none of that, so it writes a heartbeat on every cycle, and
-# daemons/nosleep-watchdog re-enables sleep once that stops.
+# launchdaemons/nosleep-watchdog re-enables sleep once that stops.
 #
 # Closing the lid no longer sleeps the machine, so it locks the screen instead.
 #
@@ -82,7 +82,7 @@ if ! lockf -s -t 0 9; then
     exit 1
 fi
 
-# Read by daemons/nosleep-watchdog. Only root can write to this directory.
+# Read by launchdaemons/nosleep-watchdog. Only root can write to this directory.
 HEARTBEAT_FILE="/var/run/nosleep.heartbeat"
 
 REMINDER_SOUND="/System/Library/Sounds/Ping.aiff"
@@ -273,7 +273,7 @@ printf '\033[0m' || true
 
 # Without it, a run that is killed or frozen leaves sleep disabled. Nothing else needs it.
 if ! launchctl print system/com.kubgus.nosleep-watchdog >/dev/null 2>&1; then
-    log "Watchdog not loaded: if this run dies, sleep stays disabled. Run ./_setup.sh daemons in the dotfiles." >&2
+    log "Watchdog not loaded: if this run dies, sleep stays disabled. Run ./_setup.sh launchdaemons in the dotfiles." >&2
 fi
 
 # Read by read_state, on the cycles that it runs.

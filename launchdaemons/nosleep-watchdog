@@ -6,7 +6,7 @@
 # that is suspended or blocked on its terminal is no better. So nosleep writes a heartbeat
 # on every tick, and launchd runs this at startup and every minute to check it.
 #
-# It runs as root, so ./_setup.sh daemons installs a root-owned copy: a link into the repo
+# It runs as root, so ./_setup.sh launchdaemons installs a root-owned copy: a link into the repo
 # would let anything running as the user become root without a password.
 set -euo pipefail
 

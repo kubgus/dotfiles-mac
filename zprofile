@@ -127,7 +127,7 @@ export LDFLAGS="-L/opt/homebrew/opt/ffmpeg-full/lib"
 export CPPFLAGS="-I/opt/homebrew/opt/ffmpeg-full/include"
 
 # -----------------------
-# Pi: local models on the llama.cpp router (agents/com.kubgus.llama-server)
+# Pi: local models on the llama.cpp router (launchagents/com.kubgus.llama-server)
 # -----------------------
 export LLAMA_BASE_URL="http://127.0.0.1:9931"
 
