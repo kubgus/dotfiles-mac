@@ -4,6 +4,10 @@ config/*
 !config/nvim
 !config/opencode
 !config/rex
+# llama.cpp: only the router presets; service.* is runtime state
+!config/llama.cpp/
+config/llama.cpp/*
+!config/llama.cpp/models.ini
 
 /tmp
 

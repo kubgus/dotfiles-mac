@@ -130,9 +130,12 @@ linked whole is `~/.pi/agent/extensions`, because everything in it is ours.
 
 **Pi has no `models.json`.** Local models run on Homebrew's llama.cpp router,
 and Pi's built-in `llama.cpp` provider lists the router's presets, so each
-model is configured once, in `~/.config/llama.cpp/models.ini`. That file
-holds machine paths to the weights, so it is not tracked. `zprofile` sets
-`LLAMA_BASE_URL`, because the provider stays empty without a URL.
+model is configured once, in `~/.config/llama.cpp/models.ini`. That file is
+tracked, but the weights are not: its absolute paths expect each model in
+`~/.local/share/llama.cpp/models/<repo>/`, downloaded on each machine. The
+rest of `config/llama.cpp/` is the router's runtime state and stays ignored.
+`zprofile` sets `LLAMA_BASE_URL`, because the provider stays empty without a
+URL.
 
 **Pi's web search is a local extension, not a package.** The model runs on the
 router, which has no provider-side search, so `web_search` queries a SearXNG
