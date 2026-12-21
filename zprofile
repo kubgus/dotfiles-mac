@@ -127,6 +127,11 @@ export LDFLAGS="-L/opt/homebrew/opt/ffmpeg-full/lib"
 export CPPFLAGS="-I/opt/homebrew/opt/ffmpeg-full/include"
 
 # -----------------------
+# Pi: local models on the Llama app's llama.cpp router
+# -----------------------
+export LLAMA_BASE_URL="http://127.0.0.1:9931"
+
+# -----------------------
 # Secrets (login keychain)
 # -----------------------
 _export_secret() {

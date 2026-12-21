@@ -119,8 +119,14 @@ session state, telemetry and caches. Only the portable files are tracked;
 `auth.json`, `sessions/` and `npm/` stay machine-local. The one directory
 linked whole is `~/.pi/agent/extensions`, because everything in it is ours.
 
-**Pi's web search is a local extension, not a package.** The model runs in LM
-Studio, which has no provider-side search, so `web_search` queries a SearXNG
+**Pi has no `models.json`.** Local models run on the Llama app's llama.cpp
+router, and Pi's built-in `llama.cpp` provider lists the router's presets, so
+each model is configured once, in `~/.config/llama/models.user.ini`. That file
+holds machine paths to the weights, so it is not tracked. `zprofile` sets
+`LLAMA_BASE_URL`, because the provider stays empty without a URL.
+
+**Pi's web search is a local extension, not a package.** The model runs on the
+router, which has no provider-side search, so `web_search` queries a SearXNG
 container (`pi/searxng/`) and `web_fetch` reads pages. `web_fetch` takes URLs
 from the model, so every hop must resolve to a public address, checked at
 connect time - a page cannot point it at `localhost` or the LAN. Pi does not
