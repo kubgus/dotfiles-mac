@@ -70,6 +70,13 @@ already running as the user can still reach root through `nosleep`, which the us
 can edit and root runs. A run killed with the lid shut leaves Low Power Mode on for
 battery, and the next run saves that as the setting to restore.
 
+**`agents/` is copied too, so an edit there is not live.** The agents run as the
+user, so a link would be safe, but launchd may skip a symlinked plist at login.
+After an edit in `agents/`, run `./_setup.sh agents`: it installs the new copy
+and reloads the agent. The llama.cpp router's presets are a different case.
+They are read by the router, not by launchd, so an edit to
+`~/.config/llama.cpp/models.ini` needs only `llama service restart`.
+
 **`nosleep` does not know about an external display.** With a display, power and a
 closed lid, macOS stays awake for desk use without `nosleep`. A lid close under
 `nosleep` still turns every display off and locks the screen, which ends that use.
