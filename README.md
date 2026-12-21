@@ -32,6 +32,7 @@ whenever; it repairs a missing or misdirected symlink rather than complaining.
 | `bin/` | Commands, linked into `~/Bin` (already on `PATH`). |
 | `config/` | Linked wholesale to `~/.config`. |
 | `daemons/` | Root launchd daemons. Copied into `/Library`, never linked. |
+| `agents/` | User launchd agents. Copied into `~/Library/LaunchAgents`, never linked. |
 | `claude/` | Claude Code: the operator context (`operator.md`) and the status line. |
 | `claude/kubgus/` | The `kubgus` plugin - output style, skills, MCP servers. |
 | `.archive/` | Retired files at their old paths. Tracked, never loaded. |
@@ -47,6 +48,7 @@ Each is a script in `_setup/`, runnable on its own:
 - **`claude`** - Claude Code status line
 - **`pi`** - Pi agent config
 - **`daemons`** - the `nosleep` watchdog; asks for a password when it installs
+- **`agents`** - the llama.cpp router that serves local models
 
 `_setup/lib.sh` holds `link_file`, the one helper every domain needs. A helper
 used by a single domain belongs in that domain's script rather than here.
@@ -119,9 +121,9 @@ session state, telemetry and caches. Only the portable files are tracked;
 `auth.json`, `sessions/` and `npm/` stay machine-local. The one directory
 linked whole is `~/.pi/agent/extensions`, because everything in it is ours.
 
-**Pi has no `models.json`.** Local models run on the Llama app's llama.cpp
-router, and Pi's built-in `llama.cpp` provider lists the router's presets, so
-each model is configured once, in `~/.config/llama/models.user.ini`. That file
+**Pi has no `models.json`.** Local models run on Homebrew's llama.cpp router,
+and Pi's built-in `llama.cpp` provider lists the router's presets, so each
+model is configured once, in `~/.config/llama.cpp/models.ini`. That file
 holds machine paths to the weights, so it is not tracked. `zprofile` sets
 `LLAMA_BASE_URL`, because the provider stays empty without a URL.
 
