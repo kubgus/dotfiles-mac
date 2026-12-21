@@ -75,7 +75,10 @@ the user, so a link would be safe, but launchd may skip a symlinked plist at log
 After an edit in `launchagents/`, run `./_setup.sh launchagents`: it installs the new
 copy and reloads the agent. The llama.cpp router's presets are a different case.
 They are read by the router, not by launchd, so an edit to
-`~/.config/llama.cpp/models.ini` needs only `llama service restart`.
+`~/.config/llama.cpp/models.ini` needs only a restart of the agent:
+`launchctl kickstart -k gui/$(id -u)/com.kubgus.llama-server`. Not
+`llama service restart`: it starts a new router outside launchd, which then
+no longer restarts it after a crash.
 
 **`nosleep` does not know about an external display.** With a display, power and a
 closed lid, macOS stays awake for desk use without `nosleep`. A lid close under
