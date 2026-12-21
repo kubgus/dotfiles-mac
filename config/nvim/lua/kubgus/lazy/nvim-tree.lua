@@ -40,7 +40,7 @@ return {
             for _, lhs in ipairs({ "<leader>ac", "<leader>aC" }) do
                 vim.keymap.set("n", lhs, copy_reference, {
                     buffer = bufnr,
-                    desc = "Copy reference to this node",
+                    desc = "Copy Reference To This Node",
                 })
             end
 
