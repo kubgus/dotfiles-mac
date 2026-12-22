@@ -2,7 +2,6 @@ config/*
 !config/git
 !config/gtk-3.0
 !config/nvim
-!config/opencode
 !config/rex
 # llama.cpp: only the router presets; service.* is runtime state
 !config/llama.cpp/
