@@ -3,7 +3,7 @@ import { Type } from "typebox";
 
 import { quoteLines } from "../lib/screen.ts";
 import type { Team } from "../lib/state.ts";
-import { inspectTeams, type MemberState, type MemberStatus } from "../lib/teams.ts";
+import { inspectTeams, type MemberState, type MemberStatus, tabLabel } from "../lib/teams.ts";
 
 const STATE_TEXT: Record<MemberState, string> = {
   open: "alive",
@@ -15,7 +15,7 @@ function formatTeam(team: Team<MemberStatus>): string {
   const members = team.members.map((m) =>
     [
       `${m.name} - ${m.role} - ${m.goal}`,
-      `Tab "${m.name}": ${STATE_TEXT[m.state]}`,
+      `Tab "${tabLabel(m)}": ${STATE_TEXT[m.state]}`,
       ...(m.activity.length > 0 ? [quoteLines(m.activity)] : []),
     ].join("\n"),
   );

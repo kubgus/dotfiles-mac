@@ -38,6 +38,10 @@ async function requireFreeNames(members: Member[], signal?: AbortSignal): Promis
   }
 }
 
+export function tabLabel(member: Member): string {
+  return `${member.name} the ${member.role}`;
+}
+
 async function waitReady(member: OpenMember, provider: ProviderSpec, signal?: AbortSignal): Promise<void> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
   let screen = "";
@@ -63,7 +67,7 @@ export async function createTeam(input: NewTeam, signal?: AbortSignal): Promise<
     // One after another, so the tabs keep the order of the roster.
     for (const member of plan.members) {
       const command = [provider.binary, ...provider.argvFor(member, plan, provider.introFor(member, plan))];
-      members.push({ ...member, ...(await openTab(member.name, plan.cwd, command, signal)) });
+      members.push({ ...member, ...(await openTab(tabLabel(member), plan.cwd, command, signal)) });
     }
     // Everyone is up before anyone gets the task, so the first ListAgents finds the whole team.
     await Promise.all(members.map((m) => waitReady(m, provider, signal)));
@@ -127,7 +131,7 @@ export async function sendToMember(cwd: string, name: string, message: string, s
   }
   if (state === "dialog") {
     throw new Error(
-      `${name} shows a dialog that only the user can answer, in the tab "${name}". Nothing was sent. Its screen:\n${quoteLines(activity)}`,
+      `${name} shows a dialog that only the user can answer, in the tab "${tabLabel(member)}". Nothing was sent. Its screen:\n${quoteLines(activity)}`,
     );
   }
   await typeLine(member.blockId, `Orchestrator: ${message}`, signal);

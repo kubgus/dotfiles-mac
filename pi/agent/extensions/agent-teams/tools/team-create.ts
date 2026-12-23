@@ -17,8 +17,8 @@ export function registerTeamCreate(pi: ExtensionAPI): void {
       task: Type.String({ minLength: 1, description: "The user's request, complete: members see nothing else of this chat" }),
       members: Type.Array(
         Type.Object({
-          name: Type.String({ pattern: "^[A-Za-z0-9][A-Za-z0-9_-]*$", description: "Unique, one word: the member's address and tab label" }),
-          role: Type.String({ description: "For example: reviewer" }),
+          name: Type.String({ pattern: "^[A-Za-z0-9][A-Za-z0-9_-]*$", description: "Unique, one word: the member's address" }),
+          role: Type.String({ description: "A short job title, for example Developer. The tab is titled 'Bob the Developer'" }),
           goal: Type.String({ description: "The part of the task this member owns" }),
         }),
         { minItems: 1, maxItems: MAX_MEMBERS },

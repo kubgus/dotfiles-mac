@@ -54,7 +54,8 @@ Checked on 2026-12-23 with Claude Code 2.1.356 and pi 1.10.0.
 - **An untrusted folder fails.** `team_create` gives up after 30 seconds and returns the
   trust dialog's text. Run `claudeswitch` in that folder once and accept it, then try again.
 - **Names are addresses.** `claude --name` is what `ListAgents` shows and `SendMessage`
-  takes, so a name must be unique among all open members.
+  takes, so a name must be unique among all open members. The tab title adds the role:
+  `Bob the Developer`.
 - **Nothing asks before a team starts.** What a member may do unasked is decided by the
   permission mode in Claude Code's own settings, which the members inherit.
 
