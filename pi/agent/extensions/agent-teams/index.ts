@@ -11,6 +11,7 @@
 // every line of it reaches the model behind a "|".
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
+import { registerTeamsCommand } from "./commands/teams.ts";
 import { dropClosedTeams } from "./lib/teams.ts";
 import { registerTeamCreate } from "./tools/team-create.ts";
 import { registerTeamSend } from "./tools/team-send.ts";
@@ -24,4 +25,5 @@ export default function (pi: ExtensionAPI) {
   registerTeamStatus(pi);
   registerTeamSend(pi);
   registerTeamStop(pi);
+  registerTeamsCommand(pi);
 }

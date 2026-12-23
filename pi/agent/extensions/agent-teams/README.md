@@ -22,6 +22,9 @@ hands out the task, relays messages and reports status.
 | `team_send` | Types a message into a member's tab, prefixed with `Orchestrator:`. |
 | `team_stop` | Closes one member's tab, or all of them. |
 
+The user has `/teams`: a table of name, role, goal and last activity that refreshes every
+two seconds until escape.
+
 Teams are recorded in `~/.pi/agent/agent-teams/teams.json`, so a restarted pi still
 knows them. That file is machine state and is not in the repo. pi sees only the teams
 started in its own directory. When a session starts, teams with no open tab are dropped.
@@ -30,7 +33,7 @@ started in its own directory. When a session starts, teams with no open tab are 
 
 - `index.ts` - the trust boundary and the wiring
 - `config.ts` - timeouts and limits
-- `tools/` - one file per tool
+- `tools/`, `commands/` - one file per tool, and `/teams`
 - `lib/teams.ts` - create, inspect, message and stop
 - `lib/providers.ts` - the provider registry
 - `lib/rex.ts`, `lib/screen.ts`, `lib/state.ts` - the Rex commands, reading a screen, the state file
@@ -49,7 +52,7 @@ Checked on 2026-12-23 with Claude Code 2.1.356 and pi 1.10.0.
   `team_create` and `team_send` type nothing until it does.
 - **A dialog is the user's to answer.** `team_status` reports it, and `team_send` refuses.
 - **An untrusted folder fails.** `team_create` gives up after 30 seconds and returns the
-  trust dialog's text. Run `claude` in that folder once and accept it, then try again.
+  trust dialog's text. Run `claudeswitch` in that folder once and accept it, then try again.
 - **Names are addresses.** `claude --name` is what `ListAgents` shows and `SendMessage`
   takes, so a name must be unique among all open members.
 - **Nothing asks before a team starts.** What a member may do unasked is decided by the
