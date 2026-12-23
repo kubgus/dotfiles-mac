@@ -49,6 +49,7 @@ const claude: ProviderSpec = {
   ],
   // The prompt box is a ❯ right under a rule. A dialog marks its options with ❯ too, but
   // not under a rule, and it is the last thing on the screen, so the last ❯ decides.
+  // Checked 2026-12-23 with Claude Code 2.1.356 and pi 1.10.0.
   readyPattern: /(?<=^|\n)─{10,}[^\n]*\n❯[^❯]*$/,
   nativeMessaging: true,
   introFor: (member, team) =>
@@ -77,6 +78,13 @@ const antigravity: ProviderSpec = {
     ]),
 };
 
+// To add a provider, add its ProviderSpec here and its id to the `provider` description in
+// tools/team-create.ts. Capture its dialogs with `rex capture` and check that readyPattern
+// matches none of them.
+//
+// Claude Code on another vendor's model needs ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN
+// (not tried yet). Do not pass the token with `rex window new --env`: Rex saves those
+// values with the terminal.
 const PROVIDERS = [claude, antigravity];
 
 export function findProvider(id: string): ProviderSpec {

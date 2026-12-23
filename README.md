@@ -167,8 +167,9 @@ operator`, so they run as the last picked account and count against its limits. 
 does not ask before it starts one, so an injected page could write a member's task:
 what the member then does unasked is up to Claude Code's own permission mode. Pi
 never types into a member's dialog, because the enter would pick "Yes". The state
-is in `~/.pi/agent/agent-teams/`, machine-local. The extension's `README.md` holds
-the rest, including how to add a provider.
+is in `~/.pi/agent/agent-teams/`, machine-local. In a folder that Claude Code does
+not trust yet, `team_create` gives up and returns the dialog: run `claudeswitch`
+there once and accept it. The steps to add a provider are in `lib/providers.ts`.
 
 **`settings.json` is deliberately not tracked.** Claude Code owns that file and
 rewrites it in place - `/config`, `/model`, `/effort` and `/output-style` all write
