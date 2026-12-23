@@ -9,6 +9,27 @@ services:
       - "127.0.0.1:8888:8080"
     environment:
       SEARXNG_SECRET: ${SEARXNG_SECRET:?run ./_setup.py pi to create agents/pi/searxng/.env}
-    volumes:
-      - ./settings.yml:/etc/searxng/settings.yml:ro
+    configs:
+      - source: settings
+        target: /etc/searxng/settings.yml
     restart: unless-stopped
+
+# Inline, so Compose copies it into the container. A mounted file fails until its folder is
+# shared by hand in Docker Desktop.
+configs:
+  settings:
+    content: |
+      # Only what differs from SearXNG's defaults. The secret key comes from
+      # SEARXNG_SECRET in the environment, never from this file.
+      use_default_settings: true
+
+      server:
+        # Bound to 127.0.0.1 and used by one client, so no rate limiter or Valkey.
+        limiter: false
+        image_proxy: false
+
+      search:
+        # web_search reads JSON; SearXNG answers 403 without it.
+        formats:
+          - html
+          - json

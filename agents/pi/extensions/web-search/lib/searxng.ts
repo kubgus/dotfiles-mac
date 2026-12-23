@@ -29,7 +29,7 @@ export async function searchSearxng(query: string, maxResults: number, signal?: 
     );
   }
   if (res.status === 403) {
-    throw new Error("SearXNG refused JSON output. Add json to search.formats in its settings.yml.");
+    throw new Error("SearXNG refused JSON output. Add json to search.formats in agents/pi/searxng/compose.yaml.");
   }
   if (!res.ok) throw new Error(`SearXNG answered ${res.status} ${res.statusText} for ${url}`);
 
