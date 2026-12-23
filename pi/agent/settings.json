@@ -36,8 +36,9 @@
   "defaultProvider": "llama.cpp",
   "defaultModel": "qwen4-35b-a3b",
   "enabledModels": [
-    "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
-    "llama.cpp/*"
+    "llama.cpp/qwen4-35b-a3b",
+    "llama.cpp/muse-glimmer-1.5",
+    "llama.cpp/nemotron-3.5-bolt-e4b"
   ],
   "defaultTools": [
     "+codemode"
