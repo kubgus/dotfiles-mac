@@ -140,6 +140,10 @@ rest of `config/llama.cpp/` is the router's runtime state and stays ignored.
 `zprofile` sets `LLAMA_BASE_URL`, because the provider stays empty without a
 URL.
 
+**Qwen4 gets 64k of context from a `q8_0` KV cache.** On the 24 GB M4,
+`llama-fit-params` puts 64k at `q8_0` at about the GPU memory of 32k at the
+default `f16`, so the larger window costs little extra.
+
 **Pi runs codemode only** (`codemode.mode: "only"`). The model is offered one
 tool and reaches the others from a script, so what enters the context is what
 the script returns. Prompt processing is the slow step on a local model.
