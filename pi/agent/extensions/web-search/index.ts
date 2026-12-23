@@ -15,27 +15,17 @@ import { pipeline, type Readable } from "node:stream";
 import zlib from "node:zlib";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-
-const SEARXNG_URL = process.env.SEARXNG_URL ?? "http://127.0.0.1:8888";
-const SEARCH_TIMEOUT_MS = 15_000;
-const FETCH_TIMEOUT_MS = 20_000;
-const MAX_REDIRECTS = 5;
-const MAX_BODY_BYTES = 5 * 1024 * 1024;
-const DEFAULT_MAX_CHARS = 15_000;
-const USER_AGENT = "Mozilla/5.0 (compatible; pi-web-fetch)";
-
-const BLOCKED_V4: [string, number][] = [
-  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8],
-  ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16],
-  ["198.18.0.0", 15], ["224.0.0.0", 4], ["240.0.0.0", 4],
-];
-// BlockList already applies the IPv4 rules to IPv4-mapped addresses (::ffff:a.b.c.d);
-// a ::ffff:0:0/96 rule would match every IPv4 address. NAT64 can embed a private one.
-// ::/96 holds ::, ::1 and the deprecated IPv4-compatible range (::a.b.c.d).
-const BLOCKED_V6: [string, number][] = [
-  ["::", 96], ["64:ff9b::", 96],
-  ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
-];
+import {
+  BLOCKED_V4,
+  BLOCKED_V6,
+  DEFAULT_MAX_CHARS,
+  FETCH_TIMEOUT_MS,
+  MAX_BODY_BYTES,
+  MAX_REDIRECTS,
+  SEARCH_TIMEOUT_MS,
+  SEARXNG_URL,
+  USER_AGENT,
+} from "./config.ts";
 
 const blocked = new BlockList();
 for (const [net, prefix] of BLOCKED_V4) blocked.addSubnet(net, prefix, "ipv4");
