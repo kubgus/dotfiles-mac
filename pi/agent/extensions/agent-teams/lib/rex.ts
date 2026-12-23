@@ -42,9 +42,17 @@ export async function captureScreen(blockId: string, signal?: AbortSignal): Prom
   return rex(["capture", "-b", blockId, "--trim"], signal);
 }
 
+// Bracketed pastes, since a prompt box in vim NORMAL mode runs plain typed text as commands.
+// Claude Code folds a paste of over 800 characters or 2 newlines, and the model then reads
+// it as quoted material, not as a message. So each line is its own paste, cut when long.
+function toPastes(text: string): string {
+  const chunks = text.match(/[^\n]{0,399}\n|[^\n]{1,400}/gu) ?? [];
+  return chunks.map((chunk) => `\x1b[200~${chunk}\x1b[201~`).join("");
+}
+
 export async function typeLine(blockId: string, text: string, signal?: AbortSignal): Promise<void> {
-  // A terminal reads control characters as keys. Newlines stay: they break the line in the prompt box.
+  // A terminal reads control characters as keys, and an escape could end the paste. Newlines stay.
   const plain = text.replace(/\t/g, "  ").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "");
-  await rex(["send", "-b", blockId, "--", plain], signal);
+  await rex(["send", "-b", blockId, "--", toPastes(plain)], signal);
   await rex(["send-key", "-b", blockId, "enter"], signal);
 }
