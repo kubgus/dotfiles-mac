@@ -45,6 +45,7 @@ const claude: ProviderSpec = {
     "last", "--mode", "operator", "--",
     "--name", member.name,
     "--model", member.model,
+    "--effort", member.effort,
     "--append-system-prompt", intro,
   ],
   // The prompt box is a ❯ right under a rule. A dialog marks its options with ❯ too, but
@@ -68,6 +69,7 @@ const antigravity: ProviderSpec = {
   // No documented flag adds to the system prompt, so the intro is the first message.
   argvFor: (member, _team, intro) => [
     "--model", member.model,
+    "--effort", member.effort,
     "--prompt-interactive", intro,
   ],
   readyPattern: /(?<=^|\n)\s*[>❯][^>❯]*$/,

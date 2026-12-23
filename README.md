@@ -183,6 +183,22 @@ is in `~/.pi/agent/agent-teams/`, machine-local. In a folder that Claude Code do
 not trust yet, `team_create` gives up and returns the dialog: run `claudeswitch`
 there once and accept it. The steps to add a provider are in `lib/providers.ts`.
 
+**Each team member has its own model and effort.** `team_create` requires both
+and has no default, so the orchestrating model has to decide per member, from the
+member's goal. Name them in the request to decide yourself. A model is `haiku`,
+`sonnet`, `opus`, `fable` or a full name; an effort is `low`, `medium`, `high`,
+`xhigh` or `max`, and Claude Code lowers a level the model lacks to the highest it
+has. A `CLAUDE_CODE_EFFORT_LEVEL` in the member's environment wins over the
+choice. `/teams` shows both as columns, a full model name without its `claude-`
+prefix. They are what the member started with: `/model` or `/effort` typed in its
+tab does not show there, and pi changes them only by stopping the member and
+starting a new one. `-` marks a team started before pi recorded them. What the
+orchestrator is told lives in the tool definitions under `tools/`, not in
+`AGENTS.md`, so it loads only with the extension.
+
+The orchestrator has `team_create`, `team_status`, `team_send` and `team_stop`;
+`/teams` is your own live view of the same members, and escape closes it.
+
 **`settings.json` is deliberately not tracked.** Claude Code owns that file and
 rewrites it in place - `/config`, `/model`, `/effort` and `/output-style` all write
 to it, and an atomic write replaces a symlink with a real file rather than following

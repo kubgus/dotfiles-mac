@@ -1,7 +1,8 @@
+import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { MAX_MEMBERS } from "../config.ts";
+import { EFFORT_LEVELS, MAX_MEMBERS } from "../config.ts";
 import { findProvider } from "../lib/providers.ts";
 import { createTeam } from "../lib/teams.ts";
 
@@ -11,8 +12,14 @@ export function registerTeamCreate(pi: ExtensionAPI): void {
     label: "Team Create",
     description:
       "Start a team of coding agents, each in its own terminal tab in the current directory. " +
-      "Every member gets the task, the roster and how to communicate, and starts to work at once.",
+      "Every member gets the task, the roster and how to communicate, and starts to work at once. " +
+      "You set each member's model and effort; neither has a default.",
     promptSnippet: "Start a team of coding agents on a task",
+    promptGuidelines: [
+      "In team_create, choose each member's model and effort from that member's goal, not one setting for the whole team. " +
+        "Where the user names a model or an effort, use theirs.",
+      "A member keeps the model and effort team_create gave it. To change them, close it with team_stop and start a new one with team_create.",
+    ],
     parameters: Type.Object({
       task: Type.String({ minLength: 1, description: "The user's request, complete: members see nothing else of this chat" }),
       members: Type.Array(
@@ -23,8 +30,14 @@ export function registerTeamCreate(pi: ExtensionAPI): void {
           model: Type.String({
             minLength: 1,
             description:
-              "The model this member runs, chosen for its goal. " +
-              "For claude: fable, opus, sonnet, haiku or a full model name; for antigravity: a model name agy accepts",
+              "The model this member runs. For claude: haiku (search, mechanical edits), sonnet (most coding), " +
+              "opus (design, review, hard bugs), fable (the hardest work, the costliest), or a full model name. " +
+              "For antigravity: a name from `agy models`",
+          }),
+          effort: StringEnum(EFFORT_LEVELS, {
+            description:
+              "How long this member reasons: low for lookups and mechanical work, medium or high for normal work, " +
+              "xhigh or max only for the hardest problems. Higher is slower and uses more of the account's limit",
           }),
         }),
         { minItems: 1, maxItems: MAX_MEMBERS },
@@ -35,7 +48,7 @@ export function registerTeamCreate(pi: ExtensionAPI): void {
       const team = await createTeam({ ...params, provider: params.provider ?? "claude", cwd: ctx.cwd }, signal);
       const text = [
         `Started ${team.id} in ${team.cwd}. Every member has the task.`,
-        ...team.members.map((m) => `- ${m.name}: ${m.windowId}, ${m.blockId}`),
+        ...team.members.map((m) => `- ${m.name}: ${m.model}, ${m.effort} effort, ${m.windowId}, ${m.blockId}`),
         findProvider(team.provider).nativeMessaging
           ? "Members message each other directly. Check on them with team_status."
           : "Members cannot message each other. Read team_status and relay with team_send.",

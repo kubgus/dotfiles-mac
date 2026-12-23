@@ -15,11 +15,17 @@ function lastLine(member: MemberStatus): string {
 }
 
 function formatRow(cells: string[], width: number): string {
-  const [name, role, goal, activity] = cells.map((cell) => replaceControlCharacters(cell.replace(/\s+/g, " ").trim()));
-  const goalWidth = Math.max(10, Math.floor((width - 36) / 2));
+  const [name, role, model, effort, goal, activity] = cells.map((cell) =>
+    replaceControlCharacters(cell.replace(/\s+/g, " ").trim()),
+  );
+  // The fixed columns and the gaps take 52; the goal and the activity share the rest.
+  const goalWidth = Math.max(10, Math.floor((width - 52) / 2));
   const columns = [
-    truncateToWidth(name, 16, "…", true),
-    truncateToWidth(role, 16, "…", true),
+    truncateToWidth(name, 12, "…", true),
+    truncateToWidth(role, 14, "…", true),
+    // Without the prefix, a full name such as claude-sonnet-5-6 fits.
+    truncateToWidth(model.replace(/^claude-/, ""), 10, "…", true),
+    truncateToWidth(effort, 6, "…", true),
     truncateToWidth(goal, goalWidth, "…", true),
     activity,
   ];
@@ -30,8 +36,10 @@ function renderTeam(team: Team<MemberStatus>, theme: Theme, width: number): stri
   const color = { open: "text", dialog: "warning", closed: "dim" } as const;
   return [
     theme.fg("accent", truncateToWidth(`${team.id}  ${team.task.replace(/\s+/g, " ")}`, width, "…")),
-    theme.fg("muted", formatRow(["name", "role", "goal", "last activity"], width)),
-    ...team.members.map((m) => theme.fg(color[m.state], formatRow([m.name, m.role, m.goal, lastLine(m)], width))),
+    theme.fg("muted", formatRow(["name", "role", "model", "effort", "goal", "last activity"], width)),
+    ...team.members.map((m) =>
+      theme.fg(color[m.state], formatRow([m.name, m.role, m.model ?? "-", m.effort ?? "-", m.goal, lastLine(m)], width)),
+    ),
     "",
   ];
 }

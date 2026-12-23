@@ -7,7 +7,9 @@ export interface Member {
   name: string;
   role: string;
   goal: string;
+  // What the member was started with. A team saved by an older version has neither.
   model: string;
+  effort: string;
 }
 
 export interface OpenMember extends Member {
