@@ -1,22 +1,12 @@
-config/*
-!config/git
-!config/gtk-3.0
-!config/nvim
-!config/rex
-# llama.cpp: only the router presets; service.* is runtime state
-!config/llama.cpp/
-config/llama.cpp/*
-!config/llama.cpp/models.ini
-
 /tmp
 
-# per-machine SearXNG secret, created by ./_setup.sh pi
-pi/searxng/.env
+# per-machine SearXNG secret, created by ./_setup.py pi
+agents/pi/searxng/.env
 
 # 😭
 .DS_Store
 
-# left behind by importing bin/claudeswitch, and bin/* is linked wholesale
+# left behind by importing agents/claude/bin/claudeswitch
 __pycache__/
 
 # browser logs and snapshots the playwright MCP writes to the session directory
