@@ -20,10 +20,15 @@ export function registerTeamCreate(pi: ExtensionAPI): void {
           name: Type.String({ pattern: "^[A-Za-z0-9][A-Za-z0-9_-]*$", description: "Unique, one word: the member's address" }),
           role: Type.String({ description: "A short job title, for example Developer. The tab is titled 'Bob the Developer'" }),
           goal: Type.String({ description: "The part of the task this member owns" }),
+          model: Type.String({
+            minLength: 1,
+            description:
+              "The model this member runs, chosen for its goal. " +
+              "For claude: fable, opus, sonnet, haiku or a full model name; for antigravity: a model name agy accepts",
+          }),
         }),
         { minItems: 1, maxItems: MAX_MEMBERS },
       ),
-      model: Type.Optional(Type.String({ description: "For claude: fable, opus, sonnet, haiku or a full model name" })),
       provider: Type.Optional(Type.String({ description: "claude (default) or antigravity" })),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {

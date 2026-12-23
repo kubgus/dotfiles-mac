@@ -7,6 +7,7 @@ export interface Member {
   name: string;
   role: string;
   goal: string;
+  model: string;
 }
 
 export interface OpenMember extends Member {
@@ -17,7 +18,6 @@ export interface OpenMember extends Member {
 export interface Team<M extends Member = OpenMember> {
   id: string;
   provider: string;
-  model?: string;
   task: string;
   cwd: string;
   members: M[];

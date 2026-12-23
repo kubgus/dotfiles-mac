@@ -15,11 +15,12 @@ function formatTeam(team: Team<MemberStatus>): string {
   const members = team.members.map((m) =>
     [
       `${m.name} - ${m.role} - ${m.goal}`,
+      `Model: ${m.model}`,
       `Tab "${tabLabel(m)}": ${STATE_TEXT[m.state]}`,
       ...(m.activity.length > 0 ? [quoteLines(m.activity)] : []),
     ].join("\n"),
   );
-  return [`${team.id} (${[team.provider, team.model].filter(Boolean).join(", ")})`, ...members].join("\n\n");
+  return [`${team.id} (${team.provider})`, ...members].join("\n\n");
 }
 
 export function registerTeamStatus(pi: ExtensionAPI): void {

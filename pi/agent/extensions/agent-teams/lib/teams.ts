@@ -16,7 +16,6 @@ export interface MemberStatus extends OpenMember {
 
 export interface NewTeam {
   provider: string;
-  model?: string;
   task: string;
   cwd: string;
   members: Member[];
