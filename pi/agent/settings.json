@@ -38,7 +38,9 @@
   "enabledModels": [
     "llama.cpp/qwen4-35b-a3b",
     "llama.cpp/muse-glimmer-1.5",
-    "llama.cpp/nemotron-3.5-bolt-e4b"
+    "llama.cpp/nemotron-3.5-bolt-e4b",
+    "anthropic/claude-sonnet-5-6",
+    "anthropic/claude-opus-5-6"
   ],
   "defaultTools": [
     "+codemode"
