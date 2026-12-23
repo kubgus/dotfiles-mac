@@ -134,6 +134,10 @@ return {
         -- vibe made it. the reply's rows go at the end of that list
         vim.keymap.set("n", "<leader>9c", extras.continue_vibe)
 
+        -- the same follow-up prompt with what <leader>ac copies: the file, the
+        -- nvim-tree node or the selected lines
+        vim.keymap.set({ "n", "v" }, "<leader>9C", extras.continue_vibe_with_reference)
+
         -- marks the current quickfix list, a vibe or a search, finished, or
         -- takes the mark off. the history picker shows it, and <C-f> there
         -- marks too

@@ -60,6 +60,7 @@ M.pick_provider = switchers.pick_provider
 M.pick_model = switchers.pick_model
 M.pick_effort = switchers.pick_effort
 M.continue_vibe = followup.continue_vibe
+M.continue_vibe_with_reference = followup.continue_vibe_with_reference
 M.vibe_with_reference = prompt.vibe_with_reference
 M.tutorial_with_reference = prompt.tutorial_with_reference
 M.ask = ask.ask

@@ -3,6 +3,7 @@
 -- is submitted, and claude's rows go under it when they arrive.
 local finished = require("kubgus.extras.99.finished")
 local labels = require("kubgus.extras.99.labels")
+local prompt = require("kubgus.extras.99.prompt")
 local windows = require("kubgus.extras.99.windows")
 
 local M = {}
@@ -123,15 +124,19 @@ end
 -- vibe made it. "current" is the list :colder and :cnewer last landed on, read
 -- when the key is pressed, so it needs no quickfix window and does not depend
 -- on which window has focus; the reply goes to that list even if another
--- becomes the current one before it arrives
+-- becomes the current one before it arrives. false when no prompt opened
 function M.continue_vibe()
   local list = vim.fn.getqflist({ id = 0, context = 0 })
   local session = type(list.context) == "table" and list.context.claude_session
   if not session then
     vim.notify("99: the current quickfix list does not come from a vibe")
-    return
+    return false
   end
   followups[require("99").vibe()] = { session = session, qf_id = list.id }
+end
+
+function M.continue_vibe_with_reference()
+  prompt.open_with_reference(M.continue_vibe)
 end
 
 -- a refill keeps the old extmarks and moves them onto other rows, so every

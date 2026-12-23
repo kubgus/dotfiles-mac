@@ -32,14 +32,17 @@ function M.current_reference()
 end
 
 -- opens a 99 prompt with open, then types the current reference in and puts the
--- cursor on a new line after it
+-- cursor on a new line after it. open returns false when it opens no prompt,
+-- where typing in would overwrite the current buffer
 function M.open_with_reference(open)
   local text = M.current_reference()
   if not text then
     return
   end
   local lines = vim.list_extend(vim.split(text, "\n"), { "", "" })
-  open()
+  if open() == false then
+    return
+  end
   vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
   vim.api.nvim_win_set_cursor(0, { #lines, 0 })
 end
