@@ -6,6 +6,8 @@ import { EFFORT_LEVELS, MAX_MEMBERS } from "../config.ts";
 import { findProvider } from "../lib/providers.ts";
 import { createTeam } from "../lib/teams.ts";
 
+// model and effort are required with no default, so the orchestrating model has to decide
+// both for each member, from that member's goal.
 export function registerTeamCreate(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "team_create",

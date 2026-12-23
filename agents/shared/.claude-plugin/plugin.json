@@ -1,0 +1,10 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "shared",
+  "version": "1.0.0",
+  "description": "What Claude Code and Pi both get: skills for coding, shell scripts, writing, schedule and speak, and the wrap command. Pi gets the same files as links, see agents/pi/_setup.toml.",
+  "author": {
+    "name": "Jakub Guštafik",
+    "email": "mail@gustafik.com"
+  }
+}

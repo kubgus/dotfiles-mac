@@ -1,6 +1,6 @@
 ---
 name: speak
-description: Reads Claude's last response aloud with macOS text-to-speech (`say`). Use when he asks to speak, say something out loud, read a response aloud or narrate it - "say that", "read that to me", "speak it".
+description: Reads the agent's last response aloud with macOS text-to-speech (`say`). Use when he asks to speak, say something out loud, read a response aloud or narrate it - "say that", "read that to me", "speak it".
 ---
 
 # Speak
@@ -17,5 +17,5 @@ If there is none, say so and stop.
 
        nohup say -f "${TMPDIR:-/tmp}/claude-speak.txt" >/dev/null 2>&1 &
 
-Do not use the Bash tool's background mode - speech should start and be forgotten, with no
+Do not use a tool's own background mode - speech should start and be forgotten, with no
 completion notification. Say that it started, then carry on. Never wait for it to finish.

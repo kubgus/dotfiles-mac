@@ -24,7 +24,7 @@ export async function searchSearxng(query: string, maxResults: number, signal?: 
   } catch (err) {
     if (signal?.aborted) throw err;
     throw new Error(
-      `SearXNG is not reachable at ${SEARXNG_URL}. Start the container from pi/searxng/compose.yaml in the dotfiles repo.`,
+      `SearXNG is not reachable at ${SEARXNG_URL}. Start the container from agents/pi/searxng/compose.yaml in the dotfiles repo.`,
       { cause: err },
     );
   }

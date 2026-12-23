@@ -32,17 +32,22 @@ name goes stale, and it is a fallback that the live one overrides.
 ~/.claude itself is the first account, so the login that was there before this
 script existed keeps working, and plain `claude` still uses it.
 
-A session starts in kubgus mode: the kubgus plugin, the operator context and the
-claude.ai connectors. Tab in the picker cycles the mode for that one session:
-clean drops all three, caveman loads only the caveman plugin from
-~/Sources/caveman. `last` skips the picker for callers with no terminal, and
-can take a fourth mode, operator, which loads operator.md and nothing else. Each piece costs context in every turn, so a session that
-needs none of it can still start without it.
+A session starts in kubgus mode, because most sessions are his own work: the
+kubgus and shared plugins, the operator context and the claude.ai connectors.
+Tab in the picker cycles the mode for that one session: clean drops all of it,
+caveman loads only the caveman plugin. `last` skips the picker for callers with
+no terminal (nvim, Pi's agent teams), and can take a fourth mode, operator,
+which loads the operator context and nothing else. Each piece costs context in
+every turn, so a session that needs none of it can still start without it.
+Plain `claude`, outside this script, is clean but keeps the connectors.
 
 Usage percentages come from the same endpoint the /usage command uses, but only
 when the account's stored access token is still valid; expired ones show the
 last figure seen, with its age. Refreshing a token would mean writing new
 credentials back to the Keychain, which this script deliberately does not do.
+
+Python and not shell, because it needs JSON, HTTPS, Unicode normalisation and
+concurrent requests.
 """
 
 import hashlib
@@ -70,20 +75,36 @@ STATE_DIR = os.path.join(ROOT, ".state")
 USAGE_CACHE = os.path.join(STATE_DIR, "usage.json")
 LAST_FILE = os.path.join(STATE_DIR, "last")
 
-# The repo this script lives in, found through the ~/Bin symlink.
-DOTFILES_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-OPERATOR_ARGS = [
-    "--append-system-prompt-file", os.path.join(DOTFILES_DIR, "claude", "operator.md"),
-]
+# agents/claude and agents/shared in the repo, found through the ~/Bin symlink.
+CLAUDE_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+AGENTS_SHARED_DIR = os.path.join(os.path.dirname(CLAUDE_DIR), "shared")
+
+# The rules Pi gets too, then the ones only Claude Code gets. They go into the
+# system prompt because a plugin cannot carry a context file, and nothing personal
+# is linked into ~/.claude. A SessionStart hook could print them, as caveman does, but
+# the system prompt is the stronger slot. Claude Code keeps only the last of several
+# --append-system-prompt-file flags, without a warning (checked with 2.1.356), so
+# launch() joins them into one file. An --append-system-prompt from a caller, such
+# as Pi's agent teams, is kept next to it.
+OPERATOR_PARTS = (os.path.join(AGENTS_SHARED_DIR, "rules.md"), os.path.join(CLAUDE_DIR, "operator.md"))
+OPERATOR_FILE = os.path.join(STATE_DIR, "operator.md")
+OPERATOR_ARGS = ["--append-system-prompt-file", OPERATOR_FILE]
+
+# --plugin-dir reads a plugin in place, so an edit is live in the next session. An
+# installed plugin is a copy in ~/.claude/plugins/cache, and `update` skips it while
+# its version is unchanged, so edits would stay invisible without a warning.
 KUBGUS_ARGS = [
-    "--plugin-dir", os.path.join(DOTFILES_DIR, "claude", "kubgus"),
+    "--plugin-dir", AGENTS_SHARED_DIR,
+    "--plugin-dir", os.path.join(CLAUDE_DIR, "kubgus"),
     *OPERATOR_ARGS,
     # The style lives in the plugin, so settings.json cannot name it: a clean
     # session would ask for a style that does not exist.
     "--settings", json.dumps({"outputStyle": "kubgus:labeled"}),
 ]
 
-# A clone pinned by hand, like the MCP servers in ~/Sources, so an update is a choice.
+# A clone of github.com/JuliusBrussee/caveman, pinned by hand like the MCP servers in
+# ~/Sources, so an update is a choice. Never together with kubgus: both shape the reply.
+# Its hooks write ~/.claude/.caveman-* and read ~/.config/caveman.
 CAVEMAN_DIR = os.path.join(HOME, "Sources", "caveman")
 MODES = ("clean", "kubgus", "caveman")
 DEFAULT_MODE = "kubgus"
@@ -92,7 +113,7 @@ MODE_ARGS = {
     "kubgus": KUBGUS_ARGS,
     "caveman": ["--plugin-dir", CAVEMAN_DIR],
     # Not in the picker: for headless callers such as nvim's 99, where the
-    # plugin's hooks, skills and connectors would load again for every request.
+    # plugins' skills and the connectors would load again for every request.
     "operator": OPERATOR_ARGS,
 }
 
@@ -921,6 +942,26 @@ def run_as(account, name, args, mode="clean"):
             continue
 
 
+def write_operator_file():
+    """Join OPERATOR_PARTS into the one file that Claude Code accepts.
+
+    A failure stops the launch: a session without the rules looks like any other.
+    """
+    try:
+        parts = []
+        for path in OPERATOR_PARTS:
+            with open(path, "r", encoding="utf-8") as fh:
+                parts.append(fh.read().strip())
+        os.makedirs(STATE_DIR, exist_ok=True)
+        # nvim starts several sessions at once, so each writes its own file first.
+        tmp = "%s.%d.tmp" % (OPERATOR_FILE, os.getpid())
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write("\n\n".join(parts) + "\n")
+        os.replace(tmp, OPERATOR_FILE)
+    except OSError as exc:
+        die("cannot write the operator context: %s" % exc)
+
+
 def adopt(account):
     """Bring an account level with the shared state before handing it the terminal."""
     config_dir = account_dir(account)
@@ -941,6 +982,8 @@ def launch(account, name, args, mode="clean"):
     if mode == "caveman" and not os.path.isdir(CAVEMAN_DIR):
         die("caveman mode needs a clone at %s - run: git clone "
             "https://github.com/JuliusBrussee/caveman.git %s" % (CAVEMAN_DIR, CAVEMAN_DIR))
+    if OPERATOR_FILE in MODE_ARGS[mode]:
+        write_operator_file()
     # Nothing here is worth failing a launch over, so a broken sync is silent.
     try:
         adopt(account)

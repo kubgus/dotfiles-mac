@@ -7,7 +7,8 @@ export interface Member {
   name: string;
   role: string;
   goal: string;
-  // What the member was started with. A team saved by an older version has neither.
+  // What the member was started with: a later /model or /effort in its tab does not show
+  // here. A team saved by an older version has neither, and /teams shows "-".
   model: string;
   effort: string;
 }

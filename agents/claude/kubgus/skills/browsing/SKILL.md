@@ -1,6 +1,7 @@
 ---
 name: browsing
-description: Driving a real browser on a website - clicking, filling forms, reading a page no plain fetch returns, automating a site with no API. Use whenever a task means operating a site rather than fetching from it: "log into", "click through", "fill this form", "scrape", "check what that page says", "automate this site", "drive the browser", or a URL with an action to perform on it. Holds the site-agnostic rules and points to the approach in use. Not for a document a plain HTTP request returns, or for opening a local HTML file.
+description: >-
+  Driving a real browser on a website - clicking, filling forms, reading a page no plain fetch returns, automating a site with no API. Use whenever a task means operating a site rather than fetching from it: "log into", "click through", "fill this form", "scrape", "check what that page says", "automate this site", "drive the browser", or a URL with an action to perform on it. Holds the site-agnostic rules and points to the approach in use. Not for a document a plain HTTP request returns, or for opening a local HTML file.
 ---
 
 # Browsing

@@ -1,6 +1,7 @@
 ---
 name: scouting-teepee
-description: Tee-pee, the Slovenský skauting membership system at skauting.tee-pee.com - events, people, units, rosters and reports - driven in the browser. Use whenever a task touches tee-pee: a skauting.tee-pee.com URL, prihlásení, pozvaní, prezenčná listina, an event or podujatie id, a turnus roster, an oddiel or zbor, or registering people for a camp. Use it even when it sounds like a few manual clicks: tee-pee is a PrimeFaces app whose selection state, ViewState and person matching fail quietly.
+description: >-
+  Tee-pee, the Slovenský skauting membership system at skauting.tee-pee.com - events, people, units, rosters and reports - driven in the browser. Use whenever a task touches tee-pee: a skauting.tee-pee.com URL, prihlásení, pozvaní, prezenčná listina, an event or podujatie id, a turnus roster, an oddiel or zbor, or registering people for a camp. Use it even when it sounds like a few manual clicks: tee-pee is a PrimeFaces app whose selection state, ViewState and person matching fail quietly.
 ---
 
 # Tee-pee

@@ -1,0 +1,31 @@
+# settings.json is not tracked: Claude Code rewrites it in place, which replaces a link
+# with a real file, and then the repo and the live file drift apart with no signal.
+manual = [
+    'Log in: claude, then claudeswitch add <email> for each further account',
+    '~/.claude/settings.json: "statusLine": {"type": "command", "command": "bash \"$HOME/.claude/statusline.sh\""}',
+    '~/.claude/settings.json: "permissions": {"defaultMode": "auto"}',
+    '~/.claude/settings.json, to read AGENTS.md too: "pluginConfigs": {"cc-plugin-agents-md@builtin": {"options": {"instructionFiles": "claude-md-or-agents-md"}}}',
+    '/plugin: install frontend-design; figma stays disabled, enable it only for design work (it costs context, and the toggle is global)',
+    'Keychain: security add-generic-password -a "$USER" -s teable-mcp-api-key -w',
+    'git clone https://github.com/ltphat2204/teable-mcp-server ~/Sources/teable-mcp-server, then npm install in it, which also builds dist/',
+    'git clone https://github.com/microsoft/playwright-mcp ~/Sources/playwright-mcp, then in it: npm install && npx playwright-core install chromium',
+    'git clone https://github.com/JuliusBrussee/caveman ~/Sources/caveman, for caveman mode',
+]
+
+[needs]
+# node runs both MCP servers, uv the schedule skill. jq and python3 come with macOS and
+# the Command Line Tools.
+brew = ["claude-code@latest", "node", "uv"]
+scopes = ["shell"]
+paths = [
+    "~/Sources/teable-mcp-server/dist/index.js",
+    "~/Sources/playwright-mcp/node_modules",
+    "~/Sources/caveman",
+]
+
+[link]
+# Nothing else goes into ~/.claude: it is session state, and claudeswitch passes the rules
+# and both plugins (kubgus/ and ../shared/) to each session as flags.
+"statusline.sh" = "~/.claude/statusline.sh"
+"bin/*" = "~/Bin/"
+"profile.zsh" = "~/.zprofile.d/claude.zsh"

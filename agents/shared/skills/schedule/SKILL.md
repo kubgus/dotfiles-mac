@@ -1,6 +1,7 @@
 ---
 name: schedule
-description: Read what Kubo has committed to - events on his macOS Calendar, tasks in his macOS Reminders, or both. Use for any planning question that depends on what he is doing, attending, owes or agreed to: "what do I have today", "am I free Thursday afternoon", "what's on my plate", "what do I need to do", "what's overdue", "am I forgetting anything", "when is the next Družinovka", "who accepted that invite", "what clashes on Saturday", "what did I get done this week", "co mam dnes", "co mam spravit", "kedy mam cas", "na co som zabudol", or a bare `ical://`, `x-apple-calevent://` or `x-apple-reminderkit://` link. Use it even when a glance at the app looks enough: both stores hold duplicates and shift all-day dates, and the scripts correct both. Read-only - not for creating, editing or completing anything.
+description: >-
+  Read what Kubo has committed to - events on his macOS Calendar, tasks in his macOS Reminders, or both. Use for any planning question that depends on what he is doing, attending, owes or agreed to: "what do I have today", "am I free Thursday afternoon", "what's on my plate", "what do I need to do", "what's overdue", "am I forgetting anything", "when is the next Družinovka", "who accepted that invite", "what clashes on Saturday", "what did I get done this week", "co mam dnes", "co mam spravit", "kedy mam cas", "na co som zabudol", or a bare `ical://`, `x-apple-calevent://` or `x-apple-reminderkit://` link. Use it even when a glance at the app looks enough: both stores hold duplicates and shift all-day dates, and the scripts correct both. Read-only - not for creating, editing or completing anything.
 ---
 
 # Schedule

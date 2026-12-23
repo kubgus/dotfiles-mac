@@ -38,8 +38,9 @@ function introduce(member: Member, team: Team<Member>, comms: string[]): string 
 const claude: ProviderSpec = {
   id: "claude",
   label: "Claude Code",
-  // The last picked account with no picker. Operator mode loads operator.md, but not the
-  // plugin and the connectors, which every member would pay for in context.
+  // The last picked account with no picker. Operator mode loads the shared rules and
+  // operator.md, but not the plugins and the connectors, which every member would pay for
+  // in context.
   binary: "claudeswitch",
   argvFor: (member, team, intro) => [
     "last", "--mode", "operator", "--",

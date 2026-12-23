@@ -1,0 +1,27 @@
+optional = true
+run = "searxng/create-env.sh"
+manual = [
+    'pi, then /login: Anthropic, for the two Claude models in settings.json',
+    'Start Docker Desktop, then: docker compose -f agents/pi/searxng/compose.yaml up -d',
+]
+
+[needs]
+# docker-desktop runs SearXNG for web_search, uv the schedule skill.
+brew = ["pi-coding-agent", "docker-desktop", "uv"]
+# agent-teams starts claudeswitch in Rex tabs, and the default model is a local one.
+scopes = ["claude", "local-models", "rex"]
+
+[link]
+# What Claude Code gets too. The rules are the context file, because a project's
+# APPEND_SYSTEM.md replaces the global one, while context files add up.
+"../shared/rules.md" = "~/.pi/agent/AGENTS.md"
+"../shared/skills/*" = "~/.agents/skills/"
+"../shared/commands/*.md" = "~/.pi/agent/prompts/"
+
+# Pi only. Keep it and the rules short: a local model pays for each token in every session.
+"APPEND_SYSTEM.md" = "~/.pi/agent/APPEND_SYSTEM.md"
+# codemode is "only": the model sees one tool and calls the rest from a script, so only the
+# result enters the context. Prompt processing is the slow step on a local model.
+"settings.json" = "~/.pi/agent/settings.json"
+# The folder, because everything in it is ours; the rest of ~/.pi/agent is state and logins.
+"extensions" = "~/.pi/agent/extensions"
