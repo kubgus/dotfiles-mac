@@ -160,6 +160,16 @@ Start SearXNG with `docker compose -f pi/searxng/compose.yaml up -d`; its
 secret lives in an untracked `.env` that `./_setup.sh pi` generates. Docker
 Desktop's VM competes with the model for memory, so keep its limit low.
 
+**Pi's agent teams are Claude Code sessions in Rex tabs.** The `agent-teams`
+extension lets a local model start a named team, hand it the task, relay messages
+and read each member's screen. Members start through `claudeswitch last --mode
+operator`, so they run as the last picked account and count against its limits. Pi
+does not ask before it starts one, so an injected page could write a member's task:
+what the member then does unasked is up to Claude Code's own permission mode. Pi
+never types into a member's dialog, because the enter would pick "Yes". The state
+is in `~/.pi/agent/agent-teams/`, machine-local. The extension's `README.md` holds
+the rest, including how to add a provider.
+
 **`settings.json` is deliberately not tracked.** Claude Code owns that file and
 rewrites it in place - `/config`, `/model`, `/effort` and `/output-style` all write
 to it, and an atomic write replaces a symlink with a real file rather than following
