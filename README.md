@@ -140,6 +140,10 @@ rest of `config/llama.cpp/` is the router's runtime state and stays ignored.
 `zprofile` sets `LLAMA_BASE_URL`, because the provider stays empty without a
 URL.
 
+**Pi runs codemode only** (`codemode.mode: "only"`). The model is offered one
+tool and reaches the others from a script, so what enters the context is what
+the script returns. Prompt processing is the slow step on a local model.
+
 **Pi's web search is a local extension, not a package.** The model runs on the
 router, which has no provider-side search, so `web_search` queries a SearXNG
 container (`pi/searxng/`) and `web_fetch` reads pages. `web_fetch` takes URLs
