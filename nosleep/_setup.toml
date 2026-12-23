@@ -1,0 +1,17 @@
+optional = true
+manual = [
+    'nosleep --test: on the first run, allow the camera for the terminal and the location for whereami',
+]
+
+[needs]
+brew = ["ffmpeg"]
+scopes = ["shell"]
+
+[link]
+"bin/*" = "~/Bin/"
+
+# Copies, because a link would let anything running as the user edit what root runs. The
+# watchdog's header still names the old setup script: any edit to it asks for sudo again.
+[launch_daemon]
+plist = "com.kubgus.nosleep-watchdog.plist"
+program = "nosleep-watchdog"

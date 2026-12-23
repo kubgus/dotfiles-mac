@@ -84,7 +84,8 @@ local function start_next()
 end
 
 -- asks Haiku to describe diff and calls on_done(description), or on_done(nil, stderr) with stderr only if the call failed
--- the full diff goes to Anthropic, secrets in tracked files included; accepted on 2026-12-08
+-- the full diff goes to Anthropic, secrets in tracked files included, and the calls count against the
+-- last picked account's usage limits; both accepted on 2026-12-08
 function M.request(root, diff, on_done)
   table.insert(queue, { root = root, diff = diff, on_done = on_done })
   start_next()

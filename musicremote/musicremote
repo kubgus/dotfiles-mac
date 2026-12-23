@@ -27,8 +27,9 @@ plays from its start: Music drops its tracks from another playlist.
 The Apple Music search sends the term from the Mac to the public iTunes Search
 API, storefront "sk". No script interface reaches the catalog, so a tapped
 result plays through the shortcut "Music Remote", built once in the Shortcuts
-app. It gets a JSON file: {"action": "now", "id", "title", "artist",
-"album"}, where id is the catalog track ID. The shortcut is not in this repo.
+app. Both accepted on 2026-12-18. The shortcut is not in this repo. It gets a
+JSON file: {"action": "now", "id", "title", "artist", "album"}, where id is
+the catalog track ID.
 Its classic music actions take library songs only: "Find Music" searches the
 library, "Add to Playing Next" skipped an item from "Find iTunes Store Items"
 without an error, and "Add to Playlist" refused one (MPErrorDomain error 5).

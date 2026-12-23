@@ -10,7 +10,21 @@
 # and runs the battery in Low Power Mode while the lid is closed.
 #
 # Killed or frozen, it can do none of that, so it writes a heartbeat on every cycle, and
-# launchdaemons/nosleep-watchdog re-enables sleep once that stops.
+# nosleep-watchdog re-enables sleep once that stops. That also undoes a
+# `pmset disablesleep 1` set by hand.
+#
+# Three risks remain, accepted on 2026-12-16 and 2026-12-17:
+# - In a bag, moderate heat has no time limit, and thermal pressure is not the battery's
+#   temperature.
+# - Malware already running as the user can reach root through this script, which the user
+#   can edit and root runs.
+# - A run killed with the lid shut leaves Low Power Mode on for battery, and the next run
+#   saves that as the setting to restore.
+#
+# Stop it before connecting an external display. With one, power and a closed lid, macOS
+# stays awake by itself, but a lid close under nosleep still turns every display off and
+# locks. It does not check: `system_profiler SPDisplaysDataType` could, in 0.24 s, as it marks
+# the built-in one spdisplays_internal. `ioreg` reports "external" = Yes with none connected.
 #
 # Closing the lid no longer sleeps the machine, so it locks the screen instead.
 #
@@ -82,7 +96,7 @@ if ! lockf -s -t 0 9; then
     exit 1
 fi
 
-# Read by launchdaemons/nosleep-watchdog. Only root can write to this directory.
+# Read by nosleep-watchdog. Only root can write to this directory.
 HEARTBEAT_FILE="/var/run/nosleep.heartbeat"
 
 REMINDER_SOUND="/System/Library/Sounds/Ping.aiff"
@@ -273,7 +287,7 @@ printf '\033[0m' || true
 
 # Without it, a run that is killed or frozen leaves sleep disabled. Nothing else needs it.
 if ! launchctl print system/com.kubgus.nosleep-watchdog >/dev/null 2>&1; then
-    log "Watchdog not loaded: if this run dies, sleep stays disabled. Run ./_setup.sh launchdaemons in the dotfiles." >&2
+    log "Watchdog not loaded: if this run dies, sleep stays disabled. Run ./_setup.py nosleep in the dotfiles." >&2
 fi
 
 # Read by read_state, on the cycles that it runs.

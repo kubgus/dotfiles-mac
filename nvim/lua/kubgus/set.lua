@@ -1,3 +1,4 @@
+-- the terminal's steady cursor shows through; its blink is off in Rex's settings
 vim.opt.guicursor = ""
 
 vim.opt.nu = true

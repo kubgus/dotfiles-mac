@@ -1,0 +1,19 @@
+manual = [
+    'Socket, past the npm alias that needs it: command npm install -g @socketsecurity/cli',
+    'Keychain: security add-generic-password -a "$USER" -s modryoblak-client-secret -w',
+    '~/.gitconfig: SSH commit signing (gitid sets only the name and email)',
+    '~/.zshenv: put ~/.local/bin on PATH, for rex and uv tools',
+    '~/.zshrc: export UV_PYTHON_PREFERENCE=only-managed',
+]
+
+[needs]
+# Nothing here runs the last four: zprofile sets their PATH, DOTNET_ROOT and LDFLAGS.
+brew = ["fzf", "node", "pnpm", "tokei", "uv", "bun", "dotnet", "ffmpeg-full", "go"]
+
+[link]
+"zprofile" = "~/.zprofile"
+# One by one, because ~/Bin also holds links into other repos.
+"bin/*" = "~/Bin/"
+"git/ignore" = "~/.config/git/"
+# The folder, because GTK saves by replacing the file, and with it a link to the file.
+"gtk-3.0" = "~/.config/gtk-3.0"

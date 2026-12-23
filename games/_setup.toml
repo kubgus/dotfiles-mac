@@ -1,0 +1,11 @@
+optional = true
+manual = [
+    'uv tool install legendary-gl, then: legendary auth',
+]
+
+[needs]
+brew = ["steamcmd", "uv"]
+scopes = ["shell"]
+
+[link]
+"bin/*" = "~/Bin/"

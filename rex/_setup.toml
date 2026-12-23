@@ -1,0 +1,15 @@
+# Rex keeps themes and the cursor in its app data, out of reach of init.lua. nightfly is the
+# unchanged Ghostty extra of bluz71/vim-nightfly-colors, so the terminal matches Neovim.
+manual = [
+    'Install Rex from https://www.superlogical.com/rex (Homebrew has no cask), then: rex skill setup',
+    'Settings > Theme > Import > rex/themes/nightfly (with Remote Control on: rex do client.theme.import path=<file>)',
+    'Settings > cursor blink speed > Off (with Remote Control on: rex do client.setting.terminal.cursor.blink value=off)',
+]
+
+[needs]
+# The folders are what cmd+o opens. Its travel session also starts nosleep and musicremote,
+# which stay optional.
+paths = ["/Applications/Rex.app", "~/Documents/Workspaces", "~/Documents/Code", "~/Dotfiles"]
+
+[link]
+"." = "~/.config/rex"

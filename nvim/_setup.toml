@@ -1,0 +1,14 @@
+manual = [
+    ':Copilot auth',
+    ':MasonInstall astro-language-server csharp-language-server css-lsp gopls lua-language-server typescript-language-server',
+]
+
+[needs]
+# Mason installs and runs the language servers with node, go and dotnet.
+brew = ["neovim", "ripgrep", "tree-sitter-cli", "pandoc", "tokei", "deno", "node", "go", "dotnet"]
+# 99, <leader>gM and <leader>gC start Claude through claudeswitch.
+scopes = ["claude"]
+
+[link]
+# The folder, because lazy.nvim writes lazy-lock.json into it.
+"." = "~/.config/nvim"

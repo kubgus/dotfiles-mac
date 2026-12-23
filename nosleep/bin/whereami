@@ -6,9 +6,11 @@
 # the internet to answer.
 #
 # Location Services shows its dialog only for a program inside an app bundle, and a
-# swift script or a bare binary never gets an answer. So this compiles the Swift below
-# into a bundle with the Info.plist below: once, into the cache, and again after an edit
-# here. The first run asks for permission.
+# swift script or a bare binary, even with an embedded Info.plist, never gets an answer:
+# CoreLocationAgent logs `client bundle is NULL. Skip showing AuthPrompt`. So this compiles
+# the Swift below into a bundle with the Info.plist below: once, into the cache, and again
+# after an edit here. The first run asks for permission, which belongs to the bundle ID, so
+# a rebuild keeps it.
 set -euo pipefail
 
 prog="${0##*/}"

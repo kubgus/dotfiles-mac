@@ -1,0 +1,12 @@
+optional = true
+manual = [
+    'Shortcuts: build "Music Remote" by hand; the docstring of musicremote describes its input',
+    'musicremote: on the first run, let the terminal control Music and accept incoming connections',
+]
+
+[needs]
+brew = ["uv"]
+scopes = ["shell"]
+
+[link]
+"musicremote" = "~/Bin/"
