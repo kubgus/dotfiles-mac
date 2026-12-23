@@ -160,6 +160,14 @@ Start SearXNG with `docker compose -f pi/searxng/compose.yaml up -d`; its
 secret lives in an untracked `.env` that `./_setup.sh pi` generates. Docker
 Desktop's VM competes with the model for memory, so keep its limit low.
 
+**Pi asks when told to: `/ask <task>`.** The `ask` extension gives the model an
+`ask` tool for questions, and `/ask` is the user's signal to use it before any work
+starts. The signal travels in the user's message, not in the system prompt or the
+tool list, because a change there makes a local model process the whole prompt
+again. `/ask` is a prompt template with an `input` hook in front: a template alone
+flattens a multi-line task, and a registered command would drop its images and
+make `web_fetch` distrust the URLs in it.
+
 **Pi's agent teams are Claude Code sessions in Rex tabs.** The `agent-teams`
 extension lets a local model start a named team, hand it the task, relay messages
 and read each member's screen. Members start through `claudeswitch last --mode
