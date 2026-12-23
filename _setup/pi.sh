@@ -5,7 +5,7 @@ set -euo pipefail
 # shellcheck source=_setup/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-for f in settings.json extensions; do
+for f in settings.json AGENTS.md extensions; do
     link_file "$DOTFILES_DIR/pi/agent/$f" "$HOME/.pi/agent/$f"
 done
 

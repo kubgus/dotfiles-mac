@@ -144,6 +144,10 @@ URL.
 tool and reaches the others from a script, so what enters the context is what
 the script returns. Prompt processing is the slow step on a local model.
 
+**Pi's global context is `AGENTS.md`, not `APPEND_SYSTEM.md`.** A project's
+`APPEND_SYSTEM.md` replaces the global one; context files add up. Every session
+pays for its tokens on a local model, so keep it to a few lines.
+
 **Pi's web search is a local extension, not a package.** The model runs on the
 router, which has no provider-side search, so `web_search` queries a SearXNG
 container (`pi/searxng/`) and `web_fetch` reads pages. `web_fetch` takes URLs
