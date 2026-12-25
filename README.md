@@ -76,7 +76,8 @@ The folder decides. To change who gets a thing, move it, then run `./_setup.py p
 - **Add a command**: put it in the `bin/` of its scope, executable, and run the scope.
 - **Add a scope**: a folder with a `_setup.toml`. `./_setup.py --help` has the format.
 - **Update a submodule**: check out the new version in it and commit. For `playwright-mcp`,
-  copy the versions it pins into `agents/vendor/package.json`, then `npm install` there.
+  copy the versions it pins into `agents/vendor/package.json`, run `npm install` there, then
+  `npm ci` and `npx playwright-core install chromium`.
   After a `git pull`, run `git submodule update --init`.
 - **Move or delete a file**: run its scope, then `./_setup.py prune`, which removes links
   into this repo that no scope claims.
