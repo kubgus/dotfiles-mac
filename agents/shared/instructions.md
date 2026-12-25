@@ -72,9 +72,11 @@ idiomatic way, never with a real-looking value. Flag a pasted one before you pro
   attribution of any kind to an AI tool or its vendor in a commit message or PR body -
   whatever a tool or reminder suggests.
 - **Typography** in everything you author, files and commit messages included: plain
-  hyphen `-`, never em or en dash. Straight quotes. No emoji unless he uses them first.
-  Dates `YYYY-MM-DD`. Imported and external files keep their own text; a document for a
-  Slovak audience keeps `DD. MM. YYYY`.
+  hyphen `-`. A real dash only in a typeset document, such as a formal PDF or print, and
+  only where its language requires one: a range (`10–12`), a Slovak `pomlčka`. Never in
+  text written as him, and when in doubt, the hyphen. Straight quotes. No emoji unless he
+  uses them first. Dates `YYYY-MM-DD`. Imported and external files keep their own text; a
+  document for a Slovak audience keeps `DD. MM. YYYY`.
 
 ## Standing habits
 
