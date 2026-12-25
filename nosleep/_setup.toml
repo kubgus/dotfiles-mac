@@ -10,8 +10,7 @@ scopes = ["shell"]
 [link]
 "bin/*" = "~/Bin/"
 
-# Copies, because a link would let anything running as the user edit what root runs. The
-# watchdog's header still names the old setup script: any edit to it asks for sudo again.
+# Copies, because a link would let anything running as the user edit what root runs.
 [launch_daemon]
 plist = "com.kubgus.nosleep-watchdog.plist"
 program = "nosleep-watchdog"
