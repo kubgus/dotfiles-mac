@@ -12,15 +12,14 @@ brew = ["pi-coding-agent", "docker-desktop"]
 scopes = ["claude", "local-models", "rex"]
 
 [link]
-# What Claude Code gets too. The instructions are the context file, because a project's
-# APPEND_SYSTEM.md replaces the global one, while context files add up.
+# What Claude Code gets too. Keep it short: a local model pays for each token in every
+# session. AGENTS.md and not APPEND_SYSTEM.md, because a project's own replaces the latter.
 "../shared/instructions.md" = "~/.pi/agent/AGENTS.md"
 "../shared/skills/*" = "~/.agents/skills/"
 "../shared/prompts/*.md" = "~/.pi/agent/prompts/"
 "../shared/mcp.json" = "~/.pi/agent/mcp.json"
 
-# Pi only. Keep it and the instructions short: a local model pays for each token in every session.
-"APPEND_SYSTEM.md" = "~/.pi/agent/APPEND_SYSTEM.md"
+# Pi only.
 # codemode is "only": the model sees one tool and calls the rest from a script, so only the
 # result enters the context. Prompt processing is the slow step on a local model.
 "settings.json" = "~/.pi/agent/settings.json"

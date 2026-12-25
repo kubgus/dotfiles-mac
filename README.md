@@ -61,7 +61,7 @@ and `./_setup.py prune`. An edit to anything linked is live in the next session.
 | `shared/prompts/` | `/wrap`, `/reyjam-apply-comments`; `labeled` as the output style | `/wrap`, `/reyjam-apply-comments`, `/labeled` |
 | `shared/mcp.json` | copied into `~/.claude.json` by the setup | `~/.pi/agent/mcp.json` |
 | `claude/` | its own skills, status line | - |
-| `pi/` | - | `APPEND_SYSTEM.md`, settings, extensions |
+| `pi/` | - | settings, extensions |
 | `vendor/caveman` | a plugin; its mode starts with `/caveman` | - |
 
 - **Another agent**: link `shared/instructions.md` to where it reads global instructions.
