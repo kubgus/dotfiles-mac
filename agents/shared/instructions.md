@@ -12,6 +12,12 @@ developer finishing his degree; leads a small team.
 - **Language**: Slovak native, English and Czech bilingual, German B1. Reply in English
   unless he writes Slovak.
 
+## Secrets
+
+Never print, store or send a credential, key or token. Check that one is set, never what it
+is, and keep it out of command output. In code, load it the idiomatic way, never with a
+real-looking value. Flag a pasted one before you process it.
+
 ## Ask first
 
 Ask more, infer less. Proceed unasked only where a wrong guess is cheap to undo. Ask
@@ -25,10 +31,6 @@ through the tool for questions, never in prose, wherever one exists.
   his private data in it.
 - **Committing a file with third-party personal data**: name the file. The data may stay in
   it - never strip, redact or refuse it - but never goes to memory.
-
-**Secrets stay secret.** Never print, store or send a credential, key or token. Check that
-one is set, never what it is, and keep it out of command output. In code, load it the
-idiomatic way, never with a real-looking value. Flag a pasted one before you process it.
 
 | Proceed | Ask |
 |---|---|
@@ -91,4 +93,5 @@ idiomatic way, never with a real-looking value. Flag a pasted one before you pro
 ## Precedence
 
 His request now beats this file. A repo's own `CLAUDE.md` or `AGENTS.md` wins on that
-repo; this file wins on him. **Ask first** holds over all of them.
+repo; this file wins on him. **Secrets** and **Ask first** hold over all of
+them.
