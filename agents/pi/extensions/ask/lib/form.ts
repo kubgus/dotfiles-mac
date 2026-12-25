@@ -4,7 +4,7 @@
 // The last row of each question is the note, a text field that is live while the cursor
 // is on it. What the rows show is what the agent gets, so a change to an answered question
 // counts at once. An answered question stays answered: only the latest one stops the right
-// arrow, and a note that is the whole answer comes back when it is left empty.
+// arrow, and erasing a note that is the whole answer stops both until a new one is submitted.
 // A note typed on a skipped question replaces the skip.
 import {
   DynamicBorder,
@@ -137,10 +137,6 @@ export class QuestionForm implements Component, Focusable {
   }
 
   private open(index: number): void {
-    const { state } = this;
-    if (state.picked.has(state.options.length) && !noteText(state)) {
-      state.note.setValue(state.openedNote);
-    }
     this.index = Math.max(0, index);
     this.state.openedNote = this.state.note.getValue();
   }
@@ -153,6 +149,9 @@ export class QuestionForm implements Component, Focusable {
   // While a note is being edited, the arrows move its text cursor.
   private canLeave(): boolean {
     const { state } = this;
+    if (isNoteErased(state)) {
+      return false;
+    }
     return !isOnNote(state) || !noteText(state) || state.note.getValue() === state.openedNote;
   }
 
@@ -222,7 +221,9 @@ export class QuestionForm implements Component, Focusable {
   private rowPrefix(row: number): string {
     const { state, theme } = this;
     const cursor = row === state.row ? theme.fg("accent", "→") : " ";
-    const isPicked = state.picked.has(row) || (row === state.options.length && this.isPassed() && isNoteAlone(state));
+    const isPicked =
+      (state.picked.has(row) && !(row === state.options.length && isNoteErased(state))) ||
+      (row === state.options.length && this.isPassed() && isNoteAlone(state));
     return ` ${cursor} ${theme.fg(isPicked ? "accent" : "muted", marker(state, row, isPicked))} `;
   }
 
@@ -250,6 +251,11 @@ function isOnNote({ row, options }: QuestionState): boolean {
 
 function noteText({ note }: QuestionState): string {
   return note.getValue().trim();
+}
+
+// The note was the picked row, and nothing is left in it.
+function isNoteErased(state: QuestionState): boolean {
+  return state.picked.has(state.options.length) && !noteText(state);
 }
 
 // A single select note with no option behind it. On an answered question it is the answer.
