@@ -34,7 +34,8 @@ paths = [
 "../shared/prompts/reyjam-apply-comments.md" = "~/.claude/commands/"
 "../shared/prompts/labeled.md" = "~/.claude/output-styles/"
 
-# A plugin in the skills folder loads in every session. Its mode starts by hand, because
-# it shapes the reply, as labeled does.
+# A plugin in the skills folder loads in every session. Its mode is off at the start, because
+# labeled shapes the reply too. Words such as "be brief" in a prompt turn it on as well as
+# /caveman, with no setting against it: accepted on 2026-12-25.
 "../vendor/caveman" = "~/.claude/skills/caveman"
 "caveman.json" = "~/.config/caveman/config.json"
