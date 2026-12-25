@@ -1,52 +1,74 @@
 // One question at a time through the stock dialogs, for RPC mode, which has no ctx.ui.custom.
+// A single select takes an option or a note here, not both.
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { replaceControlCharacters } from "@earendil-works/pi-tui";
 
-export interface Question {
-  question: string;
-  options?: string[];
-}
+import { type Answer, isMultiSelect, NOTE_PLACEHOLDER, type Question, toLine } from "./question.ts";
 
-export const OWN_ANSWER = "Something else...";
-
-export function toLine(text: string): string {
-  return replaceControlCharacters(text.replace(/\s+/g, " ").trim());
-}
+const SUBMIT = "Submit";
 
 // One entry per question, undefined where the user skipped it with escape.
 export async function askInDialogs(
   questions: Question[],
   ctx: ExtensionContext,
   signal?: AbortSignal,
-): Promise<(string | undefined)[]> {
-  const answers: (string | undefined)[] = [];
+): Promise<(Answer | undefined)[]> {
+  const answers: (Answer | undefined)[] = [];
   for (const [i, question] of questions.entries()) {
     const progress = questions.length > 1 ? `(${i + 1}/${questions.length}) ` : "";
-    answers.push(await askQuestion(question, progress, ctx, signal));
+    const title = progress + toLine(question.question);
+    const ask = isMultiSelect(question) ? askMulti : askSingle;
+    answers.push(await ask(title, question.options ?? [], ctx, signal));
     signal?.throwIfAborted();
   }
   return answers;
 }
 
-async function askQuestion(
-  { question, options = [] }: Question,
-  progress: string,
+async function askSingle(
+  title: string,
+  options: string[],
   ctx: ExtensionContext,
   signal?: AbortSignal,
-): Promise<string | undefined> {
-  const title = progress + toLine(question);
-  const type = async () => (await ctx.ui.input(title, undefined, { signal }))?.trim() || undefined;
-  if (options.length === 0) return type();
-
+): Promise<Answer | undefined> {
   // Numbered, so that two options with the same text stay apart.
-  const rows = [...options, OWN_ANSWER].map((option, i) => `${i + 1}. ${toLine(option)}`);
+  const rows = [...options, NOTE_PLACEHOLDER].map((option, i) => `${i + 1}. ${toLine(option)}`);
   while (true) {
-    const row = await ctx.ui.select(title, rows, { signal });
+    const row = options.length > 0 ? await ctx.ui.select(title, rows, { signal }) : rows[0];
     if (row === undefined) return undefined;
-    const picked = options[rows.indexOf(row)];
-    if (picked !== undefined) return picked;
+    const option = options[rows.indexOf(row)];
+    if (option !== undefined) return { picked: [option] };
+    const note = (await ctx.ui.input(title, undefined, { signal }))?.trim();
+    if (note) return { picked: [], note };
     // Escape while typing goes back to the options.
-    const typed = await type();
-    if (typed) return typed;
+    if (options.length === 0) return undefined;
+  }
+}
+
+async function askMulti(
+  title: string,
+  options: string[],
+  ctx: ExtensionContext,
+  signal?: AbortSignal,
+): Promise<Answer | undefined> {
+  const picked = new Set<number>();
+  let note = "";
+  while (true) {
+    const rows = options.map((option, i) => `[${picked.has(i) ? "x" : " "}] ${i + 1}. ${toLine(option)}`);
+    const noteRow = note ? `[x] ${toLine(note)}` : `[ ] ${NOTE_PLACEHOLDER}`;
+    const row = await ctx.ui.select(title, [...rows, noteRow, SUBMIT], { signal });
+    if (row === undefined) return undefined;
+    const index = rows.indexOf(row);
+    if (index >= 0) {
+      toggle(picked, index);
+    } else if (row === noteRow) {
+      note = (await ctx.ui.input(title, undefined, { signal }))?.trim() ?? note;
+    } else if (picked.size > 0 || note) {
+      return { picked: options.filter((_, i) => picked.has(i)), note: note || undefined };
+    }
+  }
+}
+
+function toggle(picked: Set<number>, row: number): void {
+  if (!picked.delete(row)) {
+    picked.add(row);
   }
 }
