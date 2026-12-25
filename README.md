@@ -10,7 +10,7 @@ lives in `$HOME` links back to it, so an edit in the repo is live. Each scope ha
 1. Install [Homebrew](https://brew.sh), which brings Apple's command line tools and git.
    Run the `brew shellenv` line that its installer prints, then `brew install uv`.
 2. Add an SSH key to GitHub, then
-   `git clone git@github.com:kubgus/dotfiles-mac ~/Dotfiles`. Rex expects that folder.
+   `git clone --recurse-submodules git@github.com:kubgus/dotfiles-mac ~/Dotfiles`. Rex expects that folder.
 3. Run `./_setup.py`. It links the core scopes and prints one `brew install` line for
    the packages they miss. Run that line and open a new shell.
 4. Add the optional scopes you want by name, such as `./_setup.py pi`. Each brings the
@@ -37,6 +37,7 @@ has.
 | `musicremote/` * | controls Music from a phone | `shell` |
 | `games/` * | downloads games from Epic and Steam | `shell` |
 | `agents/shared/` | what Claude Code and Pi both get; linked by them, not a scope | |
+| `agents/vendor/` | other people's repos as submodules: `caveman`, `playwright-mcp`; not a scope | |
 | `.archive/` | retired notification hooks at their old path, loaded by nothing; kept because finding a hook's terminal took work | |
 
 \* optional: left out until you name it once.
@@ -74,6 +75,9 @@ The folder decides. To change who gets a thing, move it, then run `./_setup.py p
   scope again.
 - **Add a command**: put it in the `bin/` of its scope, executable, and run the scope.
 - **Add a scope**: a folder with a `_setup.toml`. `./_setup.py --help` has the format.
+- **Update a submodule**: check out the new version in it and commit. For `playwright-mcp`,
+  copy the versions it pins into `agents/vendor/package.json`, then `npm install` there.
+  After a `git pull`, run `git submodule update --init`.
 - **Move or delete a file**: run its scope, then `./_setup.py prune`, which removes links
   into this repo that no scope claims.
 - **Find a reason**: `_setup.toml` says why a scope is installed the way it is, and the

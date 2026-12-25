@@ -9,5 +9,8 @@ agents/pi/searxng/.env
 # left behind by importing agents/claude/bin/claudeswitch
 __pycache__/
 
+# installed from agents/vendor/package.json
+node_modules/
+
 # browser logs and snapshots the playwright MCP writes to the session directory
 .playwright-mcp/

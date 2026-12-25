@@ -1,18 +1,9 @@
 {
   "mcpServers": {
-    "teable": {
-      "type": "stdio",
-      "command": "sh",
-      "args": ["-c", "cd /tmp && exec node \"$HOME/Sources/teable-mcp-server/dist/index.js\""],
-      "env": {
-        "TEABLE_API_KEY": "${TEABLE_API_KEY}",
-        "TEABLE_BASE_URL": "https://tea.reynach.com/api"
-      }
-    },
     "playwright": {
       "type": "stdio",
       "command": "sh",
-      "args": ["-c", "cd /tmp && exec node \"$HOME/Sources/playwright-mcp/cli.js\" --browser chromium --isolated"]
+      "args": ["-c", "cd /tmp && exec node \"${CLAUDE_PLUGIN_ROOT}/../../vendor/playwright-mcp/cli.js\" --browser chromium --isolated"]
     }
   }
 }

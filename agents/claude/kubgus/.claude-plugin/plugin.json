@@ -2,7 +2,7 @@
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "kubgus",
   "version": "1.0.0",
-  "description": "What only Claude Code gets: the output style, skills for deliverables, browsing, tee-pee, WhatsApp and ReyJam, and personal MCP servers.",
+  "description": "What only Claude Code gets: the output style, skills for deliverables, browsing, tee-pee, WhatsApp and ReyJam, and the Playwright MCP server.",
   "author": {
     "name": "Jakub Guštafik",
     "email": "mail@gustafik.com"

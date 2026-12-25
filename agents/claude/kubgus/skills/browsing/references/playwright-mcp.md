@@ -5,7 +5,7 @@ The default approach, and the only one currently wired up. Tools are the
 `browser_click`, `browser_evaluate` and the rest.
 
 Everything below was read off `--help` and the source of the local checkout at
-`~/Sources/playwright-mcp` (v0.0.80, `8a13ef8`) rather than remembered. Re-check it when
+`agents/vendor/playwright-mcp` in `~/Dotfiles` (v0.0.80, `8a13ef8`) rather than remembered. Re-check it when
 `node cli.js --version` moves: flags are added and defaults change between releases, and a
 flag that quietly does nothing looks exactly like a flag that worked.
 

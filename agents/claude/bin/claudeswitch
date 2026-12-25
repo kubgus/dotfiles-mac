@@ -102,10 +102,10 @@ KUBGUS_ARGS = [
     "--settings", json.dumps({"outputStyle": "kubgus:labeled"}),
 ]
 
-# A clone of github.com/JuliusBrussee/caveman, pinned by hand like the MCP servers in
-# ~/Sources, so an update is a choice. Never together with kubgus: both shape the reply.
+# A submodule, so its version is pinned and an update is a choice. Never together with
+# kubgus: both shape the reply.
 # Its hooks write ~/.claude/.caveman-* and read ~/.config/caveman.
-CAVEMAN_DIR = os.path.join(HOME, "Sources", "caveman")
+CAVEMAN_DIR = os.path.join(os.path.dirname(CLAUDE_DIR), "vendor", "caveman")
 MODES = ("clean", "kubgus", "caveman")
 DEFAULT_MODE = "kubgus"
 MODE_ARGS = {
@@ -979,9 +979,10 @@ def settle(account):
 
 
 def launch(account, name, args, mode="clean"):
-    if mode == "caveman" and not os.path.isdir(CAVEMAN_DIR):
-        die("caveman mode needs a clone at %s - run: git clone "
-            "https://github.com/JuliusBrussee/caveman.git %s" % (CAVEMAN_DIR, CAVEMAN_DIR))
+    # The folder of a submodule exists, empty, before it is fetched.
+    if mode == "caveman" and not os.path.isdir(os.path.join(CAVEMAN_DIR, ".claude-plugin")):
+        die("caveman mode needs its submodule - run: git -C %s submodule update --init"
+            % os.path.dirname(CAVEMAN_DIR))
     if OPERATOR_FILE in MODE_ARGS[mode]:
         write_operator_file()
     # Nothing here is worth failing a launch over, so a broken sync is silent.

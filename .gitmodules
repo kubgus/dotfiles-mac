@@ -1,0 +1,6 @@
+[submodule "agents/vendor/caveman"]
+	path = agents/vendor/caveman
+	url = https://github.com/JuliusBrussee/caveman.git
+[submodule "agents/vendor/playwright-mcp"]
+	path = agents/vendor/playwright-mcp
+	url = https://github.com/microsoft/playwright-mcp.git

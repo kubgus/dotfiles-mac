@@ -17,7 +17,8 @@ A scope is any folder with a _setup.toml, named after the folder. Its keys:
   launch_agent = "plist"  user agent, copied and loaded
   run = "script"          for what links cannot do; idempotent, quiet, never run by check
   [needs]                 brew (names as in brew list), scopes, paths: reported when
-                          missing, never installed; only the launchd job waits for them
+                          missing, never installed; only the launchd job waits for them.
+                          A path is absolute, under ~/, or relative to the scope
   [link]                  "source or glob" = "~/dest", or "~/folder/" to keep the name
   [launch_daemon]         plist, program: copied as root and loaded
 
@@ -225,7 +226,7 @@ def list_packages(*flags: str) -> set[str]:
 
 def find_missing(scope: Scope, packages: set[str]) -> list[str]:
     missing = [name for name in scope.needs["brew"] if name not in packages]
-    missing += [p for p in scope.needs["paths"] if not Path(p).expanduser().exists()]
+    missing += [p for p in scope.needs["paths"] if not (scope.folder / Path(p).expanduser()).exists()]
     if (scope.agent or scope.daemon) and shutil.which("launchctl") is None:
         missing.append("launchd (macOS only)")
     return missing

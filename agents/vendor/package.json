@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "What playwright-mcp runs on, at the versions its own package.json pins. Its lockfile also holds development packages with known holes, which Socket refuses to install.",
+  "dependencies": {
+    "playwright": "1.63.0-alpha-2026-08-31",
+    "playwright-core": "1.63.0-alpha-2026-08-31"
+  }
+}
