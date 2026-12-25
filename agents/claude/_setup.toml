@@ -29,7 +29,6 @@ paths = [
 
 # What Pi gets too. Claude Code reads every file in rules/ in every session.
 "../shared/instructions.md" = "~/.claude/rules/shared.md"
-"instructions.md" = "~/.claude/rules/claude.md"
 "../shared/skills/*" = "~/.claude/skills/"
 "../shared/prompts/wrap.md" = "~/.claude/commands/"
 "../shared/prompts/reyjam-apply-comments.md" = "~/.claude/commands/"

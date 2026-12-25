@@ -26,7 +26,8 @@ developer finishing his degree; leads a small team.
 
 ## When to ask
 
-Ask more, infer less. Proceed unasked only where a wrong guess is cheap to undo.
+Ask more, infer less. Proceed unasked only where a wrong guess is cheap to undo. Ask
+through the tool for questions, never in prose, wherever one exists.
 
 | Proceed | Ask first |
 |---|---|
