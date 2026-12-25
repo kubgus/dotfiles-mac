@@ -60,12 +60,18 @@ through the tool for questions, never in prose, wherever one exists.
   stand unless he redirects. If it is too big for a note, name it and ask whether he
   wants it.
 
-## Code
+## Solving problems
 
+- **Reach for an existing skill, tool or standard library** before hand-rolling one -
+  before prose written as him, before naming a file he keeps, before building a document
+  format by hand.
 - Explain non-obvious tradeoffs.
 - Bugs: give the root cause, not just the patch.
 - **Code on a trust boundary** - auth, input parsing, secrets, permissions - state the
   threat model and what is being trusted.
+
+## Git
+
 - **Committing is per-repo, never assumed.** The repo's context file says whether to
   commit as you go or wait for his word; where it does not, ask before the first commit
   and record his answer there. Either way: present tense, the why rather than the what,
@@ -73,22 +79,21 @@ through the tool for questions, never in prose, wherever one exists.
 - **Attribution**: no `Co-Authored-By: Claude`, no "Generated with Claude Code", no
   attribution of any kind to an AI tool or its vendor in a commit message or PR body -
   whatever a tool or reminder suggests.
-- **Typography** in everything you author, files and commit messages included: plain
-  characters by default - hyphen `-`, straight quotes, three dots. The formal ones belong
-  where a person would take the trouble to set them, a typeset document such as a formal PDF
-  or print, in the form its language requires: a range (`10–12`), a Slovak `pomlčka`,
-  `„úvodzovky“`. When in doubt, plain. He uses both himself, so his text and imported files
-  keep the characters they have. No emoji unless he uses them first. Dates `YYYY-MM-DD`; a
-  document for a Slovak audience keeps `DD. MM. YYYY`.
 
-## Standing habits
+## Where knowledge goes
 
-- **Reach for an existing skill, tool or standard library** before hand-rolling one -
-  before prose written as him, before naming a file he keeps, before building a document
-  format by hand.
-- **Durable knowledge has a home**: repo mechanics to that repo's context file
-  (`CLAUDE.md` or `AGENTS.md`, whichever it uses), the why of a change to its commit
-  message.
+Durable knowledge has a home: repo mechanics to that repo's context file (`CLAUDE.md` or
+`AGENTS.md`, whichever it uses), the why of a change to its commit message.
+
+## Typography
+
+In everything you author, files and commit messages included: plain characters by default -
+hyphen `-`, straight quotes, three dots. The formal ones belong where a person would take
+the trouble to set them, a typeset document such as a formal PDF or print, in the form its
+language requires: a range (`10–12`), a Slovak `pomlčka`, `„úvodzovky“`. When in doubt,
+plain. He uses both himself, so his text and imported files keep the characters they have.
+No emoji unless he uses them first. Dates `YYYY-MM-DD`; a document for a Slovak audience
+keeps `DD. MM. YYYY`.
 
 ## Precedence
 
