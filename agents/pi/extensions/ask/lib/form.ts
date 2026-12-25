@@ -5,6 +5,7 @@
 // is on it. What the rows show is what the agent gets, so a change to an answered question
 // counts at once. An answered question stays answered: only the latest one stops the right
 // arrow, and a note that is the whole answer comes back when it is left empty.
+// A note typed on a skipped question replaces the skip.
 import {
   DynamicBorder,
   type ExtensionContext,
@@ -116,7 +117,7 @@ export class QuestionForm implements Component, Focusable {
       this.armed === "cancel"
         ? theme.fg("error", theme.bold("Press again to cancel all questions. No answer is sent."))
         : this.hints();
-    const isSkipped = this.index < this.latest && !state.isMulti && state.picked.size === 0;
+    const isSkipped = this.isPassed() && !state.isMulti && state.picked.size === 0 && !noteText(state);
     const skipped = isSkipped ? theme.fg("muted", " (skipped)") : "";
     return [
       ...this.border.render(width),
@@ -142,6 +143,11 @@ export class QuestionForm implements Component, Focusable {
     }
     this.index = Math.max(0, index);
     this.state.openedNote = this.state.note.getValue();
+  }
+
+  // Whether the open question already has an answer.
+  private isPassed(): boolean {
+    return this.index < this.latest;
   }
 
   // While a note is being edited, the arrows move its text cursor.
@@ -216,7 +222,8 @@ export class QuestionForm implements Component, Focusable {
   private rowPrefix(row: number): string {
     const { state, theme } = this;
     const cursor = row === state.row ? theme.fg("accent", "→") : " ";
-    return ` ${cursor} ${theme.fg(state.picked.has(row) ? "accent" : "muted", marker(state, row))} `;
+    const isPicked = state.picked.has(row) || (row === state.options.length && this.isPassed() && isNoteAlone(state));
+    return ` ${cursor} ${theme.fg(isPicked ? "accent" : "muted", marker(state, row, isPicked))} `;
   }
 
   private hints(): string {
@@ -245,12 +252,17 @@ function noteText({ note }: QuestionState): string {
   return note.getValue().trim();
 }
 
-function marker(state: QuestionState, row: number): string {
+// A single select note with no option behind it. On an answered question it is the answer.
+function isNoteAlone(state: QuestionState): boolean {
+  return !state.isMulti && state.picked.size === 0 && noteText(state) !== "";
+}
+
+function marker(state: QuestionState, row: number, isPicked: boolean): string {
   const { isMulti, picked, options } = state;
   if (isMulti) {
-    return picked.has(row) ? "[x]" : "[ ]";
+    return isPicked ? "[x]" : "[ ]";
   }
-  if (picked.has(row)) {
+  if (isPicked) {
     return "(*)";
   }
   // A note that goes along with the picked option.
@@ -284,7 +296,7 @@ function editNote(state: QuestionState, data: string): void {
 function toAnswer(state: QuestionState): Answer {
   const picked = state.options.filter((_, row) => state.picked.has(row));
   const note = noteText(state);
-  if (state.picked.has(state.options.length)) {
+  if (state.picked.has(state.options.length) || isNoteAlone(state)) {
     return { picked, custom: note };
   }
   if (state.isMulti) {
