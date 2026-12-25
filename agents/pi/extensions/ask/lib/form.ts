@@ -282,11 +282,18 @@ function editNote(state: QuestionState, data: string): void {
 }
 
 function toAnswer(state: QuestionState): Answer {
-  const hasNote = state.isMulti ? state.picked.has(state.options.length) : state.picked.size > 0;
-  return {
-    picked: state.options.filter((_, row) => state.picked.has(row)),
-    note: (hasNote && noteText(state)) || undefined,
-  };
+  const picked = state.options.filter((_, row) => state.picked.has(row));
+  const note = noteText(state);
+  if (state.picked.has(state.options.length)) {
+    return { picked, custom: note };
+  }
+  if (state.isMulti) {
+    return { picked };
+  }
+  if (picked.length === 0) {
+    return { picked, skipped: true };
+  }
+  return note ? { picked, comment: note } : { picked };
 }
 
 // One answer per question, or undefined when the user cancelled.

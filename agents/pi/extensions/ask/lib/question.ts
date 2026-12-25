@@ -1,4 +1,5 @@
 import { replaceControlCharacters } from "@earendil-works/pi-tui";
+import { type Static, Type } from "typebox";
 
 export interface Question {
   question: string;
@@ -6,11 +7,16 @@ export interface Question {
   select: "single" | "multi";
 }
 
-// Empty when the user wants none of a multi select, or leaves a single select to the agent.
-export interface Answer {
-  picked: string[];
-  note?: string;
-}
+export const ANSWER_SCHEMA = Type.Object({
+  picked: Type.Array(Type.String(), { description: "The picked options, word for word" }),
+  custom: Type.Optional(Type.String({ description: "An answer the user typed, instead of the options or next to them" })),
+  comment: Type.Optional(Type.String({ description: "What the user added to the option they picked in a single select" })),
+  skipped: Type.Optional(
+    Type.Literal(true, { description: "The user left this one to you: decide, and say what you chose" }),
+  ),
+});
+
+export type Answer = Static<typeof ANSWER_SCHEMA>;
 
 export const NOTE_PLACEHOLDER = "Add note...";
 

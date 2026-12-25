@@ -39,7 +39,8 @@ async function askSingle(
     const option = options[rows.indexOf(row)];
     if (option !== undefined) return { picked: [option] };
     const note = (await ctx.ui.input(title, undefined, { signal }))?.trim();
-    if (note !== undefined) return { picked: [], note };
+    if (note) return { picked: [], custom: note };
+    if (note === "") return { picked: [], skipped: true };
     // Escape while typing goes back to the options.
     if (options.length === 0) return undefined;
   }
@@ -64,7 +65,8 @@ async function askMulti(
     } else if (row === noteRow) {
       note = (await ctx.ui.input(title, undefined, { signal }))?.trim() ?? note;
     } else {
-      return { picked: options.filter((_, i) => picked.has(i)), note };
+      const answer = { picked: options.filter((_, i) => picked.has(i)) };
+      return note ? { ...answer, custom: note } : answer;
     }
   }
 }
