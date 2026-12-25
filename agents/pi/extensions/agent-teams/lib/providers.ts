@@ -35,15 +35,18 @@ function introduce(member: Member, team: Team<Member>, comms: string[]): string 
   ].join("\n\n");
 }
 
+// No MCP servers, claude.ai connectors or output style: every member would pay for them in
+// context, and the orchestrator reads its screen, not the user. No caveman, because its hook
+// takes words such as "be brief" in the task as the command to start its mode.
+const LEAN_SETTINGS = '{"outputStyle":"default","disableClaudeAiConnectors":true,"enabledPlugins":{"caveman@skills-dir":false}}';
+
 const claude: ProviderSpec = {
   id: "claude",
   label: "Claude Code",
-  // The last picked account with no picker. Operator mode loads the shared rules and
-  // operator.md, but not the plugins and the connectors, which every member would pay for
-  // in context.
-  binary: "claudeswitch",
+  binary: "claude",
   argvFor: (member, team, intro) => [
-    "last", "--mode", "operator", "--",
+    "--strict-mcp-config",
+    "--settings", LEAN_SETTINGS,
     "--name", member.name,
     "--model", member.model,
     "--effort", member.effort,

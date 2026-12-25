@@ -1,4 +1,4 @@
--- what this config adds to the 99 plugin: claude and claudeswitch providers
+-- what this config adds to the 99 plugin: a claude provider
 -- with sessions, pickers for the provider, model and effort, follow-ups from
 -- a vibe's quickfix list, marking those lists finished, a history picker,
 -- prompts that start with a reference, a diagnostics fix, questions
@@ -53,7 +53,6 @@ local M = {}
 
 M.providers = {
   claude = require("kubgus.extras.99.providers.claude"),
-  claudeswitch = require("kubgus.extras.99.providers.claudeswitch"),
 }
 
 M.pick_provider = switchers.pick_provider

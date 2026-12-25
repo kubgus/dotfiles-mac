@@ -6,7 +6,7 @@ manual = [
 [needs]
 # Mason installs and runs the language servers with node, go and dotnet.
 brew = ["neovim", "ripgrep", "tree-sitter-cli", "pandoc", "tokei", "deno", "node", "go", "dotnet"]
-# 99, <leader>gM and <leader>gC start Claude through claudeswitch.
+# 99, <leader>gM and <leader>gC start Claude Code.
 scopes = ["claude"]
 
 [link]

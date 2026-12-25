@@ -6,7 +6,7 @@ agents/pi/searxng/.env
 # 😭
 .DS_Store
 
-# left behind by importing agents/claude/bin/claudeswitch
+# left behind by importing a Python script
 __pycache__/
 
 # installed from agents/vendor/package.json

@@ -1,12 +1,14 @@
 ---
 name: coding
-description: Kubo's rules for writing, editing, fixing or reviewing source code in any language - a feature, a bug fix, a refactor, a test, a one-line change. Use before the first edit to a source file - "implement", "fix this bug", "add a function", "refactor", "write a test", "clean this up". Use it even when the change looks too small to need it - scope creep and defensive code start in small fixes. For a shell script, load shell-scripts as well.
+description: Kubo's rules for writing, editing, fixing or reviewing source code in any language, shell scripts included - a feature, a bug fix, a refactor, a test, a one-line change, a one-off script, a command on his PATH. Use before the first edit to a source file - "implement", "fix this bug", "add a function", "refactor", "write a test", "clean this up", "write a script", "add a command", "automate this", "fix this bash". Use it even when the change looks too small to need it - scope creep and defensive code start in small fixes.
 ---
 
 # Coding
 
 The repository wins: its context file, formatter and linter config, and the code
 around the change override every rule below.
+
+**For a shell script - bash, zsh or sh - read `references/shell-scripts.md` first.**
 
 ## Scope
 

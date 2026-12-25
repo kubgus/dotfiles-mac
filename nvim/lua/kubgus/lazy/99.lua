@@ -6,7 +6,7 @@ return {
         local _99 = require("99")
         local extras = require("kubgus.extras.99")
         extras.setup()
-        -- claude --effort for both providers until <leader>9e changes it
+        -- claude --effort until <leader>9e changes it
         extras.providers.claude.effort = "high"
         -- the finished vibes, searches and tutorials that <leader>9h lists. one
         -- not made or opened for 30 days goes to the trash when 99 starts, and
@@ -21,7 +21,7 @@ return {
         local basename = vim.fs.basename(cwd)
         _99.setup({
             -- <leader>9p, <leader>9m and <leader>9e change these per nvim session
-            provider = extras.providers.claudeswitch,
+            provider = extras.providers.claude,
             -- an alias, so it follows the latest sonnet, as the model picker's list does
             model = "sonnet",
             -- fidget shows the requests instead, see kubgus.extras.99.progress

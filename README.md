@@ -10,7 +10,8 @@ lives in `$HOME` links back to it, so an edit in the repo is live. Each scope ha
 1. Install [Homebrew](https://brew.sh), which brings Apple's command line tools and git.
    Run the `brew shellenv` line that its installer prints, then `brew install uv`.
 2. Add an SSH key to GitHub, then
-   `git clone --recurse-submodules git@github.com:kubgus/dotfiles-mac ~/Dotfiles`. Rex expects that folder.
+   `git clone --recurse-submodules git@github.com:kubgus/dotfiles-mac ~/Dotfiles`. Rex and the
+   Playwright MCP server expect that folder.
 3. Run `./_setup.py`. It links the core scopes and prints one `brew install` line for
    the packages they miss. Run that line and open a new shell.
 4. Add the optional scopes you want by name, such as `./_setup.py pi`. Each brings the
@@ -29,7 +30,7 @@ has.
 |---|---|---|
 | `shell/` | zsh profile, global git ignores, general commands in `~/Bin` | - |
 | `rex/` | the Rex terminal: keys, sessions, theme | - |
-| `agents/claude/` | Claude Code: `claudeswitch` (accounts, modes), rules, the `kubgus` plugin, status line | `shell` |
+| `agents/claude/` | Claude Code: what only it gets, and the links to what it shares | `shell` |
 | `nvim/` | Neovim | `claude` |
 | `local-models/` * | the llama.cpp router and its model presets | `shell` |
 | `agents/pi/` * | Pi: settings, extensions, the SearXNG behind its web search | `claude`, `local-models`, `rex` |
@@ -38,34 +39,36 @@ has.
 | `games/` * | downloads games from Epic and Steam | `shell` |
 | `agents/shared/` | what Claude Code and Pi both get; linked by them, not a scope | |
 | `agents/vendor/` | other people's repos as submodules: `caveman`, `playwright-mcp`; not a scope | |
-| `.archive/` | retired notification hooks at their old path, loaded by nothing; kept because finding a hook's terminal took work | |
+| `.archive/` | retired files at their old path, loaded by nothing: `claudeswitch`, `clauderestore`, the `speak` skill, notification hooks | |
 
 \* optional: left out until you name it once.
 
-- **`claudeswitch` is the hub.** You, nvim (99, commit messages, diff descriptions) and
-  Pi's agent teams all start Claude Code through it. nvim and Pi use the account that you
-  picked last, and its limits.
+- **Claude Code is the hub.** nvim (99, commit messages, diff descriptions) and Pi's agent
+  teams start it too, without its MCP servers and output style, on the same account.
 - **`~/.zprofile.d/`** is where a scope adds to the shell: `shell/zprofile` loads each
   `profile.zsh` that a scope links there.
 - **Rex** starts `nosleep` and `musicremote` in its travel session, if they are set up.
 
 ## What Claude Code and Pi get
 
-The folder decides. To change who gets a thing, move it, then run `./_setup.py pi` and
-`./_setup.py prune`.
+The folder decides. To change who gets a thing, move it, then run `./_setup.py claude pi`
+and `./_setup.py prune`. An edit to anything linked is live in the next session.
 
 | In `agents/` | Claude Code | Pi |
 |---|---|---|
-| `shared/rules.md` | in the system prompt, before `operator.md` | as its global `AGENTS.md` |
-| `shared/skills/` | as the plugin `shared` | linked into `~/.agents/skills/` |
-| `shared/commands/` | `/shared:wrap` | `/wrap` |
-| `claude/` | `operator.md`, the `kubgus` plugin | - |
+| `shared/instructions.md` | `~/.claude/rules/shared.md` | `~/.pi/agent/AGENTS.md` |
+| `shared/skills/` | `~/.claude/skills/` | `~/.agents/skills/` |
+| `shared/prompts/` | `/wrap`, `/reyjam-apply-comments`; `labeled` as the output style | `/wrap`, `/reyjam-apply-comments`, `/labeled` |
+| `shared/mcp.json` | copied into `~/.claude.json` by the setup | `~/.pi/agent/mcp.json` |
+| `claude/` | its own instructions and skills, status line | - |
 | `pi/` | - | `APPEND_SYSTEM.md`, settings, extensions |
+| `vendor/caveman` | a plugin; its mode starts with `/caveman` | - |
 
-- **Claude Code gets it per session**, from `claudeswitch`. The default mode, kubgus,
-  loads everything; Tab in the picker changes it. nvim's 99 and Pi's teams get only the
-  rules and `operator.md`. Plain `claude` gets nothing from here but the status line.
-- **Pi gets it in every session**, and a local model pays for each line of the rules.
+- **Another agent**: link `shared/instructions.md` to where it reads global instructions.
+- **Only in `~/Documents/Workspaces`**: `whatsapp`, `scouting-teepee` and
+  `calendar-reminders` are real files in its `.agents/skills/`, where Pi reads them, and
+  links in its `.claude/skills/`. They are not in this repo, so a new Mac needs them copied.
+  A git repo inside that folder does not see them.
 - **Not decided here**: Claude Code's own `settings.json`, the skill that Rex installs for
   both, and the skills and connectors of the claude.ai account.
 

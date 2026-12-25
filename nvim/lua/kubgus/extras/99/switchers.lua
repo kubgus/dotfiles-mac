@@ -8,13 +8,11 @@ local M = {}
 
 local PROVIDERS = {
   claude = ClaudeProvider,
-  claudeswitch = require("kubgus.extras.99.providers.claudeswitch"),
 }
 
 -- a telescope list of items with current selected and named in the title;
 -- on_choice gets the item. the "closest" strategy keeps current selected only
--- while nothing is typed, then follows the best match, so "claude" does not
--- stay on claudeswitch
+-- while nothing is typed, then follows the best match
 local function pick(title, items, current, on_choice)
   local actions = require("telescope.actions")
   local action_state = require("telescope.actions.state")

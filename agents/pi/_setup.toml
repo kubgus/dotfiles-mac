@@ -6,19 +6,20 @@ manual = [
 ]
 
 [needs]
-# docker-desktop runs SearXNG for web_search, uv the schedule skill.
-brew = ["pi-coding-agent", "docker-desktop", "uv"]
-# agent-teams starts claudeswitch in Rex tabs, and the default model is a local one.
+# docker-desktop runs SearXNG for web_search.
+brew = ["pi-coding-agent", "docker-desktop"]
+# agent-teams starts Claude Code in Rex tabs, and the default model is a local one.
 scopes = ["claude", "local-models", "rex"]
 
 [link]
-# What Claude Code gets too. The rules are the context file, because a project's
+# What Claude Code gets too. The instructions are the context file, because a project's
 # APPEND_SYSTEM.md replaces the global one, while context files add up.
-"../shared/rules.md" = "~/.pi/agent/AGENTS.md"
+"../shared/instructions.md" = "~/.pi/agent/AGENTS.md"
 "../shared/skills/*" = "~/.agents/skills/"
-"../shared/commands/*.md" = "~/.pi/agent/prompts/"
+"../shared/prompts/*.md" = "~/.pi/agent/prompts/"
+"../shared/mcp.json" = "~/.pi/agent/mcp.json"
 
-# Pi only. Keep it and the rules short: a local model pays for each token in every session.
+# Pi only. Keep it and the instructions short: a local model pays for each token in every session.
 "APPEND_SYSTEM.md" = "~/.pi/agent/APPEND_SYSTEM.md"
 # codemode is "only": the model sees one tool and calls the rest from a script, so only the
 # result enters the context. Prompt processing is the slow step on a local model.

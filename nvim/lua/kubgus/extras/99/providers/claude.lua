@@ -1,6 +1,5 @@
 -- the claude CLI as a 99 provider. each request names its claude session, so
 -- a follow-up can resume it, and follow-ups of one session run one at a time.
--- the command starts with _command_prefix, which claudeswitch.lua overrides.
 local followups = require("kubgus.extras.99.followup")
 
 local BaseProvider = require("99").Providers.BaseProvider
@@ -16,6 +15,15 @@ as the NOTES of a location line, as a comment above the unchanged selection, or
 as the tutorial. The person reads location lines and can answer in a later turn
 of this session, so put a question on the line it concerns, and do not guess
 the answer.]]
+
+-- no MCP servers, claude.ai connectors or output style: each request would load
+-- them again, and nothing here uses them. no caveman, because its hook takes
+-- words such as "be brief" in a prompt as the command to start its mode
+local LEAN_SETTINGS = vim.json.encode({
+  outputStyle = "default",
+  disableClaudeAiConnectors = true,
+  enabledPlugins = { ["caveman@skills-dir"] = false },
+})
 
 -- a version 4 UUID, the form claude --session-id takes
 local function new_uuid()
@@ -44,13 +52,11 @@ ClaudeProvider.effort = nil
 
 ClaudeProvider.EFFORTS = { "low", "medium", "high", "xhigh", "max" }
 
-function ClaudeProvider._command_prefix()
-  return { "claude" }
-end
-
 function ClaudeProvider:_build_command(query, context)
   local followup = followups.get(context.xid)
-  local command = self._command_prefix()
+  local command = {
+    "claude", "--strict-mcp-config", "--settings", LEAN_SETTINGS,
+  }
   if followup then
     context.claude_session = followup.session
     vim.list_extend(command, { "--resume", followup.session })

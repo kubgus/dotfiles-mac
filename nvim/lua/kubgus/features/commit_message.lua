@@ -92,8 +92,7 @@ local function request(root, diff, commits, on_done)
     .. tagged("staged_diff", diff)
     .. INSTRUCTION
   vim.system({
-    "claudeswitch", "last", "--mode", "clean", "--",
-    "--model", MODEL, "--effort", EFFORT,
+    "claude", "--model", MODEL, "--effort", EFFORT,
     "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
     "--system-prompt", PROMPT,
     "--print",

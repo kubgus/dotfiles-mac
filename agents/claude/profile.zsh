@@ -1,1 +1,0 @@
-alias clc="claudeswitch"

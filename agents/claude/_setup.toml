@@ -1,7 +1,9 @@
+run = "add-mcp.sh"
 # settings.json is not tracked: Claude Code rewrites it in place, which replaces a link
 # with a real file, and then the repo and the live file drift apart with no signal.
 manual = [
-    'Log in: claude, then claudeswitch add <email> for each further account',
+    'Log in: claude',
+    '~/.claude/settings.json: "outputStyle": "labeled"',
     '~/.claude/settings.json: "statusLine": {"type": "command", "command": "bash \"$HOME/.claude/statusline.sh\""}',
     '~/.claude/settings.json: "permissions": {"defaultMode": "auto"}',
     '~/.claude/settings.json, to read AGENTS.md too: "pluginConfigs": {"cc-plugin-agents-md@builtin": {"options": {"instructionFiles": "claude-md-or-agents-md"}}}',
@@ -10,19 +12,30 @@ manual = [
 ]
 
 [needs]
-# node runs the Playwright MCP server, uv the schedule skill. jq and python3 come with macOS and
-# the Command Line Tools.
-brew = ["claude-code@latest", "node", "uv"]
+# node runs the Playwright MCP server. jq comes with macOS.
+brew = ["claude-code@latest", "node"]
 scopes = ["shell"]
 paths = [
     "../vendor/playwright-mcp/cli.js",
     "../vendor/node_modules/playwright-core",
     "../vendor/caveman/.claude-plugin",
+    "~/Dotfiles",
 ]
 
 [link]
-# Nothing else goes into ~/.claude: it is session state, and claudeswitch passes the rules
-# and both plugins (kubgus/ and ../shared/) to each session as flags.
+# One by one, because ~/.claude also holds sessions, logins and skills from elsewhere.
 "statusline.sh" = "~/.claude/statusline.sh"
-"bin/*" = "~/Bin/"
-"profile.zsh" = "~/.zprofile.d/claude.zsh"
+"skills/*" = "~/.claude/skills/"
+
+# What Pi gets too. Claude Code reads every file in rules/ in every session.
+"../shared/instructions.md" = "~/.claude/rules/shared.md"
+"instructions.md" = "~/.claude/rules/claude.md"
+"../shared/skills/*" = "~/.claude/skills/"
+"../shared/prompts/wrap.md" = "~/.claude/commands/"
+"../shared/prompts/reyjam-apply-comments.md" = "~/.claude/commands/"
+"../shared/prompts/labeled.md" = "~/.claude/output-styles/"
+
+# A plugin in the skills folder loads in every session. Its mode starts by hand, because
+# it shapes the reply, as labeled does.
+"../vendor/caveman" = "~/.claude/skills/caveman"
+"caveman.json" = "~/.config/caveman/config.json"

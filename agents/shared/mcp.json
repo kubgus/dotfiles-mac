@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "type": "stdio",
+      "command": "sh",
+      "args": ["-c", "cd /tmp && exec node \"$HOME/Dotfiles/agents/vendor/playwright-mcp/cli.js\" --browser chromium --isolated --no-webmcp"]
+    }
+  }
+}

@@ -20,12 +20,11 @@ Every tracked file is the real one; `$HOME` links back to it. Each folder with a
   one of them. To change who gets a thing, move it. Text in `shared/` names no tool that
   only one of them has. A skill `description` with a colon in it needs `>-` or quotes:
   Claude Code accepts it without, Pi drops the skill.
-- **Personal setup is chosen per session**: kubgus mode, the `claudeswitch` default,
-  loads it with flags. Nothing personal is linked into `~/.claude`; do not link it back.
-- **The plugins `agents/claude/kubgus/` and `agents/shared/`** are read in place - no
-  install, no version bump. Skill bodies and references are read when used, so an edit is
-  live at once. Skill descriptions, the output style, `operator.md`, `rules.md`, hooks and
-  `.mcp.json` load at session start; a new session picks them up.
+- **Links into `~/.claude` are per file or per skill**, never a whole folder: it also holds
+  sessions, logins and skills from elsewhere. Skill bodies and references are read when
+  used, so an edit is live at once; descriptions, instructions, the output style and MCP
+  servers load at session start.
+- **`agents/shared/mcp.json`** reaches Claude Code only through `./_setup.py claude`.
 - Never name a file `CLAUDE.md` or `AGENTS.md` under `agents/`: a session in this repo
   would load it.
 - **Claude Code's `settings.json` is not tracked**, deliberately. Do not bring it back.

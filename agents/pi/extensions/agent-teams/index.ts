@@ -3,9 +3,9 @@
 // /teams. What the orchestrating model is told lives in the tool definitions, not in the
 // global rules, so it loads only with this extension.
 //
-// Members run as the account that claudeswitch picked last and count against its limits.
+// Members count against the limits of the account that Claude Code is logged in to.
 // In a folder that Claude Code does not trust yet, team_create gives up and returns the
-// dialog: run claudeswitch there once and accept it.
+// dialog: run claude there once and accept it.
 //
 // Trust boundary: the orchestrating model writes the task and every relayed message,
 // and a page it read can have planted the text. pi asks for no approval, not even to
