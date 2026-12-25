@@ -12,7 +12,7 @@ export interface Answer {
   note?: string;
 }
 
-export const NOTE_PLACEHOLDER = "add note";
+export const NOTE_PLACEHOLDER = "Add note...";
 
 // With only the note to fill in, there is nothing to pick several of.
 export function isMultiSelect({ select, options = [] }: Question): boolean {

@@ -28,7 +28,7 @@ import { type Answer, isMultiSelect, NOTE_PLACEHOLDER, type Question, toLine } f
 const MAX_VISIBLE = 10;
 // The space at the edge, the cursor and the marker, as in " → (*) ".
 const ROW_PREFIX_WIDTH = 7;
-const SKIP_WARNING = "press enter again to let the agent decide";
+const SKIP_WARNING = "Press enter again to let the agent decide";
 
 interface QuestionState {
   title: string;
