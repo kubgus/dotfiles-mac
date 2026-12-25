@@ -7,6 +7,8 @@ import { fetchPage } from "../lib/page.ts";
 import { toHref } from "../lib/urls.ts";
 
 export function registerWebFetch(pi: ExtensionAPI, knownUrls: Set<string>): void {
+  const allowedHosts = new Set<string>();
+
   pi.registerTool({
     name: "web_fetch",
     label: "Web Fetch",
@@ -25,9 +27,13 @@ export function registerWebFetch(pi: ExtensionAPI, knownUrls: Set<string>): void
       if (!href) {
         throw new Error(`${params.url} is not a valid URL`);
       }
-      if (!knownUrls.has(href)) {
-        await confirmFetch(href, ctx);
-        knownUrls.add(href);
+      const { hostname } = new URL(href);
+      if (!knownUrls.has(href) && !allowedHosts.has(hostname)) {
+        if ((await confirmFetch(href, ctx)) === "host") {
+          allowedHosts.add(hostname);
+        } else {
+          knownUrls.add(href);
+        }
       }
       const text = await fetchPage(params.url, params.max_chars ?? DEFAULT_MAX_CHARS, signal);
       return { content: [{ type: "text", text }], details: {} };
