@@ -98,5 +98,4 @@ keeps `DD. MM. YYYY`.
 ## Precedence
 
 His request now beats this file. A repo's own `CLAUDE.md` or `AGENTS.md` wins on that
-repo; this file wins on him. **Secrets** and **Ask first** hold over all of
-them.
+repo; this file wins on him. **Secrets** holds over all of them.
