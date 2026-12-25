@@ -1,7 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { askQuestion } from "../lib/dialog.ts";
+import { askInDialogs } from "../lib/dialog.ts";
+import { askInForm } from "../lib/form.ts";
 
 const SKIPPED = "(skipped: decide this yourself, and say what you chose)";
 
@@ -32,14 +33,10 @@ export function registerAsk(pi: ExtensionAPI): void {
       if (!ctx.hasUI) {
         throw new Error("Nobody is here to answer. Decide yourself, and say what you chose");
       }
-      const answers: string[] = [];
-      for (const [i, question] of questions.entries()) {
-        const progress = questions.length > 1 ? `(${i + 1}/${questions.length}) ` : "";
-        const answer = await askQuestion(question, progress, ctx, signal);
-        signal?.throwIfAborted();
-        answers.push(`Q: ${question.question}\nA: ${answer ?? SKIPPED}`);
-      }
-      return { content: [{ type: "text", text: answers.join("\n\n") }], details: {} };
+      const askAll = ctx.mode === "tui" ? askInForm : askInDialogs;
+      const answers = await askAll(questions, ctx, signal);
+      const text = questions.map(({ question }, i) => `Q: ${question}\nA: ${answers[i] ?? SKIPPED}`).join("\n\n");
+      return { content: [{ type: "text", text }], details: {} };
     },
   });
 }

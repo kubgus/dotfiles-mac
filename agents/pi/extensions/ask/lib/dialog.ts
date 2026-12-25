@@ -1,3 +1,4 @@
+// One question at a time through the stock dialogs, for RPC mode, which has no ctx.ui.custom.
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { replaceControlCharacters } from "@earendil-works/pi-tui";
 
@@ -6,14 +7,28 @@ export interface Question {
   options?: string[];
 }
 
-const OWN_ANSWER = "Something else...";
+export const OWN_ANSWER = "Something else...";
 
-function toLine(text: string): string {
+export function toLine(text: string): string {
   return replaceControlCharacters(text.replace(/\s+/g, " ").trim());
 }
 
-// The user's answer, or undefined when they skipped the question with escape.
-export async function askQuestion(
+// One entry per question, undefined where the user skipped it with escape.
+export async function askInDialogs(
+  questions: Question[],
+  ctx: ExtensionContext,
+  signal?: AbortSignal,
+): Promise<(string | undefined)[]> {
+  const answers: (string | undefined)[] = [];
+  for (const [i, question] of questions.entries()) {
+    const progress = questions.length > 1 ? `(${i + 1}/${questions.length}) ` : "";
+    answers.push(await askQuestion(question, progress, ctx, signal));
+    signal?.throwIfAborted();
+  }
+  return answers;
+}
+
+async function askQuestion(
   { question, options = [] }: Question,
   progress: string,
   ctx: ExtensionContext,
