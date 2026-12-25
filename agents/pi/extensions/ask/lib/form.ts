@@ -2,8 +2,9 @@
 // no arrow keys and no markers, so this needs a component of its own.
 //
 // The last row of each question is the note, a text field that is live while the cursor
-// is on it. What the rows show is what the agent gets: a change to an answered question
-// counts at once, and a question that loses its last pick is open again.
+// is on it. What the rows show is what the agent gets, so a change to an answered question
+// counts at once. An answered question stays answered: only the latest one stops the right
+// arrow, and a note that is the whole answer comes back when it is left empty.
 import {
   DynamicBorder,
   type ExtensionContext,
@@ -25,8 +26,9 @@ import {
 import { type Answer, isMultiSelect, NOTE_PLACEHOLDER, type Question, toLine } from "./question.ts";
 
 const MAX_VISIBLE = 10;
-// The space at the edge, the cursor and the marker, as in " → (•) ".
+// The space at the edge, the cursor and the marker, as in " → (*) ".
 const ROW_PREFIX_WIDTH = 7;
+const SKIP_WARNING = "press enter again to let the agent decide";
 
 interface QuestionState {
   title: string;
@@ -35,24 +37,33 @@ interface QuestionState {
   // Rows, where the one behind the last option is the note.
   picked: Set<number>;
   note: Input;
-  // The note when the question was opened, to tell whether it is being edited.
+  // The note when the question was opened.
   openedNote: string;
   row: number;
-  status: "open" | "submitted" | "skipped";
 }
 
 export class QuestionForm implements Component, Focusable {
   focused = false;
   private readonly states: QuestionState[];
   private readonly theme: Theme;
-  private readonly onDone: (answers: (Answer | undefined)[]) => void;
+  private readonly onDone: (answers: Answer[] | undefined) => void;
   private readonly border = new DynamicBorder();
+  private readonly skipWarning: Input;
   private index = 0;
-  private isSkipArmed = false;
+  // The first question without an answer.
+  private latest = 0;
+  // What a second press of the same key does.
+  private armed: "cancel" | "skip" | undefined;
 
-  constructor(questions: Question[], theme: Theme, onDone: (answers: (Answer | undefined)[]) => void) {
+  // onDone gets undefined when the user cancels.
+  constructor(questions: Question[], theme: Theme, onDone: (answers: Answer[] | undefined) => void) {
     this.theme = theme;
     this.onDone = onDone;
+    this.skipWarning = new Input({
+      prompt: "",
+      placeholder: SKIP_WARNING,
+      placeholderStyle: (text) => theme.fg("warning", text),
+    });
     this.states = questions.map((question, i) => ({
       title: (questions.length > 1 ? `(${i + 1}/${questions.length}) ` : "") + toLine(question.question),
       options: question.options ?? [],
@@ -65,7 +76,6 @@ export class QuestionForm implements Component, Focusable {
       }),
       openedNote: "",
       row: 0,
-      status: "open",
     }));
   }
 
@@ -74,21 +84,23 @@ export class QuestionForm implements Component, Focusable {
   handleInput(data: string): void {
     const kb = getKeybindings();
     const { state } = this;
-    const wasSkipArmed = this.isSkipArmed;
-    this.isSkipArmed = false;
+    const { armed } = this;
+    this.armed = undefined;
 
     if (kb.matches(data, "tui.select.cancel")) {
-      this.skip(wasSkipArmed);
+      this.cancel(armed === "cancel");
     } else if (matchesKey(data, Key.left) && this.canLeave()) {
       this.open(this.index - 1);
     } else if (matchesKey(data, Key.right) && this.canLeave()) {
-      if (isAnswered(state)) {
-        this.open(this.index + 1);
-      }
+      this.open(Math.min(this.index + 1, this.latest));
     } else if (matchesKey(data, Key.shift("enter")) || kb.matches(data, "tui.input.newLine")) {
-      this.submit();
+      this.submit(armed === "skip");
     } else if (kb.matches(data, "tui.select.confirm")) {
-      this.confirm();
+      if (state.isMulti) {
+        togglePick(state);
+      } else {
+        this.submit(armed === "skip");
+      }
     } else if (kb.matches(data, "tui.select.up") || (data === "k" && !isOnNote(state))) {
       state.row = Math.max(0, state.row - 1);
     } else if (kb.matches(data, "tui.select.down") || (data === "j" && !isOnNote(state))) {
@@ -100,10 +112,12 @@ export class QuestionForm implements Component, Focusable {
 
   render(width: number): string[] {
     const { state, theme } = this;
-    const footer = this.isSkipArmed
-      ? theme.fg("error", theme.bold("Press again to skip this question. The agent will decide it."))
-      : this.hints();
-    const skipped = state.status === "skipped" ? theme.fg("muted", " (skipped)") : "";
+    const footer =
+      this.armed === "cancel"
+        ? theme.fg("error", theme.bold("Press again to cancel all questions. No answer is sent."))
+        : this.hints();
+    const isSkipped = this.index < this.latest && !state.isMulti && state.picked.size === 0;
+    const skipped = isSkipped ? theme.fg("muted", " (skipped)") : "";
     return [
       ...this.border.render(width),
       "",
@@ -122,53 +136,43 @@ export class QuestionForm implements Component, Focusable {
   }
 
   private open(index: number): void {
-    this.index = Math.max(0, Math.min(index, this.states.length - 1));
+    const { state } = this;
+    if (state.picked.has(state.options.length) && !noteText(state)) {
+      state.note.setValue(state.openedNote);
+    }
+    this.index = Math.max(0, index);
     this.state.openedNote = this.state.note.getValue();
   }
 
   // While a note is being edited, the arrows move its text cursor.
   private canLeave(): boolean {
     const { state } = this;
-    return !isOnNote(state) || state.note.getValue() === state.openedNote;
+    return !isOnNote(state) || !noteText(state) || state.note.getValue() === state.openedNote;
   }
 
-  private skip(isConfirmed: boolean): void {
-    if (!isConfirmed) {
-      this.isSkipArmed = true;
-      return;
+  private cancel(isConfirmed: boolean): void {
+    if (isConfirmed) {
+      this.onDone(undefined);
+    } else {
+      this.armed = "cancel";
     }
-    this.state.picked.clear();
-    this.finish("skipped");
   }
 
-  private confirm(): void {
+  private submit(isSkipConfirmed: boolean): void {
     const { state } = this;
-    if (isOnNote(state) && !noteText(state)) {
-      return;
+    if (!state.isMulti) {
+      const isSkip = isOnNote(state) && !noteText(state);
+      if (isSkip && !isSkipConfirmed) {
+        this.armed = "skip";
+        return;
+      }
+      state.picked = new Set(isSkip ? [] : [state.row]);
     }
-    if (state.isMulti) {
-      togglePick(state);
-      return;
-    }
-    state.picked = new Set([state.row]);
-    this.finish("submitted");
-  }
-
-  private submit(): void {
-    if (!this.state.isMulti) {
-      this.confirm();
-    } else if (this.state.picked.size > 0) {
-      this.finish("submitted");
-    }
-  }
-
-  // Every question before the current one is answered, so the last one ends the form.
-  private finish(status: "submitted" | "skipped"): void {
-    this.state.status = status;
     if (this.index === this.states.length - 1) {
       this.onDone(this.states.map(toAnswer));
       return;
     }
+    this.latest = Math.max(this.latest, this.index + 1);
     this.open(this.index + 1);
   }
 
@@ -201,8 +205,9 @@ export class QuestionForm implements Component, Focusable {
     const noteWidth = Math.max(1, width - ROW_PREFIX_WIDTH);
     const prefix = this.rowPrefix(state.options.length);
     if (isOnNote(state)) {
-      note.focused = this.focused;
-      return note.render(noteWidth).map((line) => prefix + line);
+      const field = this.armed === "skip" ? this.skipWarning : note;
+      field.focused = this.focused;
+      return field.render(noteWidth).map((line) => prefix + line);
     }
     const text = noteText(state) ? theme.fg("text", toLine(noteText(state))) : theme.fg("muted", NOTE_PLACEHOLDER);
     return [prefix + truncateToWidth(text, noteWidth)];
@@ -220,14 +225,14 @@ export class QuestionForm implements Component, Focusable {
     if (this.index > 0 && this.canLeave()) {
       hints.push(rawKeyHint("←", "previous"));
     }
-    if (this.index < this.states.length - 1 && isAnswered(state) && this.canLeave()) {
+    if (this.index < this.latest && this.canLeave()) {
       hints.push(rawKeyHint("→", "next"));
     }
     hints.push(keyHint("tui.select.confirm", state.isMulti ? "select" : "submit"));
-    if (state.isMulti && state.picked.size > 0) {
+    if (state.isMulti) {
       hints.push(rawKeyHint("shift+enter", "submit"));
     }
-    hints.push(keyHint("tui.select.cancel", "skip"));
+    hints.push(keyHint("tui.select.cancel", "cancel"));
     return hints.join("  ");
   }
 }
@@ -240,17 +245,13 @@ function noteText({ note }: QuestionState): string {
   return note.getValue().trim();
 }
 
-function isAnswered({ status, picked }: QuestionState): boolean {
-  return status === "skipped" || (status === "submitted" && picked.size > 0);
-}
-
 function marker(state: QuestionState, row: number): string {
   const { isMulti, picked, options } = state;
   if (isMulti) {
     return picked.has(row) ? "[x]" : "[ ]";
   }
   if (picked.has(row)) {
-    return "(•)";
+    return "(*)";
   }
   // A note that goes along with the picked option.
   const isAppended = row === options.length && picked.size > 0 && noteText(state) !== "";
@@ -258,58 +259,54 @@ function marker(state: QuestionState, row: number): string {
 }
 
 function togglePick(state: QuestionState): void {
+  if (isOnNote(state) && !noteText(state)) {
+    return;
+  }
   if (!state.picked.delete(state.row)) {
     state.picked.add(state.row);
   }
-  reopenSkipped(state);
 }
 
 function editNote(state: QuestionState, data: string): void {
   const before = noteText(state);
   state.note.handleInput(data);
   const after = noteText(state);
-  if (after === before) {
+  if (!state.isMulti || after === before) {
     return;
   }
-  if (!after) {
-    state.picked.delete(state.options.length);
-  } else if (state.isMulti) {
+  if (after) {
     state.picked.add(state.options.length);
-  }
-  reopenSkipped(state);
-}
-
-function reopenSkipped(state: QuestionState): void {
-  if (state.status === "skipped") {
-    state.status = "open";
+  } else {
+    state.picked.delete(state.options.length);
   }
 }
 
-function toAnswer(state: QuestionState): Answer | undefined {
-  if (state.status === "skipped") {
-    return undefined;
-  }
-  const hasNote = !state.isMulti || state.picked.has(state.options.length);
+function toAnswer(state: QuestionState): Answer {
+  const hasNote = state.isMulti ? state.picked.has(state.options.length) : state.picked.size > 0;
   return {
     picked: state.options.filter((_, row) => state.picked.has(row)),
     note: (hasNote && noteText(state)) || undefined,
   };
 }
 
-// One entry per question, undefined where the user skipped it.
+// One answer per question, or undefined when the user cancelled.
 export async function askInForm(
   questions: Question[],
   ctx: ExtensionContext,
   signal?: AbortSignal,
-): Promise<(Answer | undefined)[]> {
+): Promise<Answer[] | undefined> {
   signal?.throwIfAborted();
   let close = () => {};
   try {
-    const answers = await ctx.ui.custom<(Answer | undefined)[]>((_tui, theme, _keybindings, done) => {
-      close = () => done([]);
-      signal?.addEventListener("abort", close, { once: true });
-      return new QuestionForm(questions, theme, done);
-    });
+    const answers = await ctx.ui.custom<Answer[] | undefined>(
+      (_tui, theme, _keybindings, done) => {
+        close = () => done(undefined);
+        signal?.addEventListener("abort", close, { once: true });
+        return new QuestionForm(questions, theme, done);
+      },
+      // Pi reports this to the terminal, and Rex marks the tab and the session with it.
+      { blocked: { kind: "question", message: toLine(questions[0].question) } },
+    );
     signal?.throwIfAborted();
     return answers;
   } finally {

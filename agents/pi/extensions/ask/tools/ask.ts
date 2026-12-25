@@ -3,8 +3,9 @@ import { Type } from "typebox";
 
 import { askInDialogs } from "../lib/dialog.ts";
 import { askInForm } from "../lib/form.ts";
-import type { Answer, Question } from "../lib/question.ts";
+import { type Answer, isMultiSelect, type Question } from "../lib/question.ts";
 
+const NONE = "(none of them)";
 const SKIPPED = "(skipped: decide this yourself, and say what you chose)";
 
 export function registerAsk(pi: ExtensionAPI): void {
@@ -30,7 +31,7 @@ export function registerAsk(pi: ExtensionAPI): void {
           select: Type.Unsafe<Question["select"]>({
             type: "string",
             enum: ["single", "multi"],
-            description: "single: the user picks one answer. multi: any number of them, when they do not exclude each other",
+            description: "single: the user picks one answer. multi: any number of them or none, when they do not exclude each other",
           }),
         }),
         { minItems: 1 },
@@ -42,19 +43,23 @@ export function registerAsk(pi: ExtensionAPI): void {
       }
       const askAll = ctx.mode === "tui" ? askInForm : askInDialogs;
       const answers = await askAll(questions, ctx, signal);
-      const text = questions.map(({ question }, i) => `Q: ${question}\n${formatAnswer(answers[i])}`).join("\n\n");
+      // An error, so that a codemode script does not go on as if there were answers.
+      if (!answers) {
+        throw new Error("The user cancelled the questions. Do not decide for them: stop and wait for their next message");
+      }
+      const text = questions.map((question, i) => formatAnswer(question, answers[i])).join("\n\n");
       return { content: [{ type: "text", text }], details: {} };
     },
   });
 }
 
-function formatAnswer(answer: Answer | undefined): string {
-  if (!answer) {
-    return `A: ${SKIPPED}`;
+function formatAnswer(question: Question, { picked, note }: Answer): string {
+  const lines = picked.map((option) => `A: ${option}`);
+  if (note) {
+    lines.push(`Note: ${note}`);
   }
-  const lines = answer.picked.map((option) => `A: ${option}`);
-  if (answer.note) {
-    lines.push(`Note: ${answer.note}`);
+  if (lines.length === 0) {
+    lines.push(`A: ${isMultiSelect(question) ? NONE : SKIPPED}`);
   }
-  return lines.join("\n");
+  return [`Q: ${question.question}`, ...lines].join("\n");
 }

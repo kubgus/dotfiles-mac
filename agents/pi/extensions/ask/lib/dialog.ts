@@ -6,19 +6,21 @@ import { type Answer, isMultiSelect, NOTE_PLACEHOLDER, type Question, toLine } f
 
 const SUBMIT = "Submit";
 
-// One entry per question, undefined where the user skipped it with escape.
+// One answer per question, or undefined when the user cancelled one of them.
 export async function askInDialogs(
   questions: Question[],
   ctx: ExtensionContext,
   signal?: AbortSignal,
-): Promise<(Answer | undefined)[]> {
-  const answers: (Answer | undefined)[] = [];
+): Promise<Answer[] | undefined> {
+  const answers: Answer[] = [];
   for (const [i, question] of questions.entries()) {
     const progress = questions.length > 1 ? `(${i + 1}/${questions.length}) ` : "";
     const title = progress + toLine(question.question);
     const ask = isMultiSelect(question) ? askMulti : askSingle;
-    answers.push(await ask(title, question.options ?? [], ctx, signal));
+    const answer = await ask(title, question.options ?? [], ctx, signal);
     signal?.throwIfAborted();
+    if (!answer) return undefined;
+    answers.push(answer);
   }
   return answers;
 }
@@ -37,7 +39,7 @@ async function askSingle(
     const option = options[rows.indexOf(row)];
     if (option !== undefined) return { picked: [option] };
     const note = (await ctx.ui.input(title, undefined, { signal }))?.trim();
-    if (note) return { picked: [], note };
+    if (note !== undefined) return { picked: [], note };
     // Escape while typing goes back to the options.
     if (options.length === 0) return undefined;
   }
@@ -61,8 +63,8 @@ async function askMulti(
       toggle(picked, index);
     } else if (row === noteRow) {
       note = (await ctx.ui.input(title, undefined, { signal }))?.trim() ?? note;
-    } else if (picked.size > 0 || note) {
-      return { picked: options.filter((_, i) => picked.has(i)), note: note || undefined };
+    } else {
+      return { picked: options.filter((_, i) => picked.has(i)), note };
     }
   }
 }

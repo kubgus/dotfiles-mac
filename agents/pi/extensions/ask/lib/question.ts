@@ -6,7 +6,7 @@ export interface Question {
   select: "single" | "multi";
 }
 
-// At least one of the two is there. A skipped question has no Answer at all.
+// Empty when the user wants none of a multi select, or leaves a single select to the agent.
 export interface Answer {
   picked: string[];
   note?: string;
