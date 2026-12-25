@@ -1,7 +1,3 @@
-# Claude Code only
-
-These add to the global instructions, and the precedence there holds here too.
-
 - **Questions go through AskUserQuestion**, never prose, wherever the tool exists - the
   "ask" in the global instructions included.
 - Cross-session facts go to memory.
