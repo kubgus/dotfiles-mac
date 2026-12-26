@@ -2,6 +2,9 @@
   "lastChangelogVersion": "1.11.0",
   "theme": "system",
   "enableInstallTelemetry": false,
+  "extensions": [
+    "extensions/prompt-queue/index.ts"
+  ],
   "compaction": {
     "enabled": true,
     "modelOverrides": {

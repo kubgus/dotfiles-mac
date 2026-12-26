@@ -3,10 +3,8 @@ import { Type } from "typebox";
 
 import { askInDialogs } from "../lib/dialog.ts";
 import { askInForm } from "../lib/form.ts";
-import { type Answer, ANSWER_SCHEMA, type Question } from "../lib/question.ts";
-
-const NONE = "(none of them)";
-const SKIPPED = "(skipped: decide this yourself, and say what you chose)";
+import { formatDeclined } from "../../shared/queued-prompt.ts";
+import { ANSWER_SCHEMA, formatAnswers, formatQuestions, type Question } from "../lib/question.ts";
 
 export function registerAsk(pi: ExtensionAPI): void {
   pi.registerTool({
@@ -44,32 +42,20 @@ export function registerAsk(pi: ExtensionAPI): void {
     }),
     async execute(_toolCallId, { questions }, signal, _onUpdate, ctx) {
       if (!ctx.hasUI) {
-        throw new Error("Nobody is here to answer. Decide yourself, and say what you chose");
+        throw new Error(
+          "Nobody can answer here. Do not decide this yourself. Write the question in your result, say what depends on it, and end.",
+        );
       }
       const askAll = ctx.mode === "tui" ? askInForm : askInDialogs;
       const answers = await askAll(questions, ctx, signal);
       // An error, so that a codemode script does not go on as if there were answers.
       if (!answers) {
-        throw new Error("The user cancelled the questions. Do not decide for them: stop and wait for their next message");
+        throw new Error(formatDeclined(formatQuestions(questions)));
       }
-      const text = questions.map((question, i) => formatAnswer(question, answers[i])).join("\n\n");
+      // For a model that calls the tool directly. A script gets the answers as they are.
+      const text = formatAnswers(questions, answers);
       const structuredContent = { answers: answers.map((answer, i) => ({ question: questions[i].question, ...answer })) };
       return { content: [{ type: "text", text }], structuredContent, details: {} };
     },
   });
-}
-
-// For a model that calls the tool directly. A script gets the answers as they are.
-function formatAnswer({ question }: Question, { picked, custom, comment, skipped }: Answer): string {
-  const lines = picked.map((option) => `A: ${option}`);
-  if (custom) {
-    lines.push(`Own answer: ${custom}`);
-  }
-  if (comment) {
-    lines.push(`Comment: ${comment}`);
-  }
-  if (lines.length === 0) {
-    lines.push(`A: ${skipped ? SKIPPED : NONE}`);
-  }
-  return [`Q: ${question}`, ...lines].join("\n");
 }

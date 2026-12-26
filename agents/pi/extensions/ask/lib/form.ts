@@ -27,8 +27,17 @@ import {
   truncateToWidth,
 } from "@earendil-works/pi-tui";
 
+import { DECLINED_ANSWER, type QueueOptions } from "../../shared/queued-prompt.ts";
 import { TypingGuard } from "../../shared/typing-guard.ts";
-import { type Answer, isMultiSelect, NOTE_PLACEHOLDER, type Question, toLine } from "./question.ts";
+import {
+  type Answer,
+  formatAnswers,
+  formatQuestions,
+  isMultiSelect,
+  NOTE_PLACEHOLDER,
+  type Question,
+  toLine,
+} from "./question.ts";
 
 const MAX_VISIBLE = 10;
 // The space at the edge, the cursor and the marker, as in " → (*) ".
@@ -339,19 +348,32 @@ export async function askInForm(
 ): Promise<Answer[] | undefined> {
   signal?.throwIfAborted();
   let close = () => {};
+  // The form can outlive the call, and then the signal of the call must not close it.
+  let isCallOpen = true;
+  const queue: QueueOptions<Answer[] | undefined> = {
+    request: formatQuestions(questions),
+    key: JSON.stringify(questions),
+    signal,
+    describe: (answers) =>
+      answers
+        ? { verdict: "answered", text: formatAnswers(questions, answers) }
+        : { verdict: "declined", text: questions.map(({ question }) => `Q: ${question}\n${DECLINED_ANSWER}`).join("\n\n") },
+  };
+  // Pi reports this to the terminal, and Rex marks the tab and the session with it.
+  const blocked = { kind: "question" as const, message: toLine(questions[0].question) };
   try {
     const answers = await ctx.ui.custom<Answer[] | undefined>(
       (_tui, theme, _keybindings, done) => {
         close = () => done(undefined);
-        signal?.addEventListener("abort", close, { once: true });
+        if (isCallOpen) signal?.addEventListener("abort", close, { once: true });
         return new QuestionForm(questions, theme, done);
       },
-      // Pi reports this to the terminal, and Rex marks the tab and the session with it.
-      { blocked: { kind: "question", message: toLine(questions[0].question) } },
+      { blocked, queue } as { blocked: typeof blocked },
     );
     signal?.throwIfAborted();
     return answers;
   } finally {
+    isCallOpen = false;
     signal?.removeEventListener("abort", close);
   }
 }
