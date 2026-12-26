@@ -1,10 +1,16 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { basename } from "node:path";
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import type { Team } from "../lib/team.ts";
 import type { UiCommand } from "../lib/types.ts";
+
+// As pi writes it. pi does so only at the start and when the session gets a name.
+function restoreTitle({ ui, sessionManager }: ExtensionContext): void {
+  ui.setTitle(["π", sessionManager.getSessionName(), basename(sessionManager.getCwd())].filter(Boolean).join(" - "));
+}
 
 // Not spawnSync: the lead and the other members go on while the user is away.
 function runInTerminal(ctx: ExtensionContext, { command, args }: UiCommand, cwd: string): Promise<void> {
@@ -16,6 +22,7 @@ function runInTerminal(ctx: ExtensionContext, { command, args }: UiCommand, cwd:
       .catch((err: Error) => ctx.ui.notify(err.message, "error"))
       .finally(() => {
         tui.start();
+        restoreTitle(ctx);
         tui.requestRender(true);
         done();
       });
