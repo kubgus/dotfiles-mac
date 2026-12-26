@@ -26,7 +26,8 @@ Every tracked file is the real one; `$HOME` links back to it. Each folder with a
   servers load at session start.
 - **Pi extensions**: after a change to one, run
   `node --test agents/pi/tests/*.mjs`. It uses a fake `claude`, so it costs nothing, and does
-  not notice a change in the real one.
+  not notice a change in the real one. The test of the prompt queue starts the installed pi
+  with a scripted model, so run it after an update of pi too.
 - **`agents/shared/mcp.json`** reaches Claude Code only through `./_setup.py claude`.
 - Never name a file `CLAUDE.md` or `AGENTS.md` under `agents/`: a session in this repo
   would load it.
