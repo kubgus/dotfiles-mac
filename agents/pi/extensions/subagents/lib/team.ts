@@ -8,7 +8,7 @@ import { describeContact, introduce, listContacts, NOTHING_TO_REPORT } from "./i
 import { openPi, startPi } from "./pi.ts";
 import { describeTool } from "./tools.ts";
 import type { Ask, Member, MemberSpec, MemberState, Runner, RunnerEvent, UiCommand, Worktree } from "./types.ts";
-import { type RemovedWorktree, removeWorktree } from "./worktree.ts";
+import { describeKept, type RemovedWorktree, removeWorktree } from "./worktree.ts";
 
 const SESSION_EXISTS = /already in use/;
 const MESSAGE_TOOLS = ["SendMessage", "peer_send"];
@@ -39,6 +39,11 @@ function requireNotOpen({ spec, state }: Member): void {
   if (state === "open") {
     throw new Error(`The user has ${spec.name} open in the terminal. Try again once the user is back`);
   }
+}
+
+// Without it, the error would say that the program is missing.
+function requireDirectory({ name, cwd }: MemberSpec): void {
+  if (!existsSync(cwd)) throw new Error(`The directory of ${name} does not exist: ${cwd}`);
 }
 
 /** Runs the UI of a member. onStart gets the process, so that the team can follow its session. */
@@ -80,7 +85,7 @@ export class Team {
     this.host.refresh();
     await this.enqueue(member, async () => {
       try {
-        await this.launch(member, "joined the team");
+        await this.launch(member);
         await this.deliver(member, message);
       } catch (err) {
         await this.halt(member);
@@ -88,6 +93,7 @@ export class Team {
         throw err;
       }
       this.save();
+      this.tellOthers(member, "joined the team");
     });
   }
 
@@ -105,7 +111,8 @@ export class Team {
       }
       this.setState(member, "starting");
       try {
-        await this.launch(member, "is back, at a new address");
+        await this.launch(member);
+        this.tellOthers(member, "is back, at a new address");
       } catch (err) {
         this.setState(member, "failed", (err as Error).message);
         throw err;
@@ -129,18 +136,18 @@ export class Team {
     return this.enqueue(member, async () => {
       requireNotOpen(member);
       const { worktree } = member.spec;
-      const isElsewhere = worktree !== undefined && (await this.isElsewhere(member));
+      const isElsewhere = await this.isElsewhere(member);
       await this.halt(member);
-      const { reason, ignored } = await this.clearWorktree(worktree, isElsewhere);
+      const { kept, ignored } = await this.clearWorktree(worktree, isElsewhere);
       this.drop(member);
-      if (worktree && reason) return `${worktree.path}, on the branch ${worktree.branch}, stays: ${reason}`;
+      if (kept) return kept;
       return ignored.length > 0 ? `Files that git ignores went with its worktree: ${ignored.join(", ")}` : undefined;
     });
   }
 
   private async clearWorktree(worktree: Worktree | undefined, isElsewhere: boolean): Promise<RemovedWorktree> {
-    if (isElsewhere) return { reason: "the user has it open in a terminal", ignored: [] };
-    return worktree ? removeWorktree(worktree) : { ignored: [] };
+    if (!worktree) return { ignored: [] };
+    return isElsewhere ? { kept: describeKept(worktree, "the user has it open in a terminal"), ignored: [] } : removeWorktree(worktree);
   }
 
   /**
@@ -154,6 +161,7 @@ export class Team {
     await this.enqueue(member, async () => {
       if (await this.isElsewhere(member)) throw new Error(`${name} is open in another terminal already`);
       if (spec.pending !== undefined) throw new Error(`${name} has not begun yet, so there is nothing to open`);
+      requireDirectory(spec);
       if (member.isInTurn) {
         interrupted = ` That interrupted ${name} (${member.activity}), and the work does not go on by itself.`;
       }
@@ -174,6 +182,13 @@ export class Team {
         `Team news, from pi: the user opened ${name} in the terminal, may have written to it there, and is back.${interrupted}`,
       );
     }
+  }
+
+  /** Once all that was asked of it so far is done, such as its start. */
+  async whenReady(name: string): Promise<Member> {
+    const member = this.find(name);
+    await member.queue;
+    return member;
   }
 
   async shutdown(): Promise<void> {
@@ -240,13 +255,12 @@ export class Team {
     if (spec.model && LOCAL_PROVIDERS.includes(spec.model.split("/")[0])) {
       throw new Error(`${spec.name} runs on ${spec.model}, and local models are not for the background`);
     }
-    // Without it, the error would say that the program is missing.
-    if (!existsSync(spec.cwd)) throw new Error(`The directory of ${spec.name} does not exist: ${spec.cwd}`);
+    requireDirectory(spec);
     const options = { intro: introduce(spec, this.contactsFor(member), false), isResume: spec.pending === undefined };
     return spec.provider === "pi" ? startPi(spec, options, emit) : startClaude(spec, options, emit);
   }
 
-  private async launch(member: Member, news: string): Promise<void> {
+  private async launch(member: Member): Promise<void> {
     const { spec } = member;
     // Two processes must not write to one session, so one that is open stays where it is.
     const peer = await findOpen(spec.sessionId);
@@ -268,7 +282,8 @@ export class Team {
       // The lead ended just as the first turn began, and could not note it any more.
       if (spec.pending !== undefined && SESSION_EXISTS.test((err as Error).message)) {
         this.onBegun(member);
-        await this.launch(member, news);
+        this.setState(member, "starting");
+        await this.launch(member);
         return;
       }
       throw err;
@@ -276,11 +291,13 @@ export class Team {
     // A session that goes on gets it in full: addresses changed, it may have moved between a
     // terminal and the background, and Claude Code keeps the first system prompt of a session.
     if (spec.pending === undefined) member.notices = [introduce(spec, this.contactsFor(member), member.isAttached)];
-    this.tellOthers(member, `Team news: ${spec.name} ${news}:\n${describeContact(spec, member.address)}`);
   }
 
   // Only a working member hears at once: news alone is not worth waking an idle one.
-  private tellOthers(member: Member, news: string): void {
+  private tellOthers(member: Member, whatHappened: string): void {
+    const { spec, address } = member;
+    if (!address) return;
+    const news = `Team news: ${spec.name} ${whatHappened}:\n${describeContact(spec, address)}`;
     for (const other of this.members) {
       if (other === member || !other.runner) continue;
       if (other.state === "working" && !other.isAttached) {

@@ -42,7 +42,10 @@ export function registerAdopt(pi: ExtensionAPI, getCurrent: () => { team: Team; 
       }
       const provider = id.startsWith("pi-") ? "pi" : "claude";
       await team.add({ ...params, cwd, provider, model, access: "write", sessionId }, message);
-      return { content: [{ type: "text", text: `${params.name} joined the team. Its answer arrives as a message` }], details: {} };
+      const how = team.find(params.name).isAttached
+        ? "Its answer arrives as a message"
+        : "Its terminal was closed meanwhile, so it works in the background and reports";
+      return { content: [{ type: "text", text: `${params.name} joined the team. ${how}` }], details: {} };
     },
   });
 }

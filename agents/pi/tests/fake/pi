@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Speaks the part of pi's RPC mode that the subagents use. A message that ends with NEWS is
 // answered twice in one run, as pi does when something arrives while the run ends. SILENT has
-// nothing to report, and DIE ends the process.
+// nothing to report, ERROR fails after an answer, and DIE ends the process.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -23,6 +23,7 @@ process.stdin.setEncoding("utf8").on("data", (chunk) => {
     write({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "let me look" }, { type: "toolCall" }], stopReason: "toolUse" } });
     say(message.endsWith("SILENT") ? "NOTHING TO REPORT" : "the answer");
     if (message.endsWith("NEWS")) say("NOTHING TO REPORT");
+    if (message.endsWith("ERROR")) write({ type: "message_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage: "overloaded" } });
     write({ type: "agent_settled", aborted: false });
   }
 });

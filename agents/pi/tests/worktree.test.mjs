@@ -44,7 +44,7 @@ test("removed once its branch is merged", async () => {
   const repo = makeRepo();
   const { worktree } = await createWorktree(repo, "Ana");
   commitIn(worktree.path);
-  assert.match((await removeWorktree(worktree)).reason, /not merged/);
+  assert.match((await removeWorktree(worktree)).kept, /not merged/);
   git(repo, "merge", "-q", worktree.branch);
   assert.deepEqual(await removeWorktree(worktree), { ignored: [] });
 });
@@ -63,7 +63,7 @@ test("merged is enough, also if an upstream is behind", async () => {
 test("changes that are not committed stay", async () => {
   const { worktree } = await createWorktree(makeRepo(), "Ana");
   writeFileSync(join(worktree.path, "x.txt"), "x");
-  assert.match((await removeWorktree(worktree)).reason, /not committed/);
+  assert.match((await removeWorktree(worktree)).kept, /not committed/);
   assert.ok(existsSync(worktree.path));
 });
 
@@ -84,7 +84,7 @@ test("commits on a detached HEAD or another branch stay", async () => {
     const { worktree } = await createWorktree(makeRepo(), "Ana");
     git(worktree.path, "checkout", "-q", ...args);
     commitIn(worktree.path);
-    assert.match((await removeWorktree(worktree)).reason, /not merged/);
+    assert.match((await removeWorktree(worktree)).kept, /not merged/);
     assert.ok(existsSync(worktree.path));
   }
 });
@@ -94,7 +94,7 @@ test("a directory that is gone: the branch goes only if it is merged", async () 
   const lost = (await createWorktree(repo, "Ana")).worktree;
   commitIn(lost.path);
   rmSync(lost.path, { recursive: true });
-  assert.match((await removeWorktree(lost)).reason, /directory is gone, but team\/ana-.* has commits/);
+  assert.match((await removeWorktree(lost)).kept, /^The branch team\/ana-.* stays: its directory is gone, but it has commits/);
   const empty = (await createWorktree(repo, "Ben")).worktree;
   rmSync(empty.path, { recursive: true });
   assert.deepEqual(await removeWorktree(empty), { ignored: [] });
@@ -108,5 +108,5 @@ test("a renamed branch and a repository that is gone do not throw", async () => 
   assert.deepEqual(await removeWorktree(worktree), { ignored: [] });
   const other = (await createWorktree(repo, "Ben")).worktree;
   rmSync(repo, { recursive: true });
-  assert.match((await removeWorktree(other)).reason, /git .* failed/);
+  assert.match((await removeWorktree(other)).kept, /git .* failed/);
 });

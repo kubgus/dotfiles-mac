@@ -53,7 +53,7 @@ async function findReasonToKeep(worktree: Worktree): Promise<string | undefined>
   const { repo, path, branch } = worktree;
   const isBranchUnmerged = (await hasBranch(worktree)) && (await countUnmerged(worktree, repo, branch)) > 0;
   if (!existsSync(path)) {
-    return isBranchUnmerged ? `the directory is gone, but ${branch} has commits that are not merged` : undefined;
+    return isBranchUnmerged ? "its directory is gone, but it has commits that are not merged" : undefined;
   }
   if (await git(path, "status", "--porcelain")) return "it has changes that are not committed";
   // The member can have committed on another branch, or on none.
@@ -67,10 +67,15 @@ async function listIgnored({ path }: Worktree): Promise<string[]> {
   return status.split("\n").flatMap((line) => (line.startsWith("!! ") ? [line.slice(3)] : []));
 }
 
+/** What stays can be the branch alone: the directory may be gone already. */
+export function describeKept({ path, branch }: Worktree, reason: string): string {
+  return existsSync(path) ? `${path}, on the branch ${branch}, stays: ${reason}` : `The branch ${branch} stays: ${reason}`;
+}
+
 export interface RemovedWorktree {
-  /** Why it had to stay, if it did. */
-  reason?: string;
-  /** What git does not track and does not warn about, such as an .env. Gone if there is no reason. */
+  /** What had to stay and why, if something did. */
+  kept?: string;
+  /** What git does not track and does not warn about, such as an .env. Gone if nothing was kept. */
   ignored: string[];
 }
 
@@ -79,7 +84,7 @@ export async function removeWorktree(worktree: Worktree): Promise<RemovedWorktre
   try {
     const reason = await findReasonToKeep(worktree);
     const ignored = await listIgnored(worktree);
-    if (reason) return { reason, ignored };
+    if (reason) return { kept: describeKept(worktree, reason), ignored };
     if (existsSync(path)) await git(repo, "worktree", "remove", path);
     await git(repo, "worktree", "prune");
     // Not -d: that also compares with an upstream, and what matters was just checked.
@@ -87,6 +92,6 @@ export async function removeWorktree(worktree: Worktree): Promise<RemovedWorktre
     return { ignored };
   } catch (err) {
     // The repository can be gone, or the worktree can hold submodules. The member leaves anyway.
-    return { reason: (err as Error).message, ignored: [] };
+    return { kept: describeKept(worktree, (err as Error).message), ignored: [] };
   }
 }

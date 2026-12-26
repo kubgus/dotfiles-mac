@@ -122,6 +122,13 @@ test("the answer of a pi member survives what arrives while its run ends", async
   assert.doesNotMatch(log.reports[0], /let me look|NOTHING/);
 });
 
+test("an answer before an error is passed on with it", async () => {
+  const { team, log } = makeTeam();
+  await add(team, "Eva", "x ERROR", PI);
+  await until(() => log.reports.length === 1, "the news");
+  assert.match(log.reports[0], /its turn failed: overloaded[^]*the answer/);
+});
+
 test("the lead hears when what it asked for ends in silence", async () => {
   const { team, log } = makeTeam();
   await add(team, "Eva", "x SILENT", PI);
@@ -134,6 +141,31 @@ test("the reason of an end holds no mere warning", async () => {
   await add(team, "Eva", "x DIE", PI);
   await until(() => log.reports.length === 1, "the news");
   assert.match(log.reports[0], /pi ended with code 5\. A message/);
+});
+
+test("one that cannot be resumed either fails once", async () => {
+  const { team, log } = makeTeam();
+  const sessionId = randomUUID();
+  writeFileSync(join(home, "claude", `${sessionId}.jsonl`), "");
+  writeFileSync(join(home, "claude", `${sessionId}.jsonl.broken`), "");
+  await assert.rejects(add(team, "Ana", "x", { sessionId }), /transcript is broken/);
+  await sleep(300);
+  assert.deepEqual(log.reports, []);
+  assert.deepEqual(team.members, []);
+});
+
+test("opening waits for the start, and names a directory that is gone", async () => {
+  const { team, log } = makeTeam();
+  const cwd = join(home, "gone");
+  mkdirSync(cwd);
+  await add(team, "Ana", "hello", { cwd });
+  await until(() => log.reports.length === 1, "the report");
+  await team.stop("Ana");
+  void team.send("Ana", "x SLOW");
+  assert.equal((await team.whenReady("Ana")).isInTurn, true);
+  await team.stop("Ana");
+  rmSync(cwd, { recursive: true });
+  await assert.rejects(team.open("Ana", async () => {}), /does not exist: .*gone/);
 });
 
 test("dismissing twice, or while it starts, leaves the others alone", async () => {

@@ -19,6 +19,7 @@ const fail = (text) => {
   process.stderr.write(text);
   process.exit(1);
 };
+if (isResume && existsSync(`${transcript}.broken`)) fail("the transcript is broken");
 if (isResume && !existsSync(transcript)) fail(`No conversation found with session ID: ${sessionId}`);
 if (!isResume && existsSync(transcript)) fail(`Session ID ${sessionId} is already in use`);
 

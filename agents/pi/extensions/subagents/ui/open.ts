@@ -50,10 +50,12 @@ export async function openMember(ctx: ExtensionContext, team: Team, dialogs: Dia
     ctx.ui.notify("There is no team yet", "info");
     return;
   }
-  const chosen = name ?? (await chooseMember(ctx, names));
+  const chosen = name ?? (await dialogs.runAlone(() => chooseMember(ctx, names)));
   if (!chosen) return;
   try {
-    if (team.find(chosen).isInTurn && !(await confirmInterrupt(dialogs, chosen))) return;
+    // Not in the queue of the dialogs: a start can take a while, and others may ask meanwhile.
+    const { isInTurn } = await team.whenReady(chosen);
+    if (isInTurn && !(await confirmInterrupt(dialogs, chosen))) return;
     await dialogs.runAlone(() => team.open(chosen, (ui, cwd, onStart) => runInTerminal(ctx, ui, cwd, onStart)));
   } catch (err) {
     ctx.ui.notify((err as Error).message, "error");

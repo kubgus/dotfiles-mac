@@ -8,7 +8,7 @@ import { waitForAddress } from "./address.ts";
 import { NOTHING_TO_REPORT } from "./intro.ts";
 import { startJsonl } from "./jsonl-process.ts";
 import { toText } from "./tools.ts";
-import type { Ask, Emit, LaunchOptions, Runner, MemberSpec, UiCommand } from "./types.ts";
+import type { Ask, Emit, LaunchOptions, MemberSpec, Runner, RunnerEvent, UiCommand } from "./types.ts";
 
 // ask would need a form that RPC mode cannot show, and a team has one lead.
 const NEVER = ["ask", "subagent_*"];
@@ -45,6 +45,12 @@ interface PiRecord {
 
 function joinReplies(replies: string[]): string {
   return replies.filter((reply) => reply !== NOTHING_TO_REPORT).join("\n\n");
+}
+
+function toIdle(answer: string, error?: string): RunnerEvent {
+  if (!error) return { type: "idle", outcome: "done", text: answer };
+  const text = answer ? `${error}\n\nBefore that, the member wrote:\n${answer}` : error;
+  return { type: "idle", outcome: "failed", text };
 }
 
 function argvFor(spec: MemberSpec, intro: string): string[] {
@@ -188,7 +194,7 @@ export function startPi(spec: MemberSpec, { intro }: LaunchOptions, emit: Emit):
           setCompacting(true);
           child.write({ type: "compact" });
         }
-        emit({ type: "idle", outcome: error ? "failed" : "done", text: error ?? joinReplies(replies) });
+        emit(toIdle(joinReplies(replies), error));
         replies = [];
         break;
       case "response":
