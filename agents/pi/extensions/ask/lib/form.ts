@@ -273,8 +273,9 @@ function marker(state: QuestionState, row: number, isPicked: boolean): string {
   if (isPicked) {
     return "(*)";
   }
-  // A note that goes along with the picked option.
-  const isAppended = row === options.length && picked.size > 0 && noteText(state) !== "";
+  // A note that goes along with the picked option, or with the one that enter would pick.
+  const hasOption = picked.size > 0 || !isOnNote(state);
+  const isAppended = row === options.length && hasOption && noteText(state) !== "";
   return isAppended ? "(+)" : "( )";
 }
 
