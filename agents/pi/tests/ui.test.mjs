@@ -7,7 +7,7 @@ const { initTheme } = await import("@earendil-works/pi-coding-agent");
 const { visibleWidth } = await import("@earendil-works/pi-tui");
 initTheme("dark");
 const theme = { fg: (_color, text) => text, bold: (text) => text };
-const { DIALOG_GUARD_MS } = await load("subagents/config.ts");
+const { DIALOG_GUARD_MS } = await load("shared/typing-guard.ts");
 const { Dialogs } = await load("subagents/ui/dialogs.ts");
 
 const KEYS = { "tui.select.up": "\x1b[A", "tui.select.down": "\x1b[B", "tui.select.confirm": "\r", "tui.select.cancel": "\x1b" };
@@ -111,6 +111,94 @@ test("a question waits until the terminal is free, and its guard starts then", a
   await pause();
   screen.shown.handleInput(ENTER);
   assert.deepEqual(await answer, { option: "Allow" });
+});
+
+test("a dialog that comes back from under another one is guarded again", async () => {
+  const { screen, answer } = await open("command: rm x");
+  screen.shown.render(80);
+  await pause();
+  // What pi does when the dialog on top closes.
+  screen.shown.invalidate();
+  screen.shown.handleInput(ENTER);
+  assert.ok(screen.shown, "still open");
+  await pause();
+  screen.shown.handleInput(ENTER);
+  assert.deepEqual(await answer, { option: "Allow" });
+});
+
+const { confirmFetch } = await load("web-search/lib/confirm.ts");
+const LONG_URL = `https://a.example/${"x".repeat(300)}?d=secret`;
+function openFetch(signal) {
+  const screen = makeDialogs();
+  return { screen, answer: confirmFetch(LONG_URL, { ...screen.ctx, hasUI: true }, signal) };
+}
+
+test("the whole URL is on the screen before a fetch is allowed", async () => {
+  const { screen, answer } = openFetch();
+  const text = screen.shown.render(80).map((line) => line.trim()).join("");
+  assert.ok(text.includes(LONG_URL), text);
+  await pause();
+  screen.shown.handleInput(ENTER);
+  assert.equal(await answer, "url");
+});
+
+test("typing does not allow a fetch, and least of all the whole host", async () => {
+  const { screen, answer } = openFetch();
+  screen.shown.render(80);
+  await pause();
+  for (const key of ["o", "k", ENTER]) screen.shown.handleInput(key);
+  assert.ok(screen.shown, "still open");
+  await pause();
+  screen.shown.handleInput(KEYS["tui.select.up"]);
+  screen.shown.handleInput(ENTER);
+  assert.equal(await answer, "host");
+});
+
+test("a fetch that was cancelled leaves no approval", async () => {
+  const cancelling = new AbortController();
+  const { screen, answer } = openFetch(cancelling.signal);
+  cancelling.abort();
+  await assert.rejects(answer, { name: "AbortError" });
+  assert.equal(screen.shown, undefined);
+});
+
+test("a browser start asks again after a cancelled call, and shows no control characters", async () => {
+  const handlers = {};
+  const { default: confirmBrowser } = await load("browser-confirm/index.ts");
+  confirmBrowser({ on: (name, act) => (handlers[name] = act) });
+  const screen = makeDialogs();
+  const call = (signal) =>
+    handlers.tool_call(
+      { toolName: "mcp__playwright__browser_navigate", input: { url: "https://a.example/\u001b]52;c;eA==\u0007" } },
+      { ...screen.ctx, hasUI: true, signal },
+    );
+  const cancelling = new AbortController();
+  const first = call(cancelling.signal);
+  while (!screen.shown) await sleep(5);
+  assert.doesNotMatch(screen.shown.render(80).join(""), /[\u001b\u0007]\]52|\u0007/);
+  cancelling.abort();
+  assert.equal((await first).block, true);
+  const second = call();
+  while (!screen.shown) await sleep(5);
+  await pause();
+  screen.shown.handleInput(ENTER);
+  assert.equal(await second, undefined);
+});
+
+const { QuestionForm } = await load("ask/lib/form.ts");
+test("the ask form takes no key before the first pause, also when it comes back", async () => {
+  let answers;
+  const form = new QuestionForm([{ question: "Delete it?", options: ["Delete", "Keep"], select: "single" }], theme, (done) => (answers = done));
+  for (const key of ["f", "i", "x", ENTER]) form.handleInput(key);
+  assert.equal(answers, undefined);
+  await pause();
+  form.handleInput(KEYS["tui.select.down"]);
+  form.invalidate();
+  form.handleInput(ENTER);
+  assert.equal(answers, undefined);
+  await pause();
+  form.handleInput(ENTER);
+  assert.deepEqual(answers, [{ picked: ["Keep"] }]);
 });
 
 test("a question that is taken back closes, open or not", async () => {

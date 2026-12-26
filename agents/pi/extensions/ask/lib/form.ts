@@ -7,6 +7,8 @@
 // arrow, and erasing a note that is the whole answer stops both until a new one is submitted.
 // A note typed on a skipped question replaces the skip. In a note, left and right move the
 // text cursor, and change the question only from the end of the text they point at.
+//
+// The form can open while the user types a message. Until the first pause, no key counts.
 import {
   DynamicBorder,
   type ExtensionContext,
@@ -25,6 +27,7 @@ import {
   truncateToWidth,
 } from "@earendil-works/pi-tui";
 
+import { TypingGuard } from "../../shared/typing-guard.ts";
 import { type Answer, isMultiSelect, NOTE_PLACEHOLDER, type Question, toLine } from "./question.ts";
 
 const MAX_VISIBLE = 10;
@@ -49,6 +52,8 @@ export class QuestionForm implements Component, Focusable {
   private readonly onDone: (answers: Answer[] | undefined) => void;
   private readonly border = new DynamicBorder();
   private readonly skipWarning: Input;
+  private readonly guard = new TypingGuard();
+  private isReady = false;
   private index = 0;
   // The first question without an answer.
   private latest = 0;
@@ -78,9 +83,18 @@ export class QuestionForm implements Component, Focusable {
     }));
   }
 
-  invalidate(): void {}
+  /** pi also calls it when a dialog that covered this one has closed. */
+  invalidate(): void {
+    this.guard.restart();
+    this.isReady = false;
+  }
 
   handleInput(data: string): void {
+    this.isReady ||= !this.guard.isActive;
+    if (!this.isReady) {
+      this.guard.restart();
+      return;
+    }
     const kb = getKeybindings();
     const { state } = this;
     const { armed } = this;

@@ -31,8 +31,8 @@ export function registerAdopt(pi: ExtensionAPI, getCurrent: () => { team: Team; 
       if (!sessionId) throw new Error(`${id} is not saved, so it has no session to adopt`);
       team.requireNew({ name: params.name, sessionId });
       const question = {
-        title: `Pull ${name ?? "unnamed"} (${id}, ${cwd}) into the team as ${params.name}?`,
-        detail: message,
+        title: `Pull a session into the team as ${params.name}?`,
+        detail: `session: ${name ?? "unnamed"}\nid: ${id}\ndirectory: ${cwd}\n\nIt gets this message:\n${message}`,
         options: [YES, NO],
         safeOption: NO,
       };

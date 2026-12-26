@@ -1,3 +1,5 @@
+import type { Question } from "../../shared/question-dialog.ts";
+
 export type ProviderId = "claude" | "pi";
 export type Access = "read" | "write";
 
@@ -30,16 +32,6 @@ export interface Worktree {
 }
 
 export type MemberState = "starting" | "working" | "asking" | "idle" | "open" | "stopped" | "failed";
-
-export interface Question {
-  title: string;
-  detail: string;
-  options: string[];
-  /** The option that takes a reason from the user, if there is one. */
-  reasonOption?: string;
-  /** The option that changes nothing. */
-  safeOption?: string;
-}
 
 /** Something only the user can answer. */
 export interface Ask extends Question {

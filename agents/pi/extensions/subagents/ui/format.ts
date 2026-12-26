@@ -1,6 +1,6 @@
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 
-import { cleanText, toLine } from "../../peers/lib/text.ts";
+import { toLine } from "../../peers/lib/text.ts";
 import { CONTEXT_HIGH_PERCENT, CONTEXT_WARN_PERCENT } from "../config.ts";
 import { getContextPercent } from "../lib/team.ts";
 import type { Member, MemberSpec, MemberState } from "../lib/types.ts";
@@ -14,10 +14,6 @@ export const STATE_LOOK: Record<MemberState, { icon: string; label: string; colo
   stopped: { icon: "-", label: "stopped", color: "dim" },
   failed: { icon: "x", label: "failed", color: "error" },
 };
-
-export function toLines(text: string): string[] {
-  return cleanText(text).replaceAll("\t", "  ").split("\n");
-}
 
 export function formatAge(since: number): string {
   const seconds = Math.floor((Date.now() - since) / 1000);

@@ -92,11 +92,13 @@ export function startPi(spec: MemberSpec, { intro }: LaunchOptions, emit: Emit):
 
   function toAsk(id: string, record: PiRecord): Ask {
     const isConfirm = record.method === "confirm";
+    // A select has only a title, and what it asks about can be on the lines after the first.
+    const [title, ...rest] = (record.title ?? "Question").split("\n");
     const respond = (response: object) => child.write({ type: "extension_ui_response", id, ...response });
     return {
       id,
-      title: record.title ?? "Question",
-      detail: typeof record.message === "string" ? record.message : "",
+      title,
+      detail: [...rest, ...(typeof record.message === "string" ? [record.message] : [])].join("\n"),
       options: isConfirm ? [YES, NO] : (record.options ?? []),
       safeOption: isConfirm ? NO : record.options?.at(-1),
       answer: (option) => {

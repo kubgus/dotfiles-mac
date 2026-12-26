@@ -29,7 +29,7 @@ export function registerWebFetch(pi: ExtensionAPI, knownUrls: Set<string>): void
       }
       const { hostname } = new URL(href);
       if (!knownUrls.has(href) && !allowedHosts.has(hostname)) {
-        if ((await confirmFetch(href, ctx)) === "host") {
+        if ((await confirmFetch(href, ctx, signal)) === "host") {
           allowedHosts.add(hostname);
         } else {
           knownUrls.add(href);

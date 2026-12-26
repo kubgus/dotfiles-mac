@@ -135,6 +135,14 @@ test("the lead hears when what it asked for ends in silence", async () => {
   assert.match(log.reports[0], /Eva has finished, with nothing to report/);
 });
 
+test("what a pi member asks about is not cut with the title", async () => {
+  const { team, log } = makeTeam();
+  await add(team, "Eva", "x SELECT", PI);
+  await until(() => log.asks.length === 1, "the question");
+  const { title, detail, safeOption } = log.asks[0];
+  assert.deepEqual({ title, detail, safeOption }, { title: "Fetch it?", detail: "https://a.example/?d=secret", safeOption: "No" });
+});
+
 test("the reason of an end holds no mere warning", async () => {
   const { team, log } = makeTeam();
   await add(team, "Eva", "x DIE", PI);
