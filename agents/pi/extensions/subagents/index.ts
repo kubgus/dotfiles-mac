@@ -12,8 +12,8 @@
 // Claude Code keeps the user's permission mode, and what it has to ask appears here as a
 // dialog; pi asks before nothing, so the lead is told to use it for reading, where it gets
 // no bash. Claude Code without a terminal does not ask whether it may trust a directory.
-// What members write is untrusted too: reports say who wrote them, and the panel strips
-// control characters.
+// What members write is untrusted too: reports say who wrote them, and control characters
+// are replaced before anything reaches the screen.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { type Contact, CONTACTS_EVENT } from "../peers/lib/contacts.ts";

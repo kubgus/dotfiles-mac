@@ -22,7 +22,6 @@ function makeTeam(specs = []) {
       log.asks.push(ask);
       return () => (log.cancelled += 1);
     },
-    cancelAsk: () => (log.cancelled += 1),
     save: (members) => log.saved.push(structuredClone(members)),
     refresh: () => {},
   };

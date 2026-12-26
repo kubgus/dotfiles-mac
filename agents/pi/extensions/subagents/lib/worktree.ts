@@ -56,7 +56,8 @@ async function findReasonToKeep(worktree: Worktree): Promise<string | undefined>
     return isBranchUnmerged ? "its directory is gone, but it has commits that are not merged" : undefined;
   }
   if (await git(path, "status", "--porcelain")) return "it has changes that are not committed";
-  // The member can have committed on another branch, or on none.
+  // The member can have committed on another branch, or on none. What it committed on none and then
+  // left is not noticed: the reflog has it, but also every amended commit (accepted on 2026-12-26).
   const isHeadUnmerged = (await countUnmerged(worktree, path, "HEAD")) > 0;
   return isBranchUnmerged || isHeadUnmerged ? "it has commits that are not merged" : undefined;
 }

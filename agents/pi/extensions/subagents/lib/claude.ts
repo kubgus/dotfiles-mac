@@ -3,8 +3,8 @@
 // permission requests and the answers, and the Agent SDK uses them behind
 // "--permission-prompt-tool stdio". Tried with version 2.1.358 on 2026-12-26.
 import { listClaudeSessions } from "../../peers/lib/claude.ts";
-import { waitForAddress } from "./address.ts";
 import { MAX_CONTEXT_TOKENS } from "../config.ts";
+import { waitForAddress } from "./address.ts";
 import { startJsonl } from "./jsonl-process.ts";
 import { describeTool } from "./tools.ts";
 import type { Ask, Emit, LaunchOptions, Runner, MemberSpec, UiCommand } from "./types.ts";
