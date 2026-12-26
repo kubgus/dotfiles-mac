@@ -1,9 +1,7 @@
--- A travel session: nosleep keeps the Mac awake in a bag, musicremote lets the
--- phone drive Music. Each runs in its own tab as typed input to a shell, so
--- Ctrl-C leaves a prompt to start it again.
+-- A travel session: nosleep keeps the Mac awake in a bag. It runs as typed input
+-- to a shell, so Ctrl-C leaves a prompt to start it again.
 --
--- There is only ever one: both programs hold machine-wide state (sleep, a port),
--- so a second press selects the session that is already open.
+-- There is only ever one: nosleep holds machine-wide state (sleep), so a second press selects the session that is already open.
 
 local LABEL = "travel"
 
@@ -31,11 +29,9 @@ rex.action{
       end
     end
 
-    -- The last tab opens active: nosleep asks for a password at once.
     local created, create_err = rex.call("session.create", {
       label = LABEL,
       initial_windows = {
-        shell_tab("musicremote", "musicremote"),
         shell_tab("nosleep", "nosleep"),
       },
     })

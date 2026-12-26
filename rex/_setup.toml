@@ -7,8 +7,8 @@ manual = [
 ]
 
 [needs]
-# The folders are what cmd+o opens. Its travel session also starts nosleep and musicremote,
-# which stay optional.
+# The folders are what cmd+o opens. Its travel session also starts nosleep,
+# which stays optional.
 paths = ["/Applications/Rex.app", "~/Documents/Workspaces", "~/Documents/Code", "~/Dotfiles"]
 
 [link]

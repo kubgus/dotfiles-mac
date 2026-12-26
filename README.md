@@ -47,7 +47,7 @@ has.
   subagents start it too, without its MCP servers and output style, on the same account.
 - **`~/.zprofile.d/`** is where a scope adds to the shell: `shell/zprofile` loads each
   `profile.zsh` that a scope links there.
-- **Rex** starts `nosleep` and `musicremote` in its travel session, if they are set up.
+- **Rex** starts `nosleep` in its travel session, if it is set up.
 
 ## What Claude Code and Pi get
 
