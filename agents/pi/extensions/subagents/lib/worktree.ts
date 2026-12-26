@@ -69,7 +69,8 @@ export async function removeWorktree(worktree: Worktree): Promise<string | undef
     if (reason) return reason;
     if (existsSync(path)) await git(repo, "worktree", "remove", path);
     await git(repo, "worktree", "prune");
-    if (await hasBranch(worktree)) await git(repo, "branch", "--quiet", "-d", branch);
+    // Not -d: that also compares with an upstream, and what matters was just checked.
+    if (await hasBranch(worktree)) await git(repo, "branch", "--quiet", "-D", branch);
     return undefined;
   } catch (err) {
     // The repository can be gone, or the worktree can hold submodules. The member leaves anyway.

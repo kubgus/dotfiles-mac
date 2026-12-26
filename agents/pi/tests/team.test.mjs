@@ -94,6 +94,24 @@ test("a member that was stopped before it began still gets its task", async () =
   assert.match(transcriptOf(team.find("Ana")), /the task/);
 });
 
+test("what is sent before the first turn is not lost", async () => {
+  const { team, log } = makeTeam();
+  const adding = add(team, "Ana", "the task");
+  await Promise.all([adding, team.send("Ana", "and this"), team.stop("Ana")]);
+  await team.send("Ana", "go on");
+  await until(() => /go on/.test(log.reports.at(-1) ?? ""), "the last report");
+  assert.match(transcriptOf(team.find("Ana")), /the task[^]*and this[^]*go on/);
+});
+
+test("a session that began unnoticed is resumed", async () => {
+  const { team, log } = makeTeam();
+  const sessionId = randomUUID();
+  writeFileSync(join(home, "claude", `${sessionId}.jsonl`), "");
+  await add(team, "Ana", "the task", { sessionId });
+  await until(() => log.reports.length === 1, "the report");
+  assert.equal(team.find("Ana").spec.pending, undefined);
+});
+
 test("dismissing twice, or while it starts, leaves the others alone", async () => {
   const { team, log } = makeTeam();
   await add(team, "Ana");
@@ -142,6 +160,21 @@ test("one that dies is reported once, and comes back", async () => {
   assert.equal(team.find("Ana").state, "failed");
   await team.send("Ana", "hello again");
   await until(() => log.reports.length === 2, "the report");
+});
+
+test("its death is noticed although a grandchild holds the output", async () => {
+  const { team, log } = makeTeam();
+  await add(team, "Ana", "x ORPHAN");
+  await until(() => log.reports.length === 1, "the news", 2000);
+  assert.match(log.reports[0], /code 4/);
+});
+
+test("a dismissal that the end of the lead overtakes is saved", async () => {
+  const { team, log } = makeTeam();
+  await add(team, "Ana");
+  await add(team, "Ben");
+  await Promise.all([team.dismiss("Ana"), team.shutdown()]);
+  assert.deepEqual(log.saved.at(-1).map((m) => m.name), ["Ben"]);
 });
 
 test("a directory that does not exist is named, and nothing else is said", async () => {

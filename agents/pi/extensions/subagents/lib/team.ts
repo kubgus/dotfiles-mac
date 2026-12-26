@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 
-import { ATTACHED_POLL_MS, CONTEXT_WARN_PERCENT, LOCAL_PROVIDERS, MAX_ACTIVITY_CHARS, MAX_REPORT_CHARS } from "../config.ts";
 import { listSessions } from "../../peers/lib/sessions.ts";
+import { CONTEXT_WARN_PERCENT, LOCAL_PROVIDERS, MAX_ACTIVITY_CHARS, MAX_REPORT_CHARS, OPEN_POLL_MS } from "../config.ts";
 import { attach, findOpen, follow } from "./attached.ts";
 import { openClaude, startClaude } from "./claude.ts";
 import { describeContact, introduce, listContacts, NOTHING_TO_REPORT } from "./intro.ts";
@@ -10,6 +10,7 @@ import { describeTool } from "./tools.ts";
 import type { Ask, Member, MemberSpec, MemberState, Runner, RunnerEvent, UiCommand } from "./types.ts";
 import { removeWorktree } from "./worktree.ts";
 
+const SESSION_EXISTS = /already in use/;
 const MESSAGE_TOOLS = ["SendMessage", "peer_send"];
 
 export interface TeamHost {
@@ -46,6 +47,8 @@ export type RunUi = (ui: UiCommand, cwd: string, onStart: (pid: number) => void)
 export class Team {
   readonly members: Member[];
   messageCount = 0;
+  private isClosing = false;
+  /** After that, the session belongs to another instance. */
   private isClosed = false;
   private readonly host: TeamHost;
 
@@ -89,11 +92,13 @@ export class Team {
     const member = this.find(name);
     return this.enqueue(member, async () => {
       requireNotOpen(member);
+      const { pending } = member.spec;
+      const task = pending === undefined ? text : `${pending}\n\n${text}`;
+      if (pending !== undefined) member.spec.pending = task;
       if (member.runner) {
         await this.deliver(member, text);
         return false;
       }
-      const { pending } = member.spec;
       this.setState(member, "starting");
       try {
         await this.launch(member, "is back, at a new address");
@@ -101,7 +106,7 @@ export class Team {
         this.setState(member, "failed", (err as Error).message);
         throw err;
       }
-      await this.deliver(member, pending ? `${pending}\n\n${text}` : text);
+      await this.deliver(member, task);
       return true;
     });
   }
@@ -150,7 +155,7 @@ export class Team {
     let timer: NodeJS.Timeout | undefined;
     try {
       await run(ui, spec.cwd, (pid) => {
-        timer = setInterval(() => this.followUi(member, pid), ATTACHED_POLL_MS);
+        timer = setInterval(() => this.followUi(member, pid), OPEN_POLL_MS);
       });
     } finally {
       clearInterval(timer);
@@ -162,8 +167,10 @@ export class Team {
   }
 
   async shutdown(): Promise<void> {
+    this.isClosing = true;
+    // What was asked before still ends, such as a dismissal. Nothing new starts.
+    await Promise.all(this.members.map((member) => this.halt(member).then(() => member.queue)));
     this.isClosed = true;
-    await Promise.all(this.members.map((member) => this.halt(member)));
   }
 
   /**
@@ -200,7 +207,6 @@ export class Team {
   }
 
   private save(): void {
-    // After that, the session belongs to another instance.
     if (!this.isClosed) this.host.save(this.members.map((m) => m.spec));
   }
 
@@ -233,7 +239,7 @@ export class Team {
     const { spec } = member;
     // Two processes must not write to one session, so one that is open stays where it is.
     const peer = await findOpen(spec.sessionId);
-    if (this.isClosed) throw new Error("The session of the lead is closing");
+    if (this.isClosing) throw new Error("The session of the lead is closing");
     // Whatever a process says after it was stopped is about work that nobody waits for. Only
     // that its session has begun counts even then.
     const emit = (event: RunnerEvent) => {
@@ -248,6 +254,12 @@ export class Team {
       member.address = await runner.address;
     } catch (err) {
       await this.halt(member);
+      // The lead ended just as the first turn began, and could not note it any more.
+      if (spec.pending !== undefined && SESSION_EXISTS.test((err as Error).message)) {
+        this.onBegun(member);
+        await this.launch(member, news);
+        return;
+      }
       throw err;
     }
     // A session that goes on gets it in full: addresses changed, it may have moved between a

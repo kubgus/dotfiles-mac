@@ -55,22 +55,22 @@ export function startJsonl(command: string, args: string[], cwd: string, handler
   // A write to a child that just ended. Its exit says why.
   child.stdin.on("error", () => {});
 
-  // A process that cannot start sends an error, and then a close as well.
-  let hasEnded = false;
-  const end = (reason: string) => {
-    if (!hasEnded) handlers.onExit(reason);
-    hasEnded = true;
-  };
-  child.once("error", (err) => end(err.message));
-  child.once("close", (code, signal) => {
-    end([`${command} ended with ${signal ?? `code ${code}`}`, stderr.trim()].filter(Boolean).join(": "));
-  });
-  // "close" comes once the last output is read. But it also waits for whoever inherited the
-  // output, such as a server the member started, so not for long.
   const ended = new Promise<void>((resolve) => {
-    child.once("close", () => resolve());
-    child.once("error", () => resolve());
-    child.once("exit", () => setTimeout(resolve, LAST_OUTPUT_MS));
+    let hasEnded = false;
+    const end = (reason: string) => {
+      // A process that cannot start sends an error, and then a close as well.
+      if (hasEnded) return;
+      hasEnded = true;
+      handlers.onExit(reason);
+      resolve();
+    };
+    const describe = (code: number | null, signal: string | null) =>
+      [`${command} ended with ${signal ?? `code ${code}`}`, stderr.trim()].filter(Boolean).join(": ");
+    child.once("error", (err) => end(err.message));
+    // "close" comes once the last output is read. But it also waits for whoever inherited the
+    // output, such as a server the member started, so not for long.
+    child.once("close", (code, signal) => end(describe(code, signal)));
+    child.once("exit", (code, signal) => setTimeout(() => end(describe(code, signal)), LAST_OUTPUT_MS));
   });
 
   return {

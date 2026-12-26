@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Speaks the part of Claude Code that the subagents use, without a model. The last word of a
-// message decides what the turn does: SLOW, ASK, ASKLATER, DIE, NOISE. Otherwise it echoes.
+// message decides what the turn does: SLOW, ASK, ASKLATER, DIE, ORPHAN, NOISE. Otherwise it echoes.
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -35,6 +36,10 @@ function turn(text) {
   const ask = () =>
     write({ type: "control_request", request_id: "q1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "rm x" } } });
   if (kind === "DIE") process.exit(3);
+  if (kind === "ORPHAN") {
+    spawn("/bin/sleep", ["4"], { stdio: "inherit" });
+    process.exit(4);
+  }
   if (kind === "SLOW") timer = setTimeout(() => finish("slow one done"), 3000);
   else if (kind === "ASK") ask();
   else if (kind === "ASKLATER") {

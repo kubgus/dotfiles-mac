@@ -49,6 +49,17 @@ test("removed once its branch is merged", async () => {
   assert.equal(await removeWorktree(worktree), undefined);
 });
 
+test("merged is enough, also if an upstream is behind", async () => {
+  const repo = makeRepo();
+  const { worktree } = await createWorktree(repo, "Ana");
+  git(repo, "branch", "old");
+  git(worktree.path, "branch", "--set-upstream-to=old");
+  commitIn(worktree.path);
+  git(repo, "merge", "-q", worktree.branch);
+  assert.equal(await removeWorktree(worktree), undefined);
+  assert.equal(git(repo, "branch", "--list", worktree.branch), "");
+});
+
 test("changes that are not committed stay", async () => {
   const { worktree } = await createWorktree(makeRepo(), "Ana");
   writeFileSync(join(worktree.path, "x.txt"), "x");
