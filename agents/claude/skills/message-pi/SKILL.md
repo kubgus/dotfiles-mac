@@ -12,5 +12,4 @@ description: >-
 2. Pick by name or directory. If more than one fits, ask Kubo which he means.
 3. Call SendMessage with `to` set to the whole `address`, `uds:` included. A name fails.
 
-An answer arrives as a message of its own, so do not poll for it. Kubo confirms every
-message that pi sends, so it can take a while or never come.
+An answer arrives as a message of its own, so do not poll for it.

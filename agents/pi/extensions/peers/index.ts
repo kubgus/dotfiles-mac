@@ -6,8 +6,9 @@
 //
 // Trust boundary: any process of this user can write to the socket, and the agent behind
 // a real peer may have read a page with planted text. pi asks before no tool call, so an
-// arriving message is labeled as another agent's, never as the user's. Outbound, the
-// user confirms every message, which also stops two agents that keep answering each other.
+// arriving message is labeled as another agent's, never as the user's. Sending asks
+// for no approval either: the user decided so on 2026-12-26. Two agents could then keep
+// answering each other, so after some sends with no word from the user, sending stops.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import type { PeerMessage } from "./lib/claude.ts";
