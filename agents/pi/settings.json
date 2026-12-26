@@ -21,7 +21,8 @@
   },
   "autocompleteMaxVisible": 3,
   "terminal": {
-    "showTerminalProgress": true
+    "showTerminalProgress": true,
+    "imageWidthCells": 72
   },
   "cacheWarming": "idle",
   "markdown": {
