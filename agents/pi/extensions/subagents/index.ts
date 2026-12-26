@@ -55,10 +55,18 @@ function readRoster(ctx: ExtensionContext): MemberSpec[] {
 }
 
 /** Returns what takes the question back. */
-function askUser(dialogs: Dialogs, { spec }: Member, ask: Ask): () => void {
+function askUser(dialogs: Dialogs, { spec }: Member, ask: Ask, note: (text: string) => void): () => void {
   const closing = new AbortController();
   const question = { ...ask, title: `${spec.name}, the ${spec.role}, asks: ${ask.title}` };
-  dialogs.ask(question, closing.signal).then(
+  const waiting = {
+    waitingMember: spec.name,
+    onUnanswered: () =>
+      note(
+        `${spec.name} is waiting for the user's permission: ${ask.title}\nThis is not a no. The question stays open, and ` +
+          `${spec.name} goes on by itself once the user answers. Do not do this step in its place.`,
+      ),
+  };
+  dialogs.ask(question, closing.signal, waiting).then(
     (choice) => choice && ask.answer(choice.option, choice.reason),
     (err: Error) => ask.answer(undefined, `pi could not show the question: ${err.message}`),
   );
@@ -68,6 +76,7 @@ function askUser(dialogs: Dialogs, { spec }: Member, ask: Ask): () => void {
 export default function (pi: ExtensionAPI) {
   let current: { team: Team; dialogs: Dialogs } | undefined;
   let status: TeamStatus | undefined;
+  let isPromptOpen = false;
   const sendMessage = createMessenger(pi);
 
   const getCurrent = () => {
@@ -79,6 +88,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_start", (_event, ctx) => {
     if (!ctx.hasUI) return;
     let refresh = () => {};
+    isPromptOpen = false;
     const send = (text: string, triggerTurn: boolean) =>
       sendMessage(
         { customType: "subagent-report", content: cleanText(text), display: true },
@@ -91,7 +101,7 @@ export default function (pi: ExtensionAPI) {
         leadName: () => pi.getSessionName() ?? "lead",
         report: (text) => send(text, true),
         note: (text) => send(text, false),
-        ask: (member, ask) => askUser(dialogs, member, ask),
+        ask: (member, ask) => askUser(dialogs, member, ask, (text) => send(text, true)),
         save: (members) =>
           pi.appendEntry<Roster>(ROSTER, { leadId: ctx.sessionManager.getSessionId(), members }),
         refresh: () => {
@@ -104,7 +114,7 @@ export default function (pi: ExtensionAPI) {
     current = { team, dialogs };
     team.tellCutOff();
     if (ctx.mode !== "tui") return;
-    showPanel(ctx, team, dialogs, (tui) => {
+    showPanel(ctx, team, () => isPromptOpen, (tui) => {
       status?.dispose();
       status = new TeamStatus(ctx, team, tui.terminal);
       refresh = () => {
@@ -114,6 +124,12 @@ export default function (pi: ExtensionAPI) {
     });
   });
 
+  pi.on("ui_prompt_start", () => {
+    isPromptOpen = true;
+  });
+  pi.on("ui_prompt_end", () => {
+    isPromptOpen = false;
+  });
   pi.on("before_agent_start", (event) => status?.onRunStart(event.messageType === "user"));
   pi.on("input", (event) => {
     if (event.source !== "extension") status?.onUserInput();

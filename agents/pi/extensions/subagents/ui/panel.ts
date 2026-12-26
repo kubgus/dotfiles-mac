@@ -5,7 +5,6 @@ import { toLine } from "../../peers/lib/text.ts";
 import { PANEL_TICK_MS } from "../config.ts";
 import type { Team } from "../lib/team.ts";
 import type { Member } from "../lib/types.ts";
-import type { Dialogs } from "./dialogs.ts";
 import { formatAge, formatContext, formatModel, STATE_LOOK } from "./format.ts";
 
 const NAME_WIDTH = 10;
@@ -60,7 +59,12 @@ export function renderPanel(team: Team, theme: Theme, width: number): string[] {
   return [truncateToWidth(theme.fg("dim", title), width), ...members.map((member) => renderRow(member, theme, width))];
 }
 
-export function showPanel(ctx: ExtensionContext, team: Team, dialogs: Dialogs, onScreen: (tui: TUI) => void): void {
+export function showPanel(
+  ctx: ExtensionContext,
+  team: Team,
+  isPromptOpen: () => boolean,
+  onScreen: (tui: TUI) => void,
+): void {
   ctx.ui.setWidget(
     "subagents",
     (tui, theme) => {
@@ -69,8 +73,8 @@ export function showPanel(ctx: ExtensionContext, team: Team, dialogs: Dialogs, o
         if (team.members.length > 0) tui.requestRender();
       }, PANEL_TICK_MS);
       return {
-        // Only the title while a question is open, which needs the room.
-        render: (width) => renderPanel(team, theme, width).slice(0, dialogs.isOpen ? 1 : undefined),
+        // Only the title while a prompt is open, which needs the room.
+        render: (width) => renderPanel(team, theme, width).slice(0, isPromptOpen() ? 1 : undefined),
         invalidate() {},
         dispose: () => clearInterval(timer),
       };

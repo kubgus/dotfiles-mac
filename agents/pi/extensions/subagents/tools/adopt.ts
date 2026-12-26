@@ -3,6 +3,7 @@ import { Type } from "typebox";
 
 import { findPeer } from "../../peers/lib/peer.ts";
 import { listOpenSessions } from "../../peers/lib/sessions.ts";
+import { toDenial } from "../../shared/question-dialog.ts";
 import type { Team } from "../lib/team.ts";
 import type { Dialogs } from "../ui/dialogs.ts";
 
@@ -35,10 +36,11 @@ export function registerAdopt(pi: ExtensionAPI, getCurrent: () => { team: Team; 
         detail: `session: ${name ?? "unnamed"}\nid: ${id}\ndirectory: ${cwd}\n\nIt gets this message:\n${message}`,
         options: [YES, NO],
         safeOption: NO,
+        tool: "subagent_adopt",
       };
       const choice = await dialogs.ask(question, signal);
       if (choice?.option !== YES) {
-        throw new Error("The user did not allow it. Do not try again unless asked to");
+        throw toDenial(question);
       }
       const provider = id.startsWith("pi-") ? "pi" : "claude";
       await team.add({ ...params, cwd, provider, model, access: "write", sessionId }, message);
