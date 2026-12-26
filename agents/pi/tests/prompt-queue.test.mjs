@@ -33,7 +33,7 @@ function makeQueue(t) {
       log.shown.push(prompt.key);
       return new Promise((resolve, reject) => open.set(prompt.key, { resolve, reject }));
     },
-    onReturned: ({ prompt }, error) => log.returned.push([prompt.key, error]),
+    onReturned: ({ key }, error) => log.returned.push([key, error]),
     onClosed: ({ prompt, isReturned }, result) => log.closed.push([prompt.key, isReturned, result]),
     refresh: () => (log.refreshed += 1),
   });
@@ -159,14 +159,32 @@ test("the last 30 seconds are counted", (t) => {
   assert.equal(queue.secondsLeft, undefined);
 });
 
-test("the same question is not shown twice, and can come back later", async (t) => {
+test("the same question again waits its turn while the user is there", async (t) => {
   const { log, add, close } = makeQueue(t);
-  const first = add("a");
-  await assert.rejects(add("a"), isUnanswered);
+  const answers = [add("a"), add("a")];
+  await settle();
+  assert.equal(log.returned.length, 0);
   await close("a", 1);
-  assert.equal(await first, 1);
-  void add("a");
+  await close("a", 2);
+  assert.deepEqual(await Promise.all(answers), [1, 2]);
   assert.deepEqual(log.shown, ["a", "a"]);
+});
+
+test("without an answer the same question stays open once, and every call hears it", async (t) => {
+  const { queue, log, add, close } = makeQueue(t);
+  const answers = [add("a"), add("b"), add("a")];
+  mock.timers.tick(5 * MINUTE);
+  for (const answer of answers) await assert.rejects(answer, isUnanswered);
+  assert.equal(queue.behind, 1);
+  queue.noteInput();
+  await assert.rejects(add("a"), /already waiting/);
+  assert.deepEqual(log.returned.map(([key]) => key), ["a", "b", "a", "a"]);
+  assert.match(log.returned[3][1], /already waiting/);
+  await close("a", "late");
+  await close("b", "late");
+  assert.equal(queue.head, undefined);
+  void add("a");
+  assert.deepEqual(log.shown, ["a", "b", "a"], "it can come back later");
 });
 
 test("a call that ends takes its prompt back only before it is on the screen", async (t) => {

@@ -35,8 +35,8 @@ export interface QueueHost {
   countdownMs: number;
   /** Shows a prompt, outside of whatever else is running. */
   show(entry: Entry): Promise<unknown>;
-  /** The error is what its tool call gets. */
-  onReturned(entry: Entry, error: string): void;
+  /** The error is what the tool call gets. */
+  onReturned(prompt: Prompt<unknown>, error: string): void;
   /** The result is undefined if the prompt failed. */
   onClosed(entry: Entry, result: unknown): void;
   refresh(): void;
@@ -76,13 +76,21 @@ export class PromptQueue {
 
   add<T>(prompt: Prompt<T>): Promise<T> {
     if (prompt.signal?.aborted) return Promise.resolve(prompt.cancelled);
-    if (prompt.canReturn && this.entries.some((entry) => entry.prompt.key === prompt.key)) {
-      return Promise.reject(new PromptUnanswered(formatAlreadyOpen(prompt.request)));
-    }
     return new Promise<T>((resolve, reject) => {
-      const entry: Entry<T> = { prompt, resolve, reject, isShown: false, isOverdue: false, isReturned: false };
+      const entry: Entry<T> = {
+        prompt,
+        resolve,
+        reject,
+        isShown: false,
+        isOverdue: false,
+        isReturned: false,
+      };
       // The list mixes result types, and each entry only ever gets results of its own.
       const listed = entry as unknown as Entry;
+      if (prompt.canReturn && this.hasReturnedTwin(listed)) {
+        this.giveUp(listed, formatAlreadyOpen(prompt.request));
+        return;
+      }
       this.entries.push(listed);
       prompt.signal?.addEventListener("abort", () => this.takeBack(listed), { once: true });
       this.showHead();
@@ -106,6 +114,11 @@ export class PromptQueue {
   private get timeLeft(): number | undefined {
     const isRunning = this.head?.prompt.kind !== "screen" && this.entries.some(({ isOverdue }) => !isOverdue);
     return isRunning ? Math.max(this.shownAt, this.inputAt) + this.host.clockMs - Date.now() : undefined;
+  }
+
+  /** Its late answer reaches the model, so the same prompt again would only ask twice. */
+  private hasReturnedTwin(entry: Entry): boolean {
+    return this.entries.some((other) => other !== entry && other.isReturned && other.prompt.key === entry.prompt.key);
   }
 
   private showHead(): void {
@@ -141,9 +154,13 @@ export class PromptQueue {
     entry.isReturned = entry.prompt.canReturn;
     entry.prompt.onUnanswered?.();
     if (!entry.isReturned) return;
-    const error = formatUnanswered(entry.prompt);
-    this.host.onReturned(entry, error);
-    entry.reject(new PromptUnanswered(error));
+    if (this.hasReturnedTwin(entry)) this.entries = this.entries.filter((other) => other !== entry);
+    this.giveUp(entry, formatUnanswered(entry.prompt));
+  }
+
+  private giveUp({ prompt, reject }: Entry, error: string): void {
+    this.host.onReturned(prompt, error);
+    reject(new PromptUnanswered(error));
   }
 
   private tick(): void {

@@ -65,8 +65,7 @@ export default function (pi: ExtensionAPI) {
       clockMs: CLOCK_MS,
       countdownMs: COUNTDOWN_MS,
       show: (entry) => context.run(undefined, async () => entry.prompt.show(entry)),
-      onReturned: ({ prompt }, error) =>
-        notices.add(prompt.parentIds, { error, text: formatNoticeUnanswered(prompt.request) }),
+      onReturned: ({ parentIds, request }, error) => notices.add(parentIds, { error, text: formatNoticeUnanswered(request) }),
       onClosed: (entry, result) => {
         closedAt = Date.now();
         if (entry.isReturned) {
