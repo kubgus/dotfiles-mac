@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 export interface Peer {
   /** Unique on this machine, unlike the name: "pi-<pid>" or "claude-<pid>". */
   id: string;
@@ -18,6 +20,16 @@ export function isAlive(pid: number): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** What a session says about itself. Undefined if it ended after its file was listed. */
+export function readSessionFile<T>(path: string): T | undefined {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as T;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
   }
 }
 

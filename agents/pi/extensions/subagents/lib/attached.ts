@@ -12,6 +12,16 @@ export function listSessions(): Peer[] {
   return [...listPiSessions(), ...listClaudeSessions()];
 }
 
+/** For a poll: undefined if a session writes its file right now, and the next round will do. */
+export function tryList(list: () => Peer[]): Peer[] | undefined {
+  try {
+    return list();
+  } catch (err) {
+    if (err instanceof SyntaxError) return undefined;
+    throw err;
+  }
+}
+
 export function findOpen(sessionId: string): Peer | undefined {
   return listSessions().find((peer) => peer.sessionId === sessionId);
 }
@@ -20,7 +30,9 @@ export function attach(spec: MemberSpec, peer: Peer, leadName: string, emit: Emi
   let isIdle = true;
 
   const timer = setInterval(() => {
-    const now = listSessions().find((p) => p.id === peer.id);
+    const sessions = tryList(listSessions);
+    if (!sessions) return;
+    const now = sessions.find((p) => p.id === peer.id);
     if (!now) {
       clearInterval(timer);
       emit({ type: "exit", reason: "its terminal was closed" });

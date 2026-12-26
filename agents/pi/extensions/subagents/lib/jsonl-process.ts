@@ -21,15 +21,26 @@ export function startJsonl(command: string, args: string[], cwd: string, handler
   let buffer = "";
   let stderr = "";
 
+  function keepForExit(text: string): void {
+    stderr = (stderr + text).slice(-STDERR_TAIL_CHARS);
+  }
+
+  function readLine(line: string): void {
+    // A warning that a hook or a library printed. It must not end the lead.
+    if (!line.startsWith("{")) {
+      keepForExit(`${line}\n`);
+      return;
+    }
+    handlers.onRecord(JSON.parse(line));
+  }
+
   // Not readline: it also splits on U+2028, which is valid inside a JSON string.
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
     const lines = (buffer + chunk).split("\n");
     buffer = lines.pop() ?? "";
-    lines.filter(Boolean).forEach((line) => handlers.onRecord(JSON.parse(line)));
+    lines.filter(Boolean).forEach(readLine);
   });
-  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
-    stderr = (stderr + chunk).slice(-STDERR_TAIL_CHARS);
-  });
+  child.stderr.setEncoding("utf8").on("data", keepForExit);
   // A write to a child that just ended. Its exit says why.
   child.stdin.on("error", () => {});
 

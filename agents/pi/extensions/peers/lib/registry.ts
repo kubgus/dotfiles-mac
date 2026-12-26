@@ -1,10 +1,10 @@
 // The pi sessions that can be messaged, one file for each, next to its socket.
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
-import { isAlive, type Peer } from "./peer.ts";
+import { isAlive, type Peer, readSessionFile } from "./peer.ts";
 
 function peersDir(): string {
   const dir = join(getAgentDir(), "peers");
@@ -42,5 +42,5 @@ export function listPiSessions(): Peer[] {
   }
   return pids
     .filter((pid) => isAlive(Number(pid)) && Number(pid) !== process.pid)
-    .map((pid) => JSON.parse(readFileSync(join(dir, `${pid}.json`), "utf8")) as Peer);
+    .flatMap((pid) => readSessionFile<Peer>(join(dir, `${pid}.json`)) ?? []);
 }

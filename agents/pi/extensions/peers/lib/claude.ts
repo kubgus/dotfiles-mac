@@ -3,11 +3,11 @@
 // https://code.claude.com/docs/en/cross-session-messaging. The session files, the tag and
 // the attributes are not: they were read from version 2.1.358 and tried in both directions
 // on 2026-12-26. If messages stop arriving after an update, look here first.
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { isAlive, type Peer } from "./peer.ts";
+import { isAlive, type Peer, readSessionFile } from "./peer.ts";
 
 export interface PeerMessage {
   /** Where an answer goes, as "uds:/path". */
@@ -54,7 +54,7 @@ export function listClaudeSessions(): Peer[] {
   const dir = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "sessions");
   return readdirSync(dir)
     .filter((file) => file.endsWith(".json"))
-    .map((file) => JSON.parse(readFileSync(join(dir, file), "utf8")) as SessionFile)
+    .flatMap((file) => readSessionFile<SessionFile>(join(dir, file)) ?? [])
     .filter((session) => isAlive(session.pid))
     .flatMap(({ pid, sessionId, cwd, name, status, messagingSocketPath }) =>
       messagingSocketPath
