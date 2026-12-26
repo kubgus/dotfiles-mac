@@ -5,7 +5,8 @@
 // is on it. What the rows show is what the agent gets, so a change to an answered question
 // counts at once. An answered question stays answered: only the latest one stops the right
 // arrow, and erasing a note that is the whole answer stops both until a new one is submitted.
-// A note typed on a skipped question replaces the skip.
+// A note typed on a skipped question replaces the skip. In a note, left and right move the
+// text cursor, and change the question only from the end of the text they point at.
 import {
   DynamicBorder,
   type ExtensionContext,
@@ -38,8 +39,6 @@ interface QuestionState {
   // Rows, where the one behind the last option is the note.
   picked: Set<number>;
   note: Input;
-  // The note when the question was opened.
-  openedNote: string;
   row: number;
 }
 
@@ -75,7 +74,6 @@ export class QuestionForm implements Component, Focusable {
         placeholder: NOTE_PLACEHOLDER,
         placeholderStyle: (text) => theme.fg("muted", text),
       }),
-      openedNote: "",
       row: 0,
     }));
   }
@@ -90,9 +88,9 @@ export class QuestionForm implements Component, Focusable {
 
     if (kb.matches(data, "tui.select.cancel")) {
       this.cancel(armed === "cancel");
-    } else if (matchesKey(data, Key.left) && this.canLeave()) {
+    } else if (matchesKey(data, Key.left) && this.canLeave(Key.left)) {
       this.open(this.index - 1);
-    } else if (matchesKey(data, Key.right) && this.canLeave()) {
+    } else if (matchesKey(data, Key.right) && this.canLeave(Key.right)) {
       this.open(Math.min(this.index + 1, this.latest));
     } else if (matchesKey(data, Key.shift("enter")) || kb.matches(data, "tui.input.newLine")) {
       this.submit(armed === "skip");
@@ -138,7 +136,6 @@ export class QuestionForm implements Component, Focusable {
 
   private open(index: number): void {
     this.index = Math.max(0, index);
-    this.state.openedNote = this.state.note.getValue();
   }
 
   // Whether the open question already has an answer.
@@ -146,13 +143,18 @@ export class QuestionForm implements Component, Focusable {
     return this.index < this.latest;
   }
 
-  // While a note is being edited, the arrows move its text cursor.
-  private canLeave(): boolean {
+  // Whether this arrow changes the question instead of moving in the note.
+  private canLeave(arrow: "left" | "right"): boolean {
     const { state } = this;
     if (isNoteErased(state)) {
       return false;
     }
-    return !isOnNote(state) || !noteText(state) || state.note.getValue() === state.openedNote;
+    if (!isOnNote(state) || !noteText(state)) {
+      return true;
+    }
+    // Input has no getter for its cursor.
+    const cursor = state.note["cursor"];
+    return cursor === (arrow === Key.left ? 0 : state.note.getValue().length);
   }
 
   private cancel(isConfirmed: boolean): void {
@@ -230,10 +232,10 @@ export class QuestionForm implements Component, Focusable {
   private hints(): string {
     const { state } = this;
     const hints = [rawKeyHint("↑↓", "navigate")];
-    if (this.index > 0 && this.canLeave()) {
+    if (this.index > 0 && this.canLeave(Key.left)) {
       hints.push(rawKeyHint("←", "previous"));
     }
-    if (this.index < this.latest && this.canLeave()) {
+    if (this.index < this.latest && this.canLeave(Key.right)) {
       hints.push(rawKeyHint("→", "next"));
     }
     hints.push(keyHint("tui.select.confirm", state.isMulti ? "select" : "submit"));
