@@ -49,7 +49,6 @@ interface ClaudeRecord {
   result?: string;
   is_error?: boolean;
   errors?: string[];
-  modelUsage?: Record<string, { contextWindow?: number }>;
 }
 
 const HEADLESS = [
@@ -120,12 +119,11 @@ export function startClaude(spec: MemberSpec, options: LaunchOptions, emit: Emit
     for (const block of message.content) {
       if (block.type === "tool_use" && block.name) emit({ type: "tool", name: block.name, input: block.input });
     }
-    if (message.usage) emit({ type: "context", tokens: countContext(message.usage) });
+    // Every model has at least this much, so it is the window that SETTINGS asks for.
+    if (message.usage) emit({ type: "context", tokens: countContext(message.usage), window: MAX_CONTEXT_TOKENS });
   }
 
   function onResult(record: ClaudeRecord): void {
-    const windows = Object.values(record.modelUsage ?? {}).map((usage) => usage.contextWindow ?? 0);
-    if (windows.length > 0) emit({ type: "context", window: Math.min(MAX_CONTEXT_TOKENS, Math.max(...windows)) });
     const isFailed = record.subtype !== "success" || record.is_error;
     emit({ type: "idle", outcome: isFailed ? "failed" : "done", text: record.result ?? record.errors?.join("\n") ?? record.subtype ?? "" });
   }
