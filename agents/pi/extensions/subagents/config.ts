@@ -5,6 +5,11 @@ export const STOP_GRACE_MS = 3_000;
 export const ATTACHED_POLL_MS = 2_000;
 // Shorter, because the user can quit right after a /clear.
 export const OPEN_POLL_MS = 300;
+// How long /team waits for the tool call that runs, before it takes the member out of its turn.
+export const STEP_GRACE_MS = 10_000;
+export const STEP_POLL_MS = 50;
+// Claude Code and pi take two presses of Ctrl+C to quit, and the first one ends the turn.
+export const QUIT_WINDOW_MS = 3_000;
 export const PANEL_TICK_MS = 1_000;
 // A dialog opens while the user may be typing, and an enter meant for the prompt would allow.
 export const DIALOG_GUARD_MS = 700;

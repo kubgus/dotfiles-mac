@@ -4,12 +4,10 @@ import { basename } from "node:path";
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
+import { STEP_GRACE_MS } from "../config.ts";
 import type { Team } from "../lib/team.ts";
 import type { UiCommand } from "../lib/types.ts";
 import type { Dialogs } from "./dialogs.ts";
-
-const OPEN = "Open it";
-const LEAVE = "Leave it at work";
 
 // As pi writes it. pi does so only at the start and when the session gets a name.
 function restoreTitle({ ui, sessionManager }: ExtensionContext): void {
@@ -54,20 +52,10 @@ export async function openMember(ctx: ExtensionContext, team: Team, dialogs: Dia
   if (!chosen) return;
   try {
     // Not in the queue of the dialogs: a start can take a while, and others may ask meanwhile.
-    const { isInTurn } = await team.whenReady(chosen);
-    if (isInTurn && !(await confirmInterrupt(dialogs, chosen))) return;
+    const { openTools } = await team.whenReady(chosen);
+    if (openTools > 0) ctx.ui.notify(`${chosen} opens after the current step, or in ${STEP_GRACE_MS / 1000} s`, "info");
     await dialogs.runAlone(() => team.open(chosen, (ui, cwd, onStart) => runInTerminal(ctx, ui, cwd, onStart)));
   } catch (err) {
     ctx.ui.notify((err as Error).message, "error");
   }
-}
-
-async function confirmInterrupt(dialogs: Dialogs, name: string): Promise<boolean> {
-  const choice = await dialogs.ask({
-    title: `${name} is working`,
-    detail: "Opening it interrupts what it does now.",
-    options: [OPEN, LEAVE],
-    safeOption: LEAVE,
-  });
-  return choice?.option === OPEN;
 }

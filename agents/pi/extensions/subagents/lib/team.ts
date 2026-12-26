@@ -1,10 +1,27 @@
 import { existsSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { listSessions } from "../../peers/lib/sessions.ts";
-import { CONTEXT_WARN_PERCENT, LOCAL_PROVIDERS, MAX_ACTIVITY_CHARS, MAX_REPORT_CHARS, OPEN_POLL_MS } from "../config.ts";
+import {
+  CONTEXT_WARN_PERCENT,
+  LOCAL_PROVIDERS,
+  MAX_ACTIVITY_CHARS,
+  MAX_REPORT_CHARS,
+  OPEN_POLL_MS,
+  QUIT_WINDOW_MS,
+  STEP_GRACE_MS,
+  STEP_POLL_MS,
+} from "../config.ts";
 import { attach, findOpen, follow } from "./attached.ts";
 import { openClaude, startClaude } from "./claude.ts";
-import { describeContact, introduce, listContacts, NOTHING_TO_REPORT } from "./intro.ts";
+import {
+  describeContact,
+  GO_ON_IN_BACKGROUND,
+  GO_ON_IN_UI,
+  introduce,
+  listContacts,
+  NOTHING_TO_REPORT,
+} from "./intro.ts";
 import { openPi, startPi } from "./pi.ts";
 import { describeTool } from "./tools.ts";
 import type { Ask, Member, MemberSpec, MemberState, Runner, RunnerEvent, UiCommand, Worktree } from "./types.ts";
@@ -62,6 +79,18 @@ export class Team {
     this.members = specs.map((spec) => this.createMember(spec, "stopped"));
   }
 
+  /** For a lead that starts again: its members ended with it, and its context still has them at work. */
+  tellCutOff(): void {
+    const cutOff = this.members.filter(({ spec }) => spec.owesReport);
+    if (cutOff.length === 0) return;
+    cutOff.forEach(({ spec }) => (spec.owesReport = false));
+    this.save();
+    this.host.note(
+      "Team news, from pi: this session was closed or reloaded before these members could report, and they are stopped: " +
+        `${cutOff.map(({ spec }) => spec.name).join(", ")}. No report comes by itself. A message brings one back with its memory.`,
+    );
+  }
+
   find(name: string): Member {
     const member = this.members.find((m) => m.spec.name === name);
     if (!member) {
@@ -102,24 +131,35 @@ export class Team {
     const member = this.find(name);
     return this.enqueue(member, async () => {
       requireNotOpen(member);
-      const { pending } = member.spec;
+      const { spec } = member;
+      const { pending } = spec;
       const task = pending === undefined ? text : `${pending}\n\n${text}`;
-      if (pending !== undefined) member.spec.pending = task;
-      if (member.runner) {
-        await this.deliver(member, text);
-        return false;
-      }
-      this.setState(member, "starting");
+      if (pending !== undefined) spec.pending = task;
       try {
-        await this.launch(member);
-        this.tellOthers(member, "is back, at a new address");
+        if (member.runner) {
+          await this.deliver(member, text);
+          return false;
+        }
+        await this.bringBack(member);
+        await this.deliver(member, task);
+        return true;
       } catch (err) {
-        this.setState(member, "failed", (err as Error).message);
+        // The lead hears that it failed, and sends it again if it still matters.
+        if (spec.pending !== undefined) spec.pending = pending;
         throw err;
       }
-      await this.deliver(member, task);
-      return true;
     });
+  }
+
+  private async bringBack(member: Member): Promise<void> {
+    this.setState(member, "starting");
+    try {
+      await this.launch(member);
+      this.tellOthers(member, "is back, at a new address");
+    } catch (err) {
+      this.setState(member, "failed", (err as Error).message);
+      throw err;
+    }
   }
 
   stop(name: string): Promise<void> {
@@ -127,6 +167,7 @@ export class Team {
     return this.enqueue(member, async () => {
       requireNotOpen(member);
       await this.halt(member);
+      this.setOwesReport(member, false);
     });
   }
 
@@ -152,36 +193,67 @@ export class Team {
 
   /**
    * Hands a member over to its own UI, for as long as run takes. A session takes one process
-   * at a time, so the one in the background ends first.
+   * at a time, so the one in the background ends first. Work goes on in the UI, and in the
+   * background again if the user leaves before the lead has its report.
    */
   async open(name: string, run: RunUi): Promise<void> {
     const member = this.find(name);
     const { spec } = member;
-    let interrupted = "";
+    let isCutOff = false;
     await this.enqueue(member, async () => {
       if (await this.isElsewhere(member)) throw new Error(`${name} is open in another terminal already`);
       if (spec.pending !== undefined) throw new Error(`${name} has not begun yet, so there is nothing to open`);
       requireDirectory(spec);
-      if (member.isInTurn) {
-        interrupted = ` That interrupted ${name} (${member.activity}), and the work does not go on by itself.`;
-      }
+      await this.waitForStep(member);
+      isCutOff = member.isInTurn;
       await this.halt(member);
       this.setState(member, "open", "");
     });
     const intro = introduce(spec, this.contactsFor(member), false);
-    const ui = spec.provider === "pi" ? openPi(spec, intro) : openClaude(spec, intro);
+    const openUi = spec.provider === "pi" ? openPi : openClaude;
+    const { sessionId } = spec;
+    let lastBusy = 0;
     let timer: NodeJS.Timeout | undefined;
     try {
-      await run(ui, spec.cwd, (pid) => {
-        timer = setInterval(() => this.followUi(member, pid), OPEN_POLL_MS);
+      await run(openUi(spec, intro, isCutOff ? GO_ON_IN_UI : undefined), spec.cwd, (pid) => {
+        timer = setInterval(() => {
+          if (this.followUi(member, pid)) lastBusy = Date.now();
+        }, OPEN_POLL_MS);
       });
     } finally {
       clearInterval(timer);
       this.setState(member, "stopped", "");
-      this.host.note(
-        `Team news, from pi: the user opened ${name} in the terminal, may have written to it there, and is back.${interrupted}`,
-      );
+      const isUnfinished = spec.owesReport || Date.now() - lastBusy < QUIT_WINDOW_MS;
+      this.onBack(member, isUnfinished, spec.sessionId === sessionId);
     }
+  }
+
+  /** The tool call that runs can change something, so it gets a moment to end. One that asks the user would wait for good. */
+  private async waitForStep(member: Member): Promise<void> {
+    const deadline = Date.now() + STEP_GRACE_MS;
+    while (member.openTools > 0 && member.asks.length === 0 && Date.now() < deadline) {
+      await sleep(STEP_POLL_MS);
+    }
+  }
+
+  private onBack(member: Member, isUnfinished: boolean, isSameSession: boolean): void {
+    const news = `Team news, from pi: the user opened ${member.spec.name} in the terminal, may have written to it there, and is back.`;
+    if (!isUnfinished) {
+      this.host.note(news);
+      return;
+    }
+    if (!isSameSession) {
+      this.setOwesReport(member, false);
+      this.host.note(`${news} The user started a new session in it, so its earlier work does not go on, and no report comes.`);
+      return;
+    }
+    this.host.note(`${news} It goes on in the background, and reports.`);
+    this.enqueue(member, async () => {
+      await this.bringBack(member);
+      await this.deliver(member, GO_ON_IN_BACKGROUND, "pi");
+    }).catch((err: Error) => {
+      if (!this.isClosing) this.reportFailure(member, `it could not go on in the background: ${err.message}`);
+    });
   }
 
   /** Once all that was asked of it so far is done, such as its start. */
@@ -219,7 +291,7 @@ export class Team {
       activity: "",
       asks: [],
       isInTurn: false,
-      owesReport: false,
+      openTools: 0,
       isAttached: false,
       notices: [],
       queue: Promise.resolve(),
@@ -236,6 +308,12 @@ export class Team {
     if (!this.isClosed) this.host.save(this.members.map((m) => m.spec));
   }
 
+  private setOwesReport({ spec }: Member, value: boolean): void {
+    if (Boolean(spec.owesReport) === value) return;
+    spec.owesReport = value;
+    this.save();
+  }
+
   private contactsFor(member: Member): string {
     return listContacts(this.host.leadAddress, this.members.filter((m) => m !== member && m.runner));
   }
@@ -245,9 +323,12 @@ export class Team {
     return runner ? isAttached : (await findOpen(spec.sessionId)) !== undefined;
   }
 
-  private followUi({ spec }: Member, pid: number): void {
+  /** Returns true while it works. */
+  private followUi({ spec }: Member, pid: number): boolean {
     const peer = listSessions().find((p) => p.id === `${spec.provider}-${pid}`);
-    if (peer && follow(spec, peer)) this.save();
+    if (!peer) return false;
+    if (follow(spec, peer)) this.save();
+    return peer.status !== "idle";
   }
 
   private start(member: Member, emit: (event: RunnerEvent) => void): Runner {
@@ -308,12 +389,12 @@ export class Team {
     }
   }
 
-  private async deliver(member: Member, text: string): Promise<void> {
+  private async deliver(member: Member, text: string, from = "Lead"): Promise<void> {
     const { runner } = member;
     if (!runner) throw new Error(`${member.spec.name} ended before the message reached it`);
     const news = member.notices.splice(0);
     try {
-      await runner.send([...news, `Lead: ${text}`].join("\n\n"));
+      await runner.send([...news, `${from}: ${text}`].join("\n\n"));
     } catch (err) {
       member.notices.unshift(...news);
       if (member.runner === runner) this.settle(member);
@@ -323,7 +404,7 @@ export class Team {
     if (member.runner !== runner) return;
     member.isInTurn = true;
     // One in a terminal answers with a message of its own.
-    member.owesReport = !member.isAttached;
+    this.setOwesReport(member, !member.isAttached);
     this.settle(member);
   }
 
@@ -331,6 +412,7 @@ export class Team {
     const { runner } = member;
     this.cancelAsks(member);
     member.isInTurn = false;
+    member.openTools = 0;
     if (!runner) return;
     member.runner = undefined;
     member.address = undefined;
@@ -355,6 +437,7 @@ export class Team {
   }
 
   private onTool(member: Member, name: string, input: unknown): void {
+    member.openTools += 1;
     if (MESSAGE_TOOLS.includes(name)) this.messageCount += 1;
     this.setState(member, member.state, describeTool(name, input, member.spec.cwd));
   }
@@ -408,6 +491,9 @@ export class Team {
       case "tool":
         this.onTool(member, event.name, event.input);
         break;
+      case "tool_done":
+        member.openTools = Math.max(0, member.openTools - 1);
+        break;
       case "compacted":
         this.onCompacted(member);
         break;
@@ -437,23 +523,26 @@ export class Team {
 
   private onIdle(member: Member, outcome: "done" | "failed", text: string): void {
     member.isInTurn = false;
+    member.openTools = 0;
     const isSilent = text === "" || text.trim() === NOTHING_TO_REPORT;
     this.settle(member, isSilent ? "" : firstLine(text));
     if (outcome === "failed") {
       this.reportFailure(member, `its turn failed: ${text}`);
     } else if (!isSilent) {
       this.report(member, text);
-    } else if (member.owesReport) {
+    } else if (member.spec.owesReport) {
       // The lead waits for it, and may have promised the user to say when it is done.
       this.host.report(`Team news, from pi: ${member.spec.name} has finished, with nothing to report.`);
     }
-    member.owesReport = false;
+    this.setOwesReport(member, false);
   }
 
   private onExit(member: Member, reason: string): void {
     const wasStarting = member.state === "starting";
     this.cancelAsks(member);
+    this.setOwesReport(member, false);
     member.isInTurn = false;
+    member.openTools = 0;
     member.runner = undefined;
     member.address = undefined;
     // The user closed that terminal, so it is no failure.

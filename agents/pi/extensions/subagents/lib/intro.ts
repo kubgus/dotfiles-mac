@@ -2,6 +2,15 @@ import type { Member, MemberSpec, ProviderId } from "./types.ts";
 
 export const NOTHING_TO_REPORT = "NOTHING TO REPORT";
 
+/** What a member reads when /team takes it out of a turn, and when the user leaves it again. */
+export const GO_ON_IN_UI =
+  "From pi, which runs the team, and not typed by the user: the user has just opened you in a terminal, reads along and can " +
+  "write to you here. That may have cut off your last step. Check what it left behind, then go on with your work.";
+export const GO_ON_IN_BACKGROUND =
+  "the user has left your terminal, and you run in the background again. An interruption right before this came from closing " +
+  "it, and does not mean that you should stop. What the user wrote to you there still counts. If your work is not finished, " +
+  "check what the last step left behind and go on. Then report to the lead, also if you had finished it in the terminal.";
+
 const HOW_TO_SEND: Record<ProviderId, string> = {
   claude: 'SendMessage, with `to` set to the whole address, "uds:" included. A name fails.',
   pi: 'peer_send, with `to` set to the whole address, "uds:" included.',

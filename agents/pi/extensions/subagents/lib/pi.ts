@@ -69,8 +69,8 @@ function argvFor(spec: MemberSpec, intro: string): string[] {
 }
 
 /** The same session in pi's own UI. */
-export function openPi(spec: MemberSpec, intro: string): UiCommand {
-  return { command: "pi", args: argvFor(spec, intro) };
+export function openPi(spec: MemberSpec, intro: string, prompt?: string): UiCommand {
+  return { command: "pi", args: [...argvFor(spec, intro), ...(prompt ? [prompt] : [])] };
 }
 
 export function startPi(spec: MemberSpec, { intro }: LaunchOptions, emit: Emit): Runner {
@@ -172,6 +172,9 @@ export function startPi(spec: MemberSpec, { intro }: LaunchOptions, emit: Emit):
         break;
       case "tool_execution_start":
         if (record.toolName) emit({ type: "tool", name: record.toolName, input: record.args });
+        break;
+      case "tool_execution_end":
+        emit({ type: "tool_done" });
         break;
       case "compaction_start":
         setCompacting(true);

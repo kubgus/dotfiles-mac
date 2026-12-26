@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Speaks the part of Claude Code that the subagents use, without a model. The last word of a
-// message decides what the turn does: SLOW, ASK, ASKLATER, DIE, ORPHAN, NOISE. Otherwise it echoes.
+// message decides what the turn does: SLOW, STEP, ASK, ASKLATER, DIE, ORPHAN, NOISE. Otherwise it
+// echoes. The tool call of STEP ends after a moment, and the turn goes on.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -42,7 +43,13 @@ function turn(text) {
     process.exit(4);
   }
   if (kind === "SLOW") timer = setTimeout(() => finish("slow one done"), 3000);
-  else if (kind === "ASK") ask();
+  else if (kind === "STEP") {
+    timer = setTimeout(() => {
+      appendFileSync(transcript, '"step done"\n');
+      write({ type: "user", message: { role: "user", content: [{ type: "tool_result", content: "ok" }] }, parent_tool_use_id: null });
+      timer = setTimeout(() => finish("step and turn done"), 3000);
+    }, 300);
+  } else if (kind === "ASK") ask();
   else if (kind === "ASKLATER") {
     ask();
     finish("the turn is over");

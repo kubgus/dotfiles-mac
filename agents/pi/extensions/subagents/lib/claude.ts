@@ -86,8 +86,8 @@ function argvFor(spec: MemberSpec, { intro, isResume }: LaunchOptions): string[]
 }
 
 /** The same session in Claude Code's own UI. */
-export function openClaude(spec: MemberSpec, intro: string): UiCommand {
-  return { command: "claude", args: argvFor(spec, { intro, isResume: true }) };
+export function openClaude(spec: MemberSpec, intro: string, prompt?: string): UiCommand {
+  return { command: "claude", args: [...argvFor(spec, { intro, isResume: true }), ...(prompt ? [prompt] : [])] };
 }
 
 function countContext(usage: Usage): number {
@@ -145,6 +145,11 @@ export function startClaude(spec: MemberSpec, options: LaunchOptions, emit: Emit
     if (message.usage) emit({ type: "context", tokens: countContext(message.usage), window: MAX_CONTEXT_TOKENS });
   }
 
+  function onToolResults({ message }: ClaudeRecord): void {
+    if (!Array.isArray(message?.content)) return;
+    message.content.filter((block) => block.type === "tool_result").forEach(() => emit({ type: "tool_done" }));
+  }
+
   function onResult(record: ClaudeRecord): void {
     const isFailed = record.subtype !== "success" || record.is_error;
     emit({ type: "idle", outcome: isFailed ? "failed" : "done", text: record.result ?? record.errors?.join("\n") ?? record.subtype ?? "" });
@@ -160,6 +165,9 @@ export function startClaude(spec: MemberSpec, options: LaunchOptions, emit: Emit
         break;
       case "assistant":
         onAssistant(record);
+        break;
+      case "user":
+        onToolResults(record);
         break;
       case "result":
         onResult(record);

@@ -277,6 +277,72 @@ test("a send while it is being opened does not break it", async () => {
   await until(() => log.reports.length === 2, "the next report");
 });
 
+test("one that works is opened after its step, goes on there, and in the background again", async () => {
+  const { team, log } = makeTeam();
+  await add(team, "Ana");
+  await until(() => log.reports.length === 1, "the first report");
+  await team.send("Ana", "x STEP");
+  await until(() => team.find("Ana").openTools === 1, "the step");
+  let args;
+  await team.open("Ana", async (ui) => {
+    args = ui.args;
+    assert.match(transcriptOf(team.find("Ana")), /step done/);
+  });
+  assert.match(args.at(-1), /^From pi.*go on with your work/);
+  assert.match(log.notes[0], /goes on in the background/);
+  await until(() => log.reports.length === 2, "the report from the background");
+  assert.match(log.reports[1], /echo: .*pi: the user has left your terminal/s);
+  assert.equal(team.find("Ana").spec.owesReport, false);
+});
+
+test("one that waits for the user is opened at once", async () => {
+  const { team, log } = makeTeam();
+  await add(team, "Ana", "x ASK");
+  await until(() => log.asks.length === 1, "the question");
+  const start = Date.now();
+  await team.open("Ana", async () => {});
+  assert.ok(Date.now() - start < 2000, `${Date.now() - start} ms`);
+  assert.equal(log.cancelled, 1);
+});
+
+test("an idle one is only opened", async () => {
+  const { team, log } = makeTeam();
+  await add(team, "Ana");
+  await until(() => log.reports.length === 1, "the report");
+  let args;
+  await team.open("Ana", async (ui) => (args = ui.args));
+  assert.equal(args.at(-1), team.find("Ana").spec.sessionId);
+  await sleep(300);
+  assert.equal(team.find("Ana").state, "stopped");
+  assert.equal(log.reports.length, 1);
+});
+
+test("a lead that starts again hears once whose report it still waited for", async () => {
+  const { team, log } = makeTeam();
+  await add(team, "Ben");
+  await until(() => log.reports.length === 1, "the report of Ben");
+  await add(team, "Ana", "x SLOW");
+  await team.shutdown();
+  const next = makeTeam(log.saved.at(-1));
+  next.team.tellCutOff();
+  assert.equal(next.log.notes.length, 1);
+  assert.match(next.log.notes[0], /stopped: Ana\./);
+  const third = makeTeam(next.log.saved.at(-1));
+  third.team.tellCutOff();
+  assert.deepEqual(third.log.notes, []);
+});
+
+test("a send that failed does not go out with the next one", async () => {
+  const cwd = join(home, "comes-back");
+  const { team, log } = makeTeam([specOf("Ana", { cwd, pending: "the task" })]);
+  await assert.rejects(team.send("Ana", "lost"), /does not exist/);
+  mkdirSync(cwd);
+  await team.send("Ana", "go on");
+  await until(() => log.reports.length === 1, "the report");
+  assert.match(log.reports[0], /the task[^]*go on/);
+  assert.doesNotMatch(log.reports[0], /lost/);
+});
+
 // A session in a terminal of the user.
 async function openTerminal(sessionId, ...args) {
   const child = spawn("claude", [...args, sessionId, "--name", "own"], { cwd: home, stdio: ["pipe", "ignore", "ignore"] });

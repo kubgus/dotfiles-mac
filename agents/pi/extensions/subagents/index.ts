@@ -5,7 +5,8 @@
 // /team hands this terminal to one, in the real UI of its provider, until the user quits it.
 //
 // The roster is saved in the lead's session, the memory of a member in a session of its
-// own. When the lead ends or reloads, its members stop, and a message brings them back.
+// own. When the lead ends or reloads, its members stop, and a message brings them back. The
+// lead is told whose report it still waited for.
 //
 // Trust boundary: the lead writes the instructions, and a page it read can have planted
 // the text. Nothing asks before a member starts, so what one may do is up to its provider:
@@ -99,6 +100,7 @@ export default function (pi: ExtensionAPI) {
       readRoster(ctx),
     );
     current = { team, dialogs };
+    team.tellCutOff();
     if (ctx.mode !== "tui") return;
     showPanel(ctx, team, dialogs, (tui) => {
       status?.dispose();

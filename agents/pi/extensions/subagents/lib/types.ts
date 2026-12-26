@@ -16,6 +16,8 @@ export interface MemberSpec {
   sessionId: string;
   /** Its first task, until its first turn begins. Before that there is no session to resume. */
   pending?: string;
+  /** The lead wrote to it and has heard nothing since. Saved, because the lead can end before the answer. */
+  owesReport?: boolean;
   worktree?: Worktree;
 }
 
@@ -49,6 +51,7 @@ export interface Ask extends Question {
 export type RunnerEvent =
   | { type: "working" }
   | { type: "tool"; name: string; input: unknown }
+  | { type: "tool_done" }
   | { type: "context"; tokens?: number; window?: number }
   | { type: "compacted" }
   | { type: "ask"; ask: Ask }
@@ -87,8 +90,8 @@ export interface Member {
   /** What it asked the user, each with what takes the question back. */
   asks: { id: string; cancel(): void }[];
   isInTurn: boolean;
-  /** The lead wrote to it and has heard nothing since. */
-  owesReport: boolean;
+  /** Tool calls that run now. */
+  openTools: number;
   address?: string;
   runner?: Runner;
   /** It runs in a terminal of the user, and pi only writes to it. Otherwise pi runs it. */
