@@ -189,7 +189,7 @@ export class Team {
     this.addItem(member, item);
     if (item.kind === "tool") {
       if (MESSAGE_TOOLS.includes(item.name)) this.messageCount += 1;
-      member.activity = describeTool(item.name, item.input).replaceAll(`${member.spec.cwd}/`, "");
+      member.activity = describeTool(item.name, item.input, member.spec.cwd);
     }
     this.host.refresh();
   }

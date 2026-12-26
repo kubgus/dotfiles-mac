@@ -66,9 +66,9 @@ class TranscriptScreen implements Component {
 
   render(width: number): string[] {
     const { member, theme } = this;
-    const status = ` ${member.spec.role}, ${STATE_LOOK[member.state].label} ${formatAge(member.since)}`;
-    const header = theme.bold(toLine(member.spec.name)) + theme.fg("dim", `${toLine(status)}  (tab next, esc back)`);
-    const lines = member.items.length ? this.transcript.render(member.items, width) : [theme.fg("dim", describeEmpty(member))];
+    const status = `${toLine(member.spec.role)}, ${STATE_LOOK[member.state].label} ${formatAge(member.since)}`;
+    const header = `${theme.bold(member.spec.name)}  ${theme.fg("dim", `${status}  (tab next, esc back)`)}`;
+    const lines = member.items.length ? this.transcript.render(member, width) : [theme.fg("dim", describeEmpty(member))];
     const height = this.getHeight();
     // Someone who scrolled up keeps the same lines in view while new ones arrive.
     if (this.scroll > 0) this.scroll += lines.length - this.lineCount;

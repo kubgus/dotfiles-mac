@@ -93,7 +93,7 @@ export function startClaude(spec: StartedSpec, options: LaunchOptions, emit: Emi
       child.write({ type: "control_response", response: { subtype: "success", request_id: requestId, response } });
     return {
       id: requestId,
-      title: describeTool(request.tool_name, request.input),
+      title: describeTool(request.tool_name, request.input, spec.cwd),
       detail: [request.decision_reason, JSON.stringify(request.input, null, 2)].filter(Boolean).join("\n\n"),
       options: [ALLOW, DENY, DENY_WITH_REASON],
       reasonOption: DENY_WITH_REASON,
