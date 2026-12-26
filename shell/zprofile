@@ -122,6 +122,14 @@ export LDFLAGS="-L/opt/homebrew/opt/ffmpeg-full/lib"
 export CPPFLAGS="-I/opt/homebrew/opt/ffmpeg-full/include"
 
 # -----------------------
+# Rex
+# -----------------------
+if [[ "${TERM_PROGRAM:-}" == rex ]]; then
+  # Show images in sessions
+  export CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1
+fi
+
+# -----------------------
 # Secrets (login keychain)
 # -----------------------
 _export_secret() {
