@@ -12,6 +12,9 @@ export const CONTEXT_HIGH_PERCENT = 85;
 // Where a member compacts. The models take up to 1M tokens, but every turn reads all of it
 // again. Claude Code accepts no less than 100k here.
 export const MAX_CONTEXT_TOKENS = 200_000;
+// Labels the tab after each turn of the lead: see ui/program-status.ts.
+export const VERDICT_MODEL = { provider: "anthropic", id: "claude-haiku-5-5" };
+export const VERDICT_TIMEOUT_MS = 6_000;
 // Members run in parallel, and the local server keeps one model loaded.
 export const LOCAL_PROVIDERS = ["llama.cpp"];
 // Claude Code and pi take the same levels, and lower one that the model lacks.
