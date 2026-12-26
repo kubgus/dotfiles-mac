@@ -1,9 +1,9 @@
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 
-import { cleanText } from "../../peers/lib/text.ts";
+import { cleanText, toLine } from "../../peers/lib/text.ts";
 import { CONTEXT_HIGH_PERCENT, CONTEXT_WARN_PERCENT } from "../config.ts";
 import { getContextPercent } from "../lib/team.ts";
-import type { Member, MemberState } from "../lib/types.ts";
+import type { Member, MemberSpec, MemberState } from "../lib/types.ts";
 
 export const STATE_LOOK: Record<MemberState, { icon: string; label: string; color: ThemeColor }> = {
   starting: { icon: "◌", label: "starting", color: "muted" },
@@ -24,6 +24,11 @@ export function formatAge(since: number): string {
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h`;
+}
+
+/** "opus-5-5" for "anthropic/claude-opus-5-5": the column is narrow. */
+export function formatModel({ model }: MemberSpec): string {
+  return toLine(model ?? "-").replace(/^.*\//, "").replace(/^claude-/, "");
 }
 
 export function formatContext(member: Member, theme: Theme): string {

@@ -146,6 +146,14 @@ test("the panel fits every width", () => {
   }
 });
 
+test("the panel shows model and effort, and a dash where it does not know them", () => {
+  const spec = { name: "Ana", role: "Reviewer", model: "anthropic/claude-opus-5-5", effort: "medium" };
+  const members = [member({ spec }), member()];
+  const [, known, unknown] = renderPanel({ members, messageCount: 0 }, theme, 120);
+  assert.match(known, /Reviewer +opus-5-5 +medium +working/);
+  assert.match(unknown, /Reviewer +- +- +working/);
+});
+
 const { TeamStatus } = await load("subagents/ui/program-status.ts");
 // No model: then the rule of the extension decides.
 function makeStatus(members) {

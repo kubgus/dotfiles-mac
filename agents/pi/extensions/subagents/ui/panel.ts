@@ -6,25 +6,30 @@ import { PANEL_TICK_MS } from "../config.ts";
 import type { Team } from "../lib/team.ts";
 import type { Member } from "../lib/types.ts";
 import type { Dialogs } from "./dialogs.ts";
-import { formatAge, formatContext, STATE_LOOK } from "./format.ts";
+import { formatAge, formatContext, formatModel, STATE_LOOK } from "./format.ts";
 
 const NAME_WIDTH = 10;
 const ROLE_WIDTH = 14;
+const MODEL_WIDTH = 12;
+const EFFORT_WIDTH = 6;
 const STATE_WIDTH = 8;
 const CONTEXT_WIDTH = 8;
 const AGE_WIDTH = 4;
 const GAP = "  ";
 // Under these widths a column goes, so that the activity keeps some room.
+const MIN_WIDTH_FOR_MODEL = 100;
 const MIN_WIDTH_FOR_AGE = 80;
 const MIN_WIDTH_FOR_ROLE = 64;
 
 function renderRow(member: Member, theme: Theme, width: number): string {
   const { icon, label, color } = STATE_LOOK[member.state];
   const hasRole = width >= MIN_WIDTH_FOR_ROLE;
+  const hasModel = width >= MIN_WIDTH_FOR_MODEL;
   const hasAge = width >= MIN_WIDTH_FOR_AGE;
   const fixed = [
     2 + NAME_WIDTH,
     ...(hasRole ? [ROLE_WIDTH] : []),
+    ...(hasModel ? [MODEL_WIDTH, EFFORT_WIDTH] : []),
     STATE_WIDTH,
     CONTEXT_WIDTH,
     ...(hasAge ? [AGE_WIDTH] : []),
@@ -33,6 +38,12 @@ function renderRow(member: Member, theme: Theme, width: number): string {
   const cells = [
     theme.fg(color, `${icon} `) + truncateToWidth(toLine(member.spec.name), NAME_WIDTH, "…", true),
     ...(hasRole ? [theme.fg("muted", truncateToWidth(toLine(member.spec.role), ROLE_WIDTH, "…", true))] : []),
+    ...(hasModel
+      ? [
+          theme.fg("muted", truncateToWidth(formatModel(member.spec), MODEL_WIDTH, "…", true)),
+          theme.fg("muted", (member.spec.effort ?? "-").padEnd(EFFORT_WIDTH)),
+        ]
+      : []),
     theme.fg(color, label.padEnd(STATE_WIDTH)),
     truncateToWidth(toLine(member.activity), activityWidth, "…", true),
     formatContext(member, theme),
