@@ -246,14 +246,16 @@ const { TeamStatus } = await load("subagents/ui/program-status.ts");
 // No model: then the rule of the extension decides.
 function makeStatus(members) {
   const sent = [];
+  const messages = [];
   class Terminal {
     setProgramStatus(status) {
       sent.push(status.state);
+      messages.push(status.message);
     }
   }
   const terminal = new Terminal();
   const status = new TeamStatus({ isIdle: () => true, model: undefined }, { members }, terminal);
-  return { sent, terminal, status };
+  return { sent, messages, terminal, status };
 }
 
 test("done waits for the team, and is said once", async () => {
@@ -279,6 +281,49 @@ test("a dialog on top of a withheld done", async () => {
   terminal.setProgramStatus({ state: "blocked" });
   terminal.setProgramStatus({ state: "done" });
   assert.equal(sent.at(-1), "working");
+});
+
+test("a verdict or a change of the team does not hide a dialog", async () => {
+  const members = [member()];
+  const { sent, terminal, status } = makeStatus(members);
+  status.onRunStart(false);
+  terminal.setProgramStatus({ state: "done" });
+  // Before the verdict is there.
+  terminal.setProgramStatus({ state: "blocked" });
+  await sleep(20);
+  members[0].state = "idle";
+  status.onTeamChange();
+  await sleep(150);
+  assert.equal(sent.at(-1), "blocked");
+  terminal.setProgramStatus({ state: "done" });
+  assert.equal(sent.at(-1), "done");
+});
+
+test("the tab gets the new name of the session", async () => {
+  const { messages, terminal, status } = makeStatus([member()]);
+  status.onRunStart(true);
+  terminal.setProgramStatus({ state: "done", message: "old" });
+  await sleep(20);
+  terminal.setProgramStatus({ state: "done", message: "new" });
+  assert.equal(messages.at(-1), "new");
+});
+
+const { openMember } = await load("subagents/ui/open.ts");
+test("Ctrl+C while a member has the terminal does not end the lead", async () => {
+  const tui = { stop() {}, start() {}, requestRender() {} };
+  const ctx = {
+    mode: "tui",
+    ui: { custom: (factory) => new Promise((resolve) => factory(tui, theme, keybindings, resolve)), notify() {}, setTitle() {} },
+    sessionManager: { getSessionName() {}, getCwd: () => "/" },
+  };
+  const before = process.listenerCount("SIGINT");
+  const team = {
+    members: [member()],
+    whenReady: async () => ({ openTools: 0 }),
+    open: (_name, run) => run({ command: "/bin/sleep", args: ["0.3"] }, "/", () => process.kill(process.pid, "SIGINT")),
+  };
+  await openMember(ctx, team, new Dialogs(ctx), "Ana");
+  assert.equal(process.listenerCount("SIGINT"), before);
 });
 
 test("a reload does not leave the tab at working", async () => {

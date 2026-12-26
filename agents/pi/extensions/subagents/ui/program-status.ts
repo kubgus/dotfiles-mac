@@ -30,6 +30,8 @@ export class TeamStatus {
   private runEnd: RunEnd | undefined;
   /** The tab says "working" in place of a "done". */
   private isWithheld = false;
+  /** A dialog is open. The tab says so until pi reports what is under it. */
+  private isBlocked = false;
   private timer: NodeJS.Timeout | undefined;
 
   constructor(ctx: ExtensionContext, team: Team, terminal: Terminal) {
@@ -73,7 +75,8 @@ export class TeamStatus {
 
   private pass(status: ProgramStatus): void {
     // A dialog covers what was there, and pi repeats that afterwards.
-    if (status.state === "blocked") {
+    this.isBlocked = status.state === "blocked";
+    if (this.isBlocked) {
       this.send(status);
       return;
     }
@@ -83,6 +86,8 @@ export class TeamStatus {
       return;
     }
     if (this.runEnd) {
+      // The session can have a new name since.
+      this.runEnd.status = status;
       this.show(this.runEnd);
       return;
     }
@@ -99,6 +104,7 @@ export class TeamStatus {
   }
 
   private show(runEnd: RunEnd): void {
+    if (this.isBlocked) return;
     // Nobody is left to wait for.
     if (runEnd.verdict === "waiting" && !this.isTeamBusy()) runEnd.verdict = "finished";
     this.isWithheld = runEnd.verdict === undefined || runEnd.verdict === "waiting";

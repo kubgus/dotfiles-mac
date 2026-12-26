@@ -25,7 +25,8 @@ export function registerManage(pi: ExtensionAPI, getTeam: () => Team): void {
     label: "Subagent Send",
     description:
       "Send a message to a member of your team: a new task, an answer, a correction. It reaches a busy one between two of " +
-      "its steps, wakes an idle one, and brings a stopped one back with its memory. The answer arrives as a report.",
+      "its steps, wakes an idle one, and brings a stopped one back with its memory. The answer arrives as a report, or as a " +
+      "message from one that runs in a terminal of the user.",
     promptSnippet: "Give a team member a message or its next task",
     parameters: Type.Object({
       name: Type.String({ minLength: 1 }),
@@ -56,7 +57,7 @@ export function registerManage(pi: ExtensionAPI, getTeam: () => Team): void {
     label: "Subagent Stop",
     description:
       "Stop a member. Work in progress ends, but it keeps its memory and subagent_send brings it back. " +
-      "One in a terminal of the user only leaves the team, and goes on there.",
+      "One in a terminal of the user goes on there: only its link to the team ends, until you write to it again.",
     promptSnippet: "Stop a team member",
     parameters: Type.Object({
       name: Type.String({ minLength: 1 }),
@@ -70,8 +71,10 @@ export function registerManage(pi: ExtensionAPI, getTeam: () => Team): void {
     }),
     async execute(_toolCallId, { name, dismiss }) {
       if (!dismiss) {
+        const { isAttached } = getTeam().find(name);
         await getTeam().stop(name);
-        return { content: [{ type: "text", text: `${name} is stopped` }], details: {} };
+        const text = isAttached ? `${name} is let go, and goes on in the terminal of the user` : `${name} is stopped`;
+        return { content: [{ type: "text", text }], details: {} };
       }
       const kept = await getTeam().dismiss(name);
       const note = kept ? `. ${kept}` : "";

@@ -14,9 +14,14 @@ function restoreTitle({ ui, sessionManager }: ExtensionContext): void {
   ui.setTitle(["π", sessionManager.getSessionName(), basename(sessionManager.getCwd())].filter(Boolean).join(" - "));
 }
 
-// Not spawnSync: the lead and the other members go on while the user is away.
+function ignoreSigint(): void {}
+
+// Not spawnSync: the lead and the other members go on while the user is away. Without pi's UI
+// the terminal turns Ctrl+C into a signal for both processes, before the UI of the member runs
+// and after it ends. It must not end the lead.
 function runInTerminal(ctx: ExtensionContext, ui: UiCommand, cwd: string, onStart: (pid: number) => void): Promise<void> {
   return ctx.ui.custom<void>((tui, _theme, _keybindings, done) => {
+    process.on("SIGINT", ignoreSigint);
     tui.stop();
     process.stdout.write("\x1b[2J\x1b[H");
     const child = spawn(ui.command, ui.args, { cwd, stdio: "inherit" });
@@ -25,6 +30,7 @@ function runInTerminal(ctx: ExtensionContext, ui: UiCommand, cwd: string, onStar
       .catch((err: Error) => ctx.ui.notify(err.message, "error"))
       .finally(() => {
         tui.start();
+        process.removeListener("SIGINT", ignoreSigint);
         restoreTitle(ctx);
         tui.requestRender(true);
         done();
