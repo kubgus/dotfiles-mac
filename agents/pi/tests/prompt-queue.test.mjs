@@ -405,6 +405,36 @@ test("a question that outlived its call stays when that call is aborted", async 
   }
 });
 
+test("a permission that outlived its call stays when that call is aborted, but not one that a member waits for", async (t) => {
+  const { ui, open, origin, queue } = makeUi(t);
+  const ctx = { ui, mode: "tui" };
+  const question = { title: "Fetch?", detail: "x", options: ["Yes", "No"], safeOption: "No" };
+  const theme = { fg: (_color, text) => text };
+  void ui.select("In front", ["a"]).catch(() => {});
+  const call = new AbortController();
+  const answer = inTool(origin, () => askInDialog(ctx, question, call.signal));
+  answer.catch(() => {});
+  await settle();
+  mock.timers.tick(5 * MINUTE);
+  await assert.rejects(answer, isUnanswered);
+  open[0].resolve("a");
+  await settle();
+  const results = [];
+  open[1].args[0]({}, theme, {}, (result) => results.push(result));
+  call.abort();
+  assert.deepEqual(results, []);
+  open[1].resolve({ option: "No" });
+  await settle();
+
+  queue.noteInput();
+  const member = new AbortController();
+  void askInDialog(ctx, question, member.signal, { waitingMember: "Ana" });
+  open[2].args[0]({}, theme, {}, (result) => results.push(result));
+  mock.timers.tick(5 * MINUTE);
+  member.abort();
+  assert.deepEqual(results, [{}]);
+});
+
 test("a late yes to a dialog of these extensions answers the same call once, any other yes does not", async (t) => {
   const { ui, open, late, origin } = makeUi(t);
   const ctx = { ui, mode: "tui" };

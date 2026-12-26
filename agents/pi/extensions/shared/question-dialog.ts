@@ -188,6 +188,8 @@ export async function askInDialog(
   let dialog: QuestionDialog | undefined;
   let isLate = false;
   let close = () => {};
+  // The dialog can outlive the call, and then the signal of the call must not close it.
+  let isCallOpen = true;
   const queue: QueueOptions<Choice> = {
     ...toQueueOptions(question, signal),
     ...waiting,
@@ -202,7 +204,7 @@ export async function askInDialog(
     const choice = await ui.custom<Choice | undefined>(
       (tui, theme, keybindings, done) => {
         close = () => done({});
-        signal?.addEventListener("abort", close, { once: true });
+        if (isCallOpen) signal?.addEventListener("abort", close, { once: true });
         dialog = new QuestionDialog(tui, theme, keybindings, question, done);
         if (isLate) dialog.selectSafeOption();
         return dialog;
@@ -212,7 +214,7 @@ export async function askInDialog(
     // Taken back before it was on the screen.
     return choice ?? {};
   } finally {
-    // The dialog can outlive the call, and then the signal of the call must not close it.
+    isCallOpen = false;
     signal?.removeEventListener("abort", close);
   }
 }
