@@ -1,12 +1,12 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { askInDialog } from "../../shared/question-dialog.ts";
+import { askInDialog, toDenial } from "../../shared/question-dialog.ts";
 
 const YES = "Yes";
 const NO = "No";
 
-// "host" means every URL on the host of href is allowed, "url" only href itself.
-export async function confirmFetch(href: string, ctx: ExtensionContext, signal?: AbortSignal): Promise<"url" | "host"> {
+// "host" means every URL on the host of href is allowed, "url" only href itself, "once" only this call.
+export async function confirmFetch(href: string, ctx: ExtensionContext, signal?: AbortSignal): Promise<"once" | "url" | "host"> {
   if (!ctx.hasUI) {
     throw new Error(`web_fetch needs approval for ${href}, which neither the user nor web_search gave`);
   }
@@ -17,12 +17,14 @@ export async function confirmFetch(href: string, ctx: ExtensionContext, signal?:
     options: [hostOption, YES, NO],
     preselected: YES,
     safeOption: NO,
+    tool: "web_fetch",
   };
-  const { option } = await askInDialog(ctx, question, signal);
+  const { option, isPass } = await askInDialog(ctx, question, signal);
   // A call that was cancelled meanwhile must not leave an approval behind.
   signal?.throwIfAborted();
   if (option !== YES && option !== hostOption) {
-    throw new Error(`The user did not allow web_fetch of ${href}`);
+    throw toDenial(question);
   }
-  return option === YES ? "url" : "host";
+  if (option === hostOption) return "host";
+  return isPass ? "once" : "url";
 }

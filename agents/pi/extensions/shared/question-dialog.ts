@@ -11,6 +11,7 @@ import {
 import { type Component, type Focusable, Input, SelectList, truncateToWidth, type TUI, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 import { cleanText, toLine } from "../peers/lib/text.ts";
+import { formatDenied, type QueueOptions } from "./queued-prompt.ts";
 import { TypingGuard } from "./typing-guard.ts";
 
 export interface Question {
@@ -24,13 +25,20 @@ export interface Question {
   reasonOption?: string;
   /** The option that changes nothing. It is preselected if the detail does not fit. */
   safeOption?: string;
+  /** The tool call that needs the permission. A late yes lets the same call through, once. */
+  tool?: string;
 }
 
 export interface Choice {
   /** None if the user dismissed the question, or if signal took it back. */
   option?: string;
   reason?: string;
+  /** A late yes, for this one call. */
+  isPass?: boolean;
 }
+
+/** For a permission that the user has to be asked for in the name of a team member. */
+export type Waiting = Pick<QueueOptions<Choice>, "waitingMember" | "onUnanswered">;
 
 function toLines(text: string): string[] {
   return cleanText(text).replaceAll("\t", "  ").split("\n");
@@ -38,8 +46,8 @@ function toLines(text: string): string[] {
 
 // Two borders, the title, and an empty line on each side of the detail.
 const FRAME_LINES = 5;
-// pi's footer, and the panel, which is one line while a question is open.
-const LINES_BELOW = 4;
+// pi's footer, the line of the prompt queue, and the panel, which is one line while a prompt is open.
+const LINES_BELOW = 5;
 const MIN_DETAIL_LINES = 3;
 const ANSWER_KEYS = ["tui.select.up", "tui.select.down", "tui.select.confirm", "tui.select.cancel"] as const;
 
@@ -81,6 +89,11 @@ class QuestionDialog implements Component, Focusable {
     };
   }
 
+  /** Time passed since the user last looked, so an enter must not approve. */
+  selectSafeOption(): void {
+    this.list.setSelectedIndex(this.question.options.indexOf(this.question.safeOption ?? ""));
+  }
+
   /** pi also calls it when a dialog that covered this one has closed. */
   invalidate(): void {
     this.guard.restart();
@@ -116,9 +129,7 @@ class QuestionDialog implements Component, Focusable {
     this.pageLines = pageLines;
     this.lineCount = lines.length;
     const isAllShown = lines.length <= room;
-    if (this.isAllShown && !isAllShown) {
-      this.list.setSelectedIndex(this.question.options.indexOf(this.question.safeOption ?? ""));
-    }
+    if (this.isAllShown && !isAllShown) this.selectSafeOption();
     this.isAllShown = isAllShown;
     return lines.slice(this.firstLine, this.firstLine + pageLines);
   }
@@ -141,16 +152,67 @@ class QuestionDialog implements Component, Focusable {
   }
 }
 
-export async function askInDialog({ ui, mode }: ExtensionContext, question: Question, signal?: AbortSignal): Promise<Choice> {
+function toRequest({ tool, title, detail }: Question): string {
+  return cleanText(`${tool ?? title}: ${detail}`);
+}
+
+/** The error for a tool call that the user said no to. */
+export function toDenial(question: Question): Error {
+  return new Error(formatDenied(toRequest(question)));
+}
+
+function toQueueOptions(question: Question, signal?: AbortSignal): QueueOptions<Choice> {
+  const { tool, title, detail, safeOption, reasonOption } = question;
+  return {
+    request: toRequest(question),
+    key: JSON.stringify([tool, title, detail]),
+    signal,
+    describe: ({ option } = {}) => {
+      const isNo = !option || !safeOption || option === safeOption || option === reasonOption;
+      return { verdict: isNo ? "denied" : "allowed" };
+    },
+    ...(tool ? { pass: { tool, toReplay: (choice) => ({ ...choice, isPass: true }) } } : {}),
+  };
+}
+
+export async function askInDialog(
+  { ui, mode }: ExtensionContext,
+  question: Question,
+  signal?: AbortSignal,
+  waiting: Waiting = {},
+): Promise<Choice> {
   if (signal?.aborted) return {};
   if (mode !== "tui") {
     return { option: await ui.select(`${question.title}\n${question.detail}`, question.options, { signal }) };
   }
-  return ui.custom<Choice>(
-    (tui, theme, keybindings, done) => {
-      signal?.addEventListener("abort", () => done({}), { once: true });
-      return new QuestionDialog(tui, theme, keybindings, question, done);
+  let dialog: QuestionDialog | undefined;
+  let isLate = false;
+  let close = () => {};
+  const queue: QueueOptions<Choice> = {
+    ...toQueueOptions(question, signal),
+    ...waiting,
+    onUnanswered: () => {
+      isLate = true;
+      dialog?.selectSafeOption();
+      waiting.onUnanswered?.();
     },
-    { blocked: { kind: "permission", message: toLine(question.title) } },
-  );
+  };
+  const blocked = { kind: "permission" as const, message: toLine(question.title) };
+  try {
+    const choice = await ui.custom<Choice | undefined>(
+      (tui, theme, keybindings, done) => {
+        close = () => done({});
+        signal?.addEventListener("abort", close, { once: true });
+        dialog = new QuestionDialog(tui, theme, keybindings, question, done);
+        if (isLate) dialog.selectSafeOption();
+        return dialog;
+      },
+      { blocked, queue } as { blocked: typeof blocked },
+    );
+    // Taken back before it was on the screen.
+    return choice ?? {};
+  } finally {
+    // The dialog can outlive the call, and then the signal of the call must not close it.
+    signal?.removeEventListener("abort", close);
+  }
 }

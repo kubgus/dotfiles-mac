@@ -12,7 +12,7 @@ const { Dialogs } = await load("subagents/ui/dialogs.ts");
 
 const KEYS = { "tui.select.up": "\x1b[A", "tui.select.down": "\x1b[B", "tui.select.confirm": "\r", "tui.select.cancel": "\x1b" };
 const keybindings = { matches: (data, key) => KEYS[key] === data };
-const LINES_BELOW = 4;
+const LINES_BELOW = 5;
 
 function makeDialogs(rows = 30) {
   let shown;

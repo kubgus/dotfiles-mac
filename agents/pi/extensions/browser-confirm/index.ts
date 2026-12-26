@@ -7,7 +7,7 @@
 // ask in, as in pi -p, the browser does not start. A browser started through bash is not seen.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { askInDialog } from "../shared/question-dialog.ts";
+import { askInDialog, toDenial } from "../shared/question-dialog.ts";
 import { isBrowserRunning } from "./lib/processes.ts";
 
 const BROWSER_TOOL = /^mcp__playwright__browser_(?!close$)/;
@@ -30,11 +30,14 @@ export default function (pi: ExtensionAPI) {
       detail: typeof target === "string" ? target : event.toolName,
       options: [YES, NO],
       safeOption: NO,
+      tool: event.toolName,
     };
     approval ??= askInDialog(ctx, question, ctx.signal).then(({ option }) => option === YES);
-    if (!(await approval)) {
+    try {
+      if (!(await approval)) throw toDenial(question);
+    } catch (err) {
       approval = undefined;
-      return { block: true, reason: "The user did not allow a browser window. Do not try again unless asked to." };
+      return { block: true, reason: (err as Error).message };
     }
   });
 
