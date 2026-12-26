@@ -7,8 +7,13 @@ description: >-
 
 # Message a pi session
 
-1. List the open ones: `cat ~/.pi/agent/peers/*.json`. Each has an `id`, `cwd`, `status`, an
-   `address`, and a `name` if it was given one. If no file matches, none is open.
+1. List the open ones. Each has an `id`, `cwd`, `status`, an `address`, and a `name` if it was
+   given one. No output means that none is open.
+
+   ```sh
+   for f in ~/.pi/agent/peers/*.json; do kill -0 "$(basename "$f" .json)" 2>/dev/null && cat "$f" && echo; done
+   ```
+
 2. Pick by name or directory. If more than one fits, ask Kubo which he means.
 3. Call SendMessage with `to` set to the whole `address`, `uds:` included. A name fails.
 

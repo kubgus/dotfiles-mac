@@ -1,9 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { replaceControlCharacters } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
-import { listClaudeSessions } from "../lib/claude.ts";
-import { listPiSessions } from "../lib/registry.ts";
+import { listOpenSessions } from "../lib/sessions.ts";
+import { toLine } from "../lib/text.ts";
 
 export function registerPeerList(pi: ExtensionAPI): void {
   pi.registerTool({
@@ -13,8 +12,8 @@ export function registerPeerList(pi: ExtensionAPI): void {
     promptSnippet: "List the other agent sessions open on this machine",
     parameters: Type.Object({}),
     async execute() {
-      const peers = [...listPiSessions(), ...listClaudeSessions()];
-      const rows = peers.map((p) => replaceControlCharacters(`${p.id} - ${p.name ?? "(no name)"} - ${p.status} - ${p.cwd}`));
+      const peers = await listOpenSessions();
+      const rows = peers.map((p) => toLine(`${p.id} - ${p.name ?? "(no name)"} - ${p.status} - ${p.cwd}`));
       return { content: [{ type: "text", text: rows.join("\n") || "No other session is open" }], details: { peers } };
     },
   });

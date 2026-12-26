@@ -3,11 +3,12 @@
 // https://code.claude.com/docs/en/cross-session-messaging. The session files, the tag and
 // the attributes are not: they were read from version 2.1.358 and tried in both directions
 // on 2026-12-26. If messages stop arriving after an update, look here first.
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { isAlive, type Peer, readSessionFile } from "./peer.ts";
+import { toLine } from "./text.ts";
 
 export interface PeerMessage {
   /** Where an answer goes, as "uds:/path". */
@@ -25,17 +26,25 @@ export function encodeMessage({ from, fromName, text }: Required<PeerMessage>): 
   return `${JSON.stringify({ type: "user", message: { role: "user", content }, from })}\n`;
 }
 
+function toText(content: unknown): string | undefined {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return undefined;
+  return (content as { text?: unknown }[]).flatMap(({ text }) => (typeof text === "string" ? [text] : [])).join("\n");
+}
+
 // Undefined for the lines that are not messages, such as the auth line that may come first.
 export function decodeMessage(line: string): PeerMessage | undefined {
   const record = JSON.parse(line) as { type?: unknown; message?: { content?: unknown } } | null;
-  const content = record?.message?.content;
-  if (record?.type !== "user" || typeof content !== "string") return undefined;
+  const content = toText(record?.message?.content);
+  if (record?.type !== "user" || !content) return undefined;
   const [, attributes, text] = content.match(TAG) ?? [];
   // A script that posts plain text, or a notice of Claude Code itself.
   if (text === undefined) return { text: content };
+  // Both end up in a sentence of ours, so neither may bring a line of its own.
+  const fromName = attributes.match(/ from-name="([^"]+)"/)?.[1];
   return {
-    from: attributes.match(/ from="([^"]+)"/)?.[1],
-    fromName: attributes.match(/ from-name="([^"]+)"/)?.[1],
+    from: attributes.match(/ from="(uds:[^"\s]+)"/)?.[1],
+    fromName: fromName && toLine(fromName),
     text,
   };
 }
@@ -52,6 +61,7 @@ interface SessionFile {
 // Only the .json files: the .key files beside them are credentials.
 export function listClaudeSessions(): Peer[] {
   const dir = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "sessions");
+  if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((file) => file.endsWith(".json"))
     .flatMap((file) => readSessionFile<SessionFile>(join(dir, file)) ?? [])

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { connect } from "node:net";
 
 export interface Peer {
   /** Unique on this machine, unlike the name: "pi-<pid>" or "claude-<pid>". */
@@ -23,12 +24,24 @@ export function isAlive(pid: number): boolean {
   }
 }
 
-/** What a session says about itself. Undefined if it ended after its file was listed. */
+/** A process can have the pid of a session that was killed, so only the socket tells for sure. */
+export function isListening({ address }: Peer): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect(address.replace(/^uds:/, ""));
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+  });
+}
+
+/** What a session says about itself. Undefined if it just ended, or writes its file right now. */
 export function readSessionFile<T>(path: string): T | undefined {
   try {
     return JSON.parse(readFileSync(path, "utf8")) as T;
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    if (err instanceof SyntaxError || (err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw err;
   }
 }

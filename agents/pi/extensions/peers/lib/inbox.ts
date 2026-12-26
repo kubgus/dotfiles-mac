@@ -17,6 +17,19 @@ function readLines(socket: Socket, onLine: (line: string) => void): void {
     lines.filter(Boolean).forEach(onLine);
     if (buffer.length > MAX_LINE_CHARS) socket.destroy();
   });
+  // A sender may leave out the last newline.
+  socket.on("end", () => {
+    if (buffer) onLine(buffer);
+  });
+}
+
+// One line that is no message must not cost the ones around it.
+function tryDecode(line: string): PeerMessage | undefined {
+  try {
+    return decodeMessage(line);
+  } catch {
+    return undefined;
+  }
 }
 
 export async function openInbox(path: string, onMessage: (message: PeerMessage) => void): Promise<Inbox> {
@@ -24,15 +37,11 @@ export async function openInbox(path: string, onMessage: (message: PeerMessage) 
   const server = createServer((socket) => {
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
-    // The sender is gone or wrote garbage. Neither may take this session down.
+    // The sender is gone. That must not take this session down.
     socket.on("error", () => socket.destroy());
     readLines(socket, (line) => {
-      try {
-        const message = decodeMessage(line);
-        if (message) onMessage(message);
-      } catch (err) {
-        socket.destroy(err as Error);
-      }
+      const message = tryDecode(line);
+      if (message) onMessage(message);
     });
   });
   // Left by a killed process that had the same pid.
@@ -52,8 +61,11 @@ export async function openInbox(path: string, onMessage: (message: PeerMessage) 
 }
 
 // Resolves when the other session has taken the line, not when its model has read it.
-export function post(address: string, line: string): Promise<void> {
-  return new Promise((resolve, reject) => {
+export async function post(address: string, line: string): Promise<void> {
+  if (line.length > MAX_LINE_CHARS) {
+    throw new Error(`The message is too long: ${line.length} characters of at most ${MAX_LINE_CHARS}. Write it to a file and send the path`);
+  }
+  await new Promise<void>((resolve, reject) => {
     const socket = connect(address.replace(/^uds:/, ""));
     socket.setTimeout(SEND_TIMEOUT_MS, () => socket.destroy(new Error(`no answer in ${SEND_TIMEOUT_MS} ms`)));
     socket.on("error", (err) => reject(new Error(`Could not deliver to ${address}: ${err.message}`, { cause: err })));
