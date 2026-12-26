@@ -1,7 +1,8 @@
 -- A travel session: nosleep keeps the Mac awake in a bag. It runs as typed input
 -- to a shell, so Ctrl-C leaves a prompt to start it again.
 --
--- There is only ever one: nosleep holds machine-wide state (sleep), so a second press selects the session that is already open.
+-- There is only ever one: nosleep holds machine-wide state (sleep), so a
+-- second press selects the session that is already open.
 
 local LABEL = "travel"
 
