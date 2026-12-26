@@ -30,7 +30,8 @@ function describeInput(input: unknown): string {
   return Object.entries(input ?? {})
     .map(([key, value]) => {
       const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-      return text.includes("\n") ? `${key}:\n${text}` : `${key}: ${text}`;
+      // Indented, so that no line of a value can look like another key.
+      return text.includes("\n") ? `${key}:\n  ${text.replaceAll("\n", "\n  ")}` : `${key}: ${text}`;
     })
     .join("\n");
 }

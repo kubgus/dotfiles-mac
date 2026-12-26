@@ -75,9 +75,8 @@ export default function (pi: ExtensionAPI) {
         { customType: "subagent-report", content: cleanText(text), display: true },
         { triggerTurn, deliverAs: "steer" },
       );
-    // The panel under a dialog: a title, and a line for each member.
-    const dialogs: Dialogs = new Dialogs(ctx, () => team.members.length + 1);
-    const team: Team = new Team(
+    const dialogs = new Dialogs(ctx);
+    const team = new Team(
       {
         leadAddress: ownAddress(),
         leadName: () => pi.getSessionName() ?? "lead",
@@ -92,7 +91,7 @@ export default function (pi: ExtensionAPI) {
     );
     current = { team, dialogs };
     if (ctx.mode !== "tui") return;
-    showPanel(ctx, team, (tui) => {
+    showPanel(ctx, team, dialogs, (tui) => {
       status?.dispose();
       status = new TeamStatus(ctx, team, tui.terminal);
       refresh = () => {

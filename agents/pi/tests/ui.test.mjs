@@ -12,18 +12,22 @@ const theme = { fg: (_color, text) => text, bold: (text) => text };
 const { DIALOG_GUARD_MS } = await load("subagents/config.ts");
 const hasDialogs = existsSync(join(extensions, "subagents/ui/dialogs.ts"));
 
-function makeDialogs(rows = 30, below = 5) {
+const KEYS = { "tui.select.up": "\x1b[A", "tui.select.down": "\x1b[B", "tui.select.confirm": "\r", "tui.select.cancel": "\x1b" };
+const keybindings = { matches: (data, key) => KEYS[key] === data };
+const LINES_BELOW = 4;
+
+function makeDialogs(rows = 30) {
   let shown;
   const tui = { terminal: { rows }, requestRender() {} };
   const custom = (factory) =>
     new Promise((resolve) => {
-      const dialog = factory(tui, theme, {}, (choice) => {
+      const dialog = factory(tui, theme, keybindings, (choice) => {
         shown = undefined;
         resolve(choice);
       });
       shown = dialog;
     });
-  return { ctx: { mode: "tui", ui: { custom } }, below, get shown() { return shown; } };
+  return { ctx: { mode: "tui", ui: { custom } }, tui, get shown() { return shown; } };
 }
 const question = (detail) => ({ title: "Bob asks: Bash", detail, options: ["Allow", "Deny", "Deny with a reason"], reasonOption: "Deny with a reason", safeOption: "Deny" });
 const ENTER = "\r";
@@ -32,7 +36,7 @@ const pause = () => sleep(DIALOG_GUARD_MS + 30);
 async function open(detail, rows) {
   const { Dialogs } = await load("subagents/ui/dialogs.ts");
   const screen = makeDialogs(rows);
-  const dialogs = new Dialogs(screen.ctx, () => screen.below);
+  const dialogs = new Dialogs(screen.ctx);
   const answer = dialogs.ask(question(detail));
   await sleep(0);
   return { screen, dialogs, answer };
@@ -52,11 +56,37 @@ test("keys meant for the prompt do not answer, also not after 0.7 s of typing", 
   assert.deepEqual(await answer, { option: "Allow" });
 });
 
+test("typing on after a pause does not answer either", { skip: !hasDialogs }, async () => {
+  const { screen, answer } = await open("command: rm x");
+  screen.shown.render(80);
+  await pause();
+  for (const key of [" ", "t", "h", "e", ENTER, "x", ENTER]) screen.shown.handleInput(key);
+  assert.ok(screen.shown, "still open");
+  await pause();
+  screen.shown.handleInput(ENTER);
+  assert.deepEqual(await answer, { option: "Allow" });
+});
+
+test("what stops fitting, or never fits, is not approved by an enter", { skip: !hasDialogs }, async () => {
+  const detail = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\n");
+  const shrinking = await open(detail, 40);
+  shrinking.screen.shown.render(80);
+  shrinking.screen.tui.terminal.rows = 20;
+  shrinking.screen.shown.render(80);
+  const tiny = await open("command: rm x", 11);
+  tiny.screen.shown.render(80);
+  await pause();
+  shrinking.screen.shown.handleInput(ENTER);
+  tiny.screen.shown.handleInput(ENTER);
+  assert.deepEqual(await shrinking.answer, { option: "Deny" });
+  assert.deepEqual(await tiny.answer, { option: "Deny" });
+});
+
 test("a long detail: the choices fit, Deny is preselected, space shows the rest", { skip: !hasDialogs }, async () => {
   const detail = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n");
   const { screen, answer } = await open(detail, 30);
   const first = screen.shown.render(80);
-  assert.ok(first.length + screen.below + 3 <= 30, `${first.length} lines`);
+  assert.ok(first.length + LINES_BELOW <= 30, `${first.length} lines`);
   assert.ok(first.some((line) => line.includes("Allow")) && first.some((line) => /lines 1 to \d+ of 60/.test(line)));
   await pause();
   let seen = "";
@@ -72,7 +102,7 @@ test("a long detail: the choices fit, Deny is preselected, space shows the rest"
 test("a question waits until the terminal is free, and its guard starts then", { skip: !hasDialogs }, async () => {
   const { Dialogs } = await load("subagents/ui/dialogs.ts");
   const screen = makeDialogs();
-  const dialogs = new Dialogs(screen.ctx, () => 5);
+  const dialogs = new Dialogs(screen.ctx);
   let quit;
   dialogs.runAlone(() => new Promise((resolve) => (quit = resolve)));
   const answer = dialogs.ask(question("x"));
@@ -90,7 +120,7 @@ test("a question waits until the terminal is free, and its guard starts then", {
 test("a question that is taken back closes, open or not", { skip: !hasDialogs }, async () => {
   const { Dialogs } = await load("subagents/ui/dialogs.ts");
   const screen = makeDialogs();
-  const dialogs = new Dialogs(screen.ctx, () => 5);
+  const dialogs = new Dialogs(screen.ctx);
   const [first, second] = [new AbortController(), new AbortController()];
   const answers = [dialogs.ask(question("1"), first.signal), dialogs.ask(question("2"), second.signal)];
   await sleep(0);

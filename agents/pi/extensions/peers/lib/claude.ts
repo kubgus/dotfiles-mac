@@ -7,8 +7,9 @@ import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { MAX_NAME_CHARS } from "../config.ts";
 import { isAlive, type Peer, readSessionFile } from "./peer.ts";
-import { toLine } from "./text.ts";
+import { cleanText, toLine } from "./text.ts";
 
 export interface PeerMessage {
   /** Where an answer goes, as "uds:/path". */
@@ -41,10 +42,11 @@ export function decodeMessage(line: string): PeerMessage | undefined {
   // A script that posts plain text, or a notice of Claude Code itself.
   if (text === undefined) return { text: content };
   // Both end up in a sentence of ours, so neither may bring a line of its own.
+  const from = attributes.match(/ from="(uds:[^"\s]+)"/)?.[1];
   const fromName = attributes.match(/ from-name="([^"]+)"/)?.[1];
   return {
-    from: attributes.match(/ from="(uds:[^"\s]+)"/)?.[1],
-    fromName: fromName && toLine(fromName),
+    from: from && cleanText(from) === from ? from : undefined,
+    fromName: fromName && toLine(fromName).slice(0, MAX_NAME_CHARS),
     text,
   };
 }

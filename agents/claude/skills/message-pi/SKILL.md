@@ -11,7 +11,7 @@ description: >-
    given one. No output means that none is open.
 
    ```sh
-   for f in ~/.pi/agent/peers/*.json; do kill -0 "$(basename "$f" .json)" 2>/dev/null && cat "$f" && echo; done
+   find ~/.pi/agent/peers -name '*.json' | while read -r f; do kill -0 "$(basename "$f" .json)" 2>/dev/null && cat "$f" && echo; done
    ```
 
 2. Pick by name or directory. If more than one fits, ask Kubo which he means.
