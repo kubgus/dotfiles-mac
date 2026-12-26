@@ -1,49 +1,40 @@
 // A member that runs in a terminal of the user, because it was adopted or because the user
 // resumed it there. Only messages reach it: its transcript, its permission dialogs and its
 // end stay with the user. Once that terminal is closed, it can go on in the background.
-import { encodeMessage, listClaudeSessions } from "../../peers/lib/claude.ts";
+import { encodeMessage } from "../../peers/lib/claude.ts";
 import { post } from "../../peers/lib/inbox.ts";
-import type { Peer } from "../../peers/lib/peer.ts";
-import { listPiSessions, ownAddress } from "../../peers/lib/registry.ts";
+import { isAlive, type Peer } from "../../peers/lib/peer.ts";
+import { ownAddress } from "../../peers/lib/registry.ts";
+import { listOpenSessions, listSessions } from "../../peers/lib/sessions.ts";
 import { ATTACHED_POLL_MS } from "../config.ts";
 import type { Emit, MemberSpec, Runner } from "./types.ts";
 
-export function listSessions(): Peer[] {
-  return [...listPiSessions(), ...listClaudeSessions()];
+export async function findOpen(sessionId: string): Promise<Peer | undefined> {
+  return (await listOpenSessions()).find((peer) => peer.sessionId === sessionId);
 }
 
-/** For a poll: undefined if a session writes its file right now, and the next round will do. */
-export function tryList(list: () => Peer[]): Peer[] | undefined {
-  try {
-    return list();
-  } catch (err) {
-    if (err instanceof SyntaxError) return undefined;
-    throw err;
-  }
-}
-
-export function findOpen(sessionId: string): Peer | undefined {
-  return listSessions().find((peer) => peer.sessionId === sessionId);
+/** The same process goes on with another session after /clear, /new or /resume. */
+export function follow(spec: MemberSpec, { sessionId, model, cwd }: Peer): boolean {
+  const next = { sessionId: sessionId ?? spec.sessionId, model: model ?? spec.model };
+  if (next.sessionId === spec.sessionId && next.model === spec.model) return false;
+  Object.assign(spec, next, { cwd });
+  return true;
 }
 
 export function attach(spec: MemberSpec, peer: Peer, leadName: string, emit: Emit): Runner {
+  const pid = Number(peer.id.split("-")[1]);
   let isIdle = true;
 
   const timer = setInterval(() => {
-    const sessions = tryList(listSessions);
-    if (!sessions) return;
-    const now = sessions.find((p) => p.id === peer.id);
+    const now = listSessions().find((p) => p.id === peer.id);
     if (!now) {
+      // It can be writing its file right now.
+      if (isAlive(pid)) return;
       clearInterval(timer);
       emit({ type: "exit", reason: "its terminal was closed" });
       return;
     }
-    // The same process goes on with another session after /clear, /new or /resume.
-    const { sessionId = spec.sessionId, model = spec.model, cwd } = now;
-    if (sessionId !== spec.sessionId || model !== spec.model) {
-      Object.assign(spec, { sessionId, model, cwd });
-      emit({ type: "session_changed" });
-    }
+    if (follow(spec, now)) emit({ type: "session_changed" });
     if (isIdle === (now.status === "idle")) return;
     isIdle = !isIdle;
     // It reports with a message, not with the end of a turn.

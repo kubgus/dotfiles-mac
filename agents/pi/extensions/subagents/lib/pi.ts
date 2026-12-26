@@ -87,6 +87,7 @@ export function startPi(spec: MemberSpec, { intro }: LaunchOptions, emit: Emit):
       title: record.title ?? "Question",
       detail: typeof record.message === "string" ? record.message : "",
       options: isConfirm ? [YES, NO] : (record.options ?? []),
+      safeOption: isConfirm ? NO : record.options?.at(-1),
       answer: (option) => {
         if (option === undefined) return respond({ cancelled: true });
         respond(isConfirm ? { confirmed: option === YES } : { value: option });
@@ -163,7 +164,10 @@ export function startPi(spec: MemberSpec, { intro }: LaunchOptions, emit: Emit):
         break;
       case "compaction_end":
         // Without a result, it failed or was aborted.
-        if (record.result) emit({ type: "compacted" });
+        if (record.result) {
+          contextTokens = 0;
+          emit({ type: "compacted" });
+        }
         setCompacting(false);
         break;
       case "turn_end":

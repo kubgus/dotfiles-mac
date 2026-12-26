@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { STOP_GRACE_MS } from "../config.ts";
 
 const STDERR_TAIL_CHARS = 1_000;
+const LAST_OUTPUT_MS = 200;
 
 export interface JsonlProcess {
   pid: number | undefined;
@@ -13,6 +14,16 @@ export interface JsonlProcess {
 export interface JsonlHandlers {
   onRecord(record: unknown): void;
   onExit(reason: string): void;
+}
+
+// A hook or a library can print something else in between. That must not end the lead.
+function tryParse(line: string): object | undefined {
+  try {
+    const record: unknown = JSON.parse(line);
+    return typeof record === "object" && record !== null ? record : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // A child that talks in lines of JSON. When pi dies, its stdin closes and it ends too.
@@ -26,12 +37,12 @@ export function startJsonl(command: string, args: string[], cwd: string, handler
   }
 
   function readLine(line: string): void {
-    // A warning that a hook or a library printed. It must not end the lead.
-    if (!line.startsWith("{")) {
+    const record = tryParse(line);
+    if (record) {
+      handlers.onRecord(record);
+    } else {
       keepForExit(`${line}\n`);
-      return;
     }
-    handlers.onRecord(JSON.parse(line));
   }
 
   // Not readline: it also splits on U+2028, which is valid inside a JSON string.
@@ -44,15 +55,22 @@ export function startJsonl(command: string, args: string[], cwd: string, handler
   // A write to a child that just ended. Its exit says why.
   child.stdin.on("error", () => {});
 
-  const exited = new Promise<void>((resolve) => {
-    child.once("error", (err) => {
-      handlers.onExit(err.message);
-      resolve();
-    });
-    child.once("close", (code, signal) => {
-      handlers.onExit([`${command} ended with ${signal ?? `code ${code}`}`, stderr.trim()].filter(Boolean).join(": "));
-      resolve();
-    });
+  // A process that cannot start sends an error, and then a close as well.
+  let hasEnded = false;
+  const end = (reason: string) => {
+    if (!hasEnded) handlers.onExit(reason);
+    hasEnded = true;
+  };
+  child.once("error", (err) => end(err.message));
+  child.once("close", (code, signal) => {
+    end([`${command} ended with ${signal ?? `code ${code}`}`, stderr.trim()].filter(Boolean).join(": "));
+  });
+  // "close" comes once the last output is read. But it also waits for whoever inherited the
+  // output, such as a server the member started, so not for long.
+  const ended = new Promise<void>((resolve) => {
+    child.once("close", () => resolve());
+    child.once("error", () => resolve());
+    child.once("exit", () => setTimeout(resolve, LAST_OUTPUT_MS));
   });
 
   return {
@@ -61,7 +79,7 @@ export function startJsonl(command: string, args: string[], cwd: string, handler
     stop: async () => {
       child.kill("SIGTERM");
       const timer = setTimeout(() => child.kill("SIGKILL"), STOP_GRACE_MS);
-      await exited;
+      await ended;
       clearTimeout(timer);
     },
   };

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -82,16 +83,18 @@ export function registerCreate(pi: ExtensionAPI, getTeam: () => Team): void {
     }),
     async execute(_toolCallId, { instructions, deliverable, cwd, worktree, ...params }, _signal, _onUpdate, ctx) {
       requireModel(params.provider, params.model, ctx);
-      const directory = resolve(ctx.cwd, cwd ?? ".");
+      const directory = resolve(ctx.cwd, (cwd ?? ".").replace(/^~(?=\/|$)/, homedir()));
       const copy = worktree ? await createWorktree(directory, params.name) : undefined;
+      const task = `${instructions}\n\nReport back: ${deliverable}`;
       const spec = {
         ...params,
         cwd: copy?.cwd ?? directory,
         worktree: copy?.worktree,
         sessionId: randomUUID(),
+        pending: task,
       };
       try {
-        await getTeam().add(spec, `${instructions}\n\nReport back: ${deliverable}`);
+        await getTeam().add(spec, task);
       } catch (err) {
         if (copy) await removeWorktree(copy.worktree);
         throw err;

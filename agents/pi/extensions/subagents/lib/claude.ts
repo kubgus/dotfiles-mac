@@ -25,6 +25,16 @@ const ALLOW = "Allow";
 const DENY = "Deny";
 const DENY_WITH_REASON = "Deny with a reason";
 
+// As the user would read it: JSON would show a script as one line full of \n.
+function describeInput(input: unknown): string {
+  return Object.entries(input ?? {})
+    .map(([key, value]) => {
+      const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+      return text.includes("\n") ? `${key}:\n${text}` : `${key}: ${text}`;
+    })
+    .join("\n");
+}
+
 interface Block {
   type: string;
   name?: string;
@@ -102,8 +112,9 @@ export function startClaude(spec: MemberSpec, options: LaunchOptions, emit: Emit
     return {
       id: requestId,
       title: describeTool(request.tool_name, request.input, spec.cwd),
-      detail: [request.decision_reason, JSON.stringify(request.input, null, 2)].filter(Boolean).join("\n\n"),
+      detail: [request.decision_reason, describeInput(request.input)].filter(Boolean).join("\n\n"),
       options: [ALLOW, DENY, DENY_WITH_REASON],
+      safeOption: DENY,
       reasonOption: DENY_WITH_REASON,
       answer: (option, reason) =>
         respond(
@@ -112,6 +123,16 @@ export function startClaude(spec: MemberSpec, options: LaunchOptions, emit: Emit
             : { behavior: "deny", message: reason ? `The user denied this: ${reason}` : "The user denied this." },
         ),
     };
+  }
+
+  function onControlRequest(requestId: string, request: NonNullable<ClaudeRecord["request"]>): void {
+    if (request.subtype === "can_use_tool") {
+      emit({ type: "ask", ask: toAsk(requestId, request) });
+      return;
+    }
+    // Without an answer the member would wait for good.
+    const error = `${request.subtype} is not supported`;
+    child.write({ type: "control_response", response: { subtype: "error", request_id: requestId, error } });
   }
 
   function onAssistant({ message }: ClaudeRecord): void {
@@ -143,9 +164,7 @@ export function startClaude(spec: MemberSpec, options: LaunchOptions, emit: Emit
         onResult(record);
         break;
       case "control_request":
-        if (record.request?.subtype === "can_use_tool" && record.request_id) {
-          emit({ type: "ask", ask: toAsk(record.request_id, record.request) });
-        }
+        if (record.request_id && record.request) onControlRequest(record.request_id, record.request);
         break;
       case "control_cancel_request":
         if (record.request_id) emit({ type: "ask_cancelled", id: record.request_id });

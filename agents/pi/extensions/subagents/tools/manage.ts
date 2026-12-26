@@ -1,9 +1,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
+import { toLine } from "../../peers/lib/text.ts";
 import { getContextPercent, type Team } from "../lib/team.ts";
 import type { Member } from "../lib/types.ts";
-import { formatAge, STATE_LOOK, toLine } from "../ui/format.ts";
+import { formatAge, STATE_LOOK } from "../ui/format.ts";
 
 function describeMember(member: Member): string {
   const { spec, state, since, activity } = member;
@@ -73,7 +74,7 @@ export function registerManage(pi: ExtensionAPI, getTeam: () => Team): void {
         return { content: [{ type: "text", text: `${name} is stopped` }], details: {} };
       }
       const kept = await getTeam().dismiss(name);
-      const note = kept ? `. ${kept.path} stays, because ${kept.branch} has work that is not merged` : "";
+      const note = kept ? `. ${kept}` : "";
       return { content: [{ type: "text", text: `${name} left the team${note}` }], details: {} };
     },
   });

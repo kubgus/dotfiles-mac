@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -36,22 +36,43 @@ export async function createWorktree(cwd: string, name: string): Promise<NewWork
   mkdirSync(parent, { recursive: true });
   await git(repo, "worktree", "add", "--quiet", "-b", worktree.branch, worktree.path, "HEAD");
   const status = await git(repo, "status", "--porcelain");
-  return { worktree, cwd: join(worktree.path, prefix), uncommitted: status.split("\n").filter(Boolean).length };
+  return { worktree, cwd: resolve(worktree.path, prefix), uncommitted: status.split("\n").filter(Boolean).length };
 }
 
-async function hasUnmergedWork({ repo, path, branch }: Worktree): Promise<boolean> {
-  if (await git(path, "status", "--porcelain")) return true;
-  return (await git(repo, "rev-list", "--count", `HEAD..${branch}`)) !== "0";
+async function hasBranch({ repo, branch }: Worktree): Promise<boolean> {
+  return (await git(repo, "branch", "--list", branch)) !== "";
 }
 
-/** Returns false, and leaves it alone, if something in it would be lost. */
-export async function removeWorktree(worktree: Worktree): Promise<boolean> {
-  if (!existsSync(worktree.path)) {
-    await git(worktree.repo, "worktree", "prune");
-    return true;
+/** Commits up to ref that the lead does not have. Asked in cwd, because each worktree has a HEAD of its own. */
+async function countUnmerged({ repo }: Worktree, cwd: string, ref: string): Promise<number> {
+  const merged = await git(repo, "rev-parse", "HEAD");
+  return Number(await git(cwd, "rev-list", "--count", `${merged}..${ref}`));
+}
+
+async function findReasonToKeep(worktree: Worktree): Promise<string | undefined> {
+  const { repo, path, branch } = worktree;
+  const isBranchUnmerged = (await hasBranch(worktree)) && (await countUnmerged(worktree, repo, branch)) > 0;
+  if (!existsSync(path)) {
+    return isBranchUnmerged ? `the directory is gone, but ${branch} has commits that are not merged` : undefined;
   }
-  if (await hasUnmergedWork(worktree)) return false;
-  await git(worktree.repo, "worktree", "remove", worktree.path);
-  await git(worktree.repo, "branch", "--quiet", "-d", worktree.branch);
-  return true;
+  if (await git(path, "status", "--porcelain")) return "it has changes that are not committed";
+  // The member can have committed on another branch, or on none.
+  const isHeadUnmerged = (await countUnmerged(worktree, path, "HEAD")) > 0;
+  return isBranchUnmerged || isHeadUnmerged ? "it has commits that are not merged" : undefined;
+}
+
+/** Returns why it had to stay, if it did. */
+export async function removeWorktree(worktree: Worktree): Promise<string | undefined> {
+  const { repo, path, branch } = worktree;
+  try {
+    const reason = await findReasonToKeep(worktree);
+    if (reason) return reason;
+    if (existsSync(path)) await git(repo, "worktree", "remove", path);
+    await git(repo, "worktree", "prune");
+    if (await hasBranch(worktree)) await git(repo, "branch", "--quiet", "-d", branch);
+    return undefined;
+  } catch (err) {
+    // The repository can be gone, or the worktree can hold submodules. The member leaves anyway.
+    return (err as Error).message;
+  }
 }

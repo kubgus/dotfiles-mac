@@ -16,61 +16,85 @@
 // control characters.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
+import { createMessenger } from "../peers/lib/messenger.ts";
 import { ownAddress } from "../peers/lib/registry.ts";
+import { cleanText } from "../peers/lib/text.ts";
 import { Team } from "./lib/team.ts";
-import type { MemberSpec } from "./lib/types.ts";
+import type { Ask, Member, MemberSpec } from "./lib/types.ts";
 import { registerAdopt } from "./tools/adopt.ts";
 import { registerCreate } from "./tools/create.ts";
 import { registerManage } from "./tools/manage.ts";
-import { AskQueue } from "./ui/ask-dialog.ts";
+import { Dialogs } from "./ui/dialogs.ts";
 import { openMember } from "./ui/open.ts";
 import { showPanel } from "./ui/panel.ts";
 import { TeamStatus } from "./ui/program-status.ts";
 
 const ROSTER = "subagents-roster";
 
+interface Roster {
+  /** The session of the lead. A fork has the entries of its parent, and two leads must not write to one member. */
+  leadId: string;
+  members: MemberSpec[];
+}
+
+// All entries and not only the branch: going back in the tree does not undo who was hired since.
 function readRoster(ctx: ExtensionContext): MemberSpec[] {
-  const entry = ctx.sessionManager.getBranch().findLast((e) => e.type === "custom" && e.customType === ROSTER);
-  return entry?.type === "custom" ? (entry.data as { members: MemberSpec[] }).members : [];
+  const entry = ctx.sessionManager.getEntries().findLast((e) => e.type === "custom" && e.customType === ROSTER);
+  if (entry?.type !== "custom") return [];
+  const { leadId, members } = entry.data as Roster;
+  return leadId === ctx.sessionManager.getSessionId() ? members : [];
+}
+
+/** Returns what takes the question back. */
+function askUser(dialogs: Dialogs, { spec }: Member, ask: Ask): () => void {
+  const closing = new AbortController();
+  const question = { ...ask, title: `${spec.name}, the ${spec.role}, asks: ${ask.title}` };
+  dialogs.ask(question, closing.signal).then(
+    (choice) => choice && ask.answer(choice.option, choice.reason),
+    (err: Error) => ask.answer(undefined, `pi could not show the question: ${err.message}`),
+  );
+  return () => closing.abort();
 }
 
 export default function (pi: ExtensionAPI) {
-  let team: Team | undefined;
+  let current: { team: Team; dialogs: Dialogs } | undefined;
   let status: TeamStatus | undefined;
+  const sendMessage = createMessenger(pi);
 
-  const getTeam = (): Team => {
-    if (!team) throw new Error("Subagents need an interactive session: this one ends before they could report");
-    return team;
+  const getCurrent = () => {
+    if (!current) throw new Error("Subagents need an interactive session: this one ends before they could report");
+    return current;
   };
+  const getTeam = () => getCurrent().team;
 
-  pi.on("session_start", (event, ctx) => {
+  pi.on("session_start", (_event, ctx) => {
     if (!ctx.hasUI) return;
-    const asks = new AskQueue();
     let refresh = () => {};
-    team = new Team(
+    const send = (text: string, triggerTurn: boolean) =>
+      sendMessage(
+        { customType: "subagent-report", content: cleanText(text), display: true },
+        { triggerTurn, deliverAs: "steer" },
+      );
+    // The panel under a dialog: a title, and a line for each member.
+    const dialogs: Dialogs = new Dialogs(ctx, () => team.members.length + 1);
+    const team: Team = new Team(
       {
         leadAddress: ownAddress(),
         leadName: () => pi.getSessionName() ?? "lead",
-        report: (text) =>
-          pi.sendMessage(
-            { customType: "subagent-report", content: text, display: true },
-            { triggerTurn: true, deliverAs: "steer" },
-          ),
-        note: (text) =>
-          pi.sendMessage({ customType: "subagent-report", content: text, display: true }, { triggerTurn: false }),
-        ask: (member, ask) => asks.add(ctx, member, ask),
-        cancelAsk: (id) => asks.cancel(id),
-        save: (members) => pi.appendEntry(ROSTER, { members }),
+        report: (text) => send(text, true),
+        note: (text) => send(text, false),
+        ask: (member, ask) => askUser(dialogs, member, ask),
+        save: (members) =>
+          pi.appendEntry<Roster>(ROSTER, { leadId: ctx.sessionManager.getSessionId(), members }),
         refresh: () => refresh(),
       },
-      // Two leads must not write to the same members, so a fork starts without any.
-      event.reason === "fork" ? [] : readRoster(ctx),
+      readRoster(ctx),
     );
+    current = { team, dialogs };
     if (ctx.mode !== "tui") return;
-    const current = team;
-    showPanel(ctx, current, (tui) => {
+    showPanel(ctx, team, (tui) => {
       status?.dispose();
-      status = new TeamStatus(ctx, current, tui.terminal);
+      status = new TeamStatus(ctx, team, tui.terminal);
       refresh = () => {
         tui.requestRender();
         status?.onTeamChange();
@@ -86,16 +110,20 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_shutdown", async () => {
     status?.dispose();
     status = undefined;
-    await team?.shutdown();
-    team = undefined;
+    const ending = current;
+    current = undefined;
+    await ending?.team.shutdown();
   });
 
   registerCreate(pi, getTeam);
-  registerAdopt(pi, getTeam);
+  registerAdopt(pi, getCurrent);
   registerManage(pi, getTeam);
 
   pi.registerCommand("team", {
     description: "Open a subagent in its own UI: /team, or /team <name>",
-    handler: async (args, ctx) => openMember(ctx, getTeam(), args.trim() || undefined),
+    handler: async (args, ctx) => {
+      const { team, dialogs } = getCurrent();
+      await openMember(ctx, team, dialogs, args.trim() || undefined);
+    },
   });
 }

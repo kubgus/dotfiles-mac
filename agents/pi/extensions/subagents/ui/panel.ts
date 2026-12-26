@@ -1,10 +1,11 @@
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, type TUI } from "@earendil-works/pi-tui";
 
+import { toLine } from "../../peers/lib/text.ts";
 import { PANEL_TICK_MS } from "../config.ts";
 import type { Team } from "../lib/team.ts";
 import type { Member } from "../lib/types.ts";
-import { formatAge, formatContext, STATE_LOOK, toLine } from "./format.ts";
+import { formatAge, formatContext, STATE_LOOK } from "./format.ts";
 
 const NAME_WIDTH = 10;
 const ROLE_WIDTH = 14;

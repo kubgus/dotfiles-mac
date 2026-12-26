@@ -1,43 +1,54 @@
 import { DynamicBorder, type ExtensionContext, getSelectListTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, type Focusable, Input, SelectList, truncateToWidth, type TUI, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
+import { toLine } from "../../peers/lib/text.ts";
 import { DIALOG_GUARD_MS } from "../config.ts";
-import type { Ask, Member } from "../lib/types.ts";
-import { toLine, toLines } from "./format.ts";
+import type { Question } from "../lib/types.ts";
+import { toLines } from "./format.ts";
 
-interface Choice {
+export interface Choice {
+  /** None if the user dismissed the question. */
   option?: string;
   reason?: string;
 }
 
-class AskDialog implements Component, Focusable {
+// Two borders, the title, and an empty line on each side of the detail.
+const FRAME_LINES = 5;
+const FOOTER_LINES = 3;
+const MIN_DETAIL_LINES = 3;
+
+class QuestionDialog implements Component, Focusable {
   focused = false;
   private readonly list: SelectList;
   private readonly reason = new Input({ placeholder: "Why not?" });
   private readonly border: DynamicBorder;
-  private readonly openedAt = Date.now();
-  private isAskingReason = false;
   private readonly tui: TUI;
   private readonly theme: Theme;
-  private readonly title: string;
-  private readonly ask: Ask;
+  private readonly question: Question;
+  private readonly countRowsBelow: () => number;
+  private isAskingReason = false;
+  /** When the last key came that was meant for something else. Undefined once the user paused. */
+  private guardedSince: number | undefined = Date.now();
+  private firstLine: number | undefined;
+  private pageLines = 0;
+  private lineCount = 0;
 
-  constructor(tui: TUI, theme: Theme, member: Member, ask: Ask, done: (choice: Choice) => void) {
+  constructor(tui: TUI, theme: Theme, question: Question, countRowsBelow: () => number, done: (choice: Choice) => void) {
     this.tui = tui;
     this.theme = theme;
-    this.ask = ask;
-    this.title = `${member.spec.name}, the ${member.spec.role}, asks: ${ask.title}`;
+    this.question = question;
+    this.countRowsBelow = countRowsBelow;
     this.border = new DynamicBorder((text: string) => theme.fg("warning", text));
-    this.list = new SelectList(ask.options.map((option) => ({ value: option, label: option })), 10, getSelectListTheme());
+    this.list = new SelectList(question.options.map((option) => ({ value: option, label: option })), 10, getSelectListTheme());
     this.list.onCancel = () => done({});
     this.list.onSelect = ({ value }) => {
-      if (value === ask.reasonOption) {
+      if (value === question.reasonOption) {
         this.isAskingReason = true;
       } else {
         done({ option: value });
       }
     };
-    this.reason.onSubmit = (reason) => done({ option: ask.reasonOption, reason });
+    this.reason.onSubmit = (reason) => done({ option: question.reasonOption, reason });
     this.reason.onEscape = () => {
       this.isAskingReason = false;
     };
@@ -48,69 +59,87 @@ class AskDialog implements Component, Focusable {
   }
 
   handleInput(data: string): void {
-    if (Date.now() - this.openedAt < DIALOG_GUARD_MS) return;
-    (this.isAskingReason ? this.reason : this.list).handleInput(data);
+    if (this.guardedSince !== undefined) {
+      const isTyping = Date.now() - this.guardedSince < DIALOG_GUARD_MS;
+      this.guardedSince = isTyping ? Date.now() : undefined;
+      if (isTyping) return;
+    }
+    if (this.isAskingReason) {
+      this.reason.handleInput(data);
+    } else if (data === " ") {
+      const next = (this.firstLine ?? 0) + this.pageLines;
+      this.firstLine = next < this.lineCount ? next : 0;
+    } else {
+      this.list.handleInput(data);
+    }
     this.tui.requestRender();
   }
 
   render(width: number): string[] {
     this.reason.focused = this.focused && this.isAskingReason;
-    const bottom = this.isAskingReason ? this.reason.render(width) : this.list.render(width);
-    // Border, title, blank, the detail, blank, the choices, border.
-    const room = Math.max(1, this.tui.terminal.rows - bottom.length - 6);
-    const detail = toLines(this.ask.detail).flatMap((line) => wrapTextWithAnsi(line, width));
-    const hidden = detail.length - room;
-    const shown = hidden > 0 ? [...detail.slice(0, room - 1), this.theme.fg("warning", `... ${hidden + 1} more lines`)] : detail;
+    const choices = this.isAskingReason ? this.reason.render(width) : this.list.render(width);
+    const room = this.tui.terminal.rows - this.countRowsBelow() - FOOTER_LINES - FRAME_LINES - choices.length;
+    const lines = toLines(this.question.detail).flatMap((line) => wrapTextWithAnsi(line, width));
+    this.pageLines = Math.max(MIN_DETAIL_LINES, room);
+    this.lineCount = lines.length;
+    const isCut = lines.length > this.pageLines;
+    if (this.firstLine === undefined) {
+      this.firstLine = 0;
+      // A quick enter must not approve what the user has not seen.
+      if (isCut) this.list.setSelectedIndex(this.question.options.indexOf(this.question.safeOption ?? ""));
+    }
+    const shown = lines.slice(this.firstLine, this.firstLine + this.pageLines);
+    const hint = `lines ${this.firstLine + 1} to ${this.firstLine + shown.length} of ${lines.length}, space shows the next`;
     return [
       ...this.border.render(width),
-      truncateToWidth(this.theme.bold(toLine(this.title)), width, "…"),
+      truncateToWidth(this.theme.bold(toLine(this.question.title)), width, "…"),
       "",
       ...shown,
-      "",
-      ...bottom,
+      isCut ? truncateToWidth(this.theme.fg("warning", hint), width, "…") : "",
+      ...(this.isAskingReason ? this.reason.render(width) : this.list.render(width)),
       ...this.border.render(width),
     ];
   }
 }
 
-/** Shows the questions of all members, one at a time. */
-export class AskQueue {
-  private queue = Promise.resolve();
-  private readonly cancelled = new Set<string>();
-  private readonly closers = new Map<string, () => void>();
+/** Everything that needs the terminal, one after another. */
+export class Dialogs {
+  private queue: Promise<unknown> = Promise.resolve();
+  private readonly ctx: ExtensionContext;
+  private readonly countRowsBelow: () => number;
 
-  add(ctx: ExtensionContext, member: Member, ask: Ask): void {
-    this.queue = this.queue.then(() => this.show(ctx, member, ask)).catch((err: Error) => ctx.ui.notify(err.message, "error"));
+  constructor(ctx: ExtensionContext, countRowsBelow: () => number) {
+    this.ctx = ctx;
+    this.countRowsBelow = countRowsBelow;
   }
 
-  cancel(id: string): void {
-    this.cancelled.add(id);
-    this.closers.get(id)?.();
+  /** Undefined if signal took the question back. */
+  ask(question: Question, signal?: AbortSignal): Promise<Choice | undefined> {
+    return this.runAlone(async () => {
+      if (signal?.aborted) return undefined;
+      const choice = await this.show(question, signal);
+      return signal?.aborted ? undefined : choice;
+    });
   }
 
-  private async show(ctx: ExtensionContext, member: Member, ask: Ask): Promise<void> {
-    if (this.cancelled.has(ask.id)) return;
-    const { option, reason } = await this.open(ctx, member, ask);
-    this.closers.delete(ask.id);
-    if (this.cancelled.delete(ask.id)) return;
-    ask.answer(option, reason);
+  /** Also for something else that takes the terminal: a question that comes meanwhile waits. */
+  runAlone<T>(act: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(act);
+    this.queue = result.catch(() => {});
+    return result;
   }
 
-  private async open(ctx: ExtensionContext, member: Member, ask: Ask): Promise<Choice> {
-    if (ctx.mode !== "tui") {
-      const closing = new AbortController();
-      this.closers.set(ask.id, () => closing.abort());
-      const title = `${member.spec.name} asks: ${ask.title}\n${ask.detail}`;
-      return { option: await ctx.ui.select(title, ask.options, { signal: closing.signal }) };
+  private async show(question: Question, signal?: AbortSignal): Promise<Choice> {
+    const { ui, mode } = this.ctx;
+    if (mode !== "tui") {
+      return { option: await ui.select(`${question.title}\n${question.detail}`, question.options, { signal }) };
     }
-    return ctx.ui.custom<Choice>(
+    return ui.custom<Choice>(
       (tui, theme, _keybindings, done) => {
-        this.closers.set(ask.id, () => done({}));
-        return new AskDialog(tui, theme, member, ask, done);
+        signal?.addEventListener("abort", () => done({}), { once: true });
+        return new QuestionDialog(tui, theme, question, this.countRowsBelow, done);
       },
-      {
-        blocked: { kind: "permission", message: `${member.spec.name}: ${ask.title}` },
-      },
+      { blocked: { kind: "permission", message: toLine(question.title) } },
     );
   }
 }

@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+// Speaks the part of Claude Code that the subagents use, without a model. The last word of a
+// message decides what the turn does: SLOW, ASK, ASKLATER, DIE, NOISE. Otherwise it echoes.
+import { existsSync, mkdirSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+
+const args = process.argv.slice(2);
+const valueOf = (flag) => args[args.indexOf(flag) + 1];
+const config = process.env.CLAUDE_CONFIG_DIR;
+const isResume = args.includes("--resume");
+const sessionId = isResume ? valueOf("--resume") : valueOf("--session-id");
+const transcript = join(config, `${sessionId}.jsonl`);
+const sessionFile = join(config, "sessions", `${process.pid}.json`);
+const socketPath = join("/tmp", `fake-claude-${process.pid}.sock`);
+const write = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
+const fail = (text) => {
+  process.stderr.write(text);
+  process.exit(1);
+};
+if (isResume && !existsSync(transcript)) fail(`No conversation found with session ID: ${sessionId}`);
+if (!isResume && existsSync(transcript)) fail(`Session ID ${sessionId} is already in use`);
+
+const usage = { input_tokens: 1000, output_tokens: 10 };
+let timer;
+function finish(text) {
+  write({ type: "result", subtype: "success", is_error: false, result: text });
+}
+function turn(text) {
+  const kind = text.trim().split(/\s/).at(-1);
+  write({ type: "system", subtype: "init" });
+  appendFileSync(transcript, `${JSON.stringify(text)}\n`);
+  if (kind === "NOISE") process.stdout.write("{ a: 1 }\nnull\nplain words\n");
+  write({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: "true" } }], usage } });
+  const ask = () =>
+    write({ type: "control_request", request_id: "q1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "rm x" } } });
+  if (kind === "DIE") process.exit(3);
+  if (kind === "SLOW") timer = setTimeout(() => finish("slow one done"), 3000);
+  else if (kind === "ASK") ask();
+  else if (kind === "ASKLATER") {
+    ask();
+    finish("the turn is over");
+  } else finish(`echo: ${text}`);
+}
+
+let buffer = "";
+process.stdin.setEncoding("utf8").on("data", (chunk) => {
+  const lines = (buffer + chunk).split("\n");
+  buffer = lines.pop();
+  for (const record of lines.filter(Boolean).map((line) => JSON.parse(line))) {
+    if (record.type === "user") turn(record.message.content);
+    if (record.type === "control_response") finish(`answer: ${record.response.response.behavior}`);
+  }
+});
+process.stdin.on("end", () => process.exit(0));
+
+const server = createServer((socket) => {
+  let text = "";
+  socket.setEncoding("utf8").on("data", (chunk) => (text += chunk));
+  socket.on("end", () => text && appendFileSync(join(config, "posted"), text));
+});
+server.listen(socketPath, () => {
+  mkdirSync(join(config, "sessions"), { recursive: true });
+  const session = { pid: process.pid, sessionId, cwd: process.cwd(), name: valueOf("--name"), status: "idle", messagingSocketPath: socketPath };
+  writeFileSync(sessionFile, JSON.stringify(session));
+});
+process.on("exit", () => {
+  clearTimeout(timer);
+  rmSync(sessionFile, { force: true });
+  rmSync(socketPath, { force: true });
+});
+// The real one takes a moment too, and is still listed meanwhile.
+process.on("SIGTERM", () => setTimeout(() => process.exit(143), 150));

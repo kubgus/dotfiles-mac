@@ -14,6 +14,8 @@ export interface MemberSpec {
   effort?: string;
   access: Access;
   sessionId: string;
+  /** Its first task, until its first turn begins. Before that there is no session to resume. */
+  pending?: string;
   worktree?: Worktree;
 }
 
@@ -27,14 +29,19 @@ export interface Worktree {
 
 export type MemberState = "starting" | "working" | "asking" | "idle" | "open" | "stopped" | "failed";
 
-/** Something only the user can answer. */
-export interface Ask {
-  id: string;
+export interface Question {
   title: string;
   detail: string;
   options: string[];
   /** The option that takes a reason from the user, if there is one. */
   reasonOption?: string;
+  /** The option that changes nothing. */
+  safeOption?: string;
+}
+
+/** Something only the user can answer. */
+export interface Ask extends Question {
+  id: string;
   /** No option means that the user dismissed it. */
   answer(option?: string, reason?: string): void;
 }
@@ -77,11 +84,15 @@ export interface Member {
   activity: string;
   contextTokens?: number;
   contextWindow?: number;
-  asks: Ask[];
+  /** What it asked the user, each with what takes the question back. */
+  asks: { id: string; cancel(): void }[];
+  isInTurn: boolean;
   address?: string;
   runner?: Runner;
   /** It runs in a terminal of the user, and pi only writes to it. Otherwise pi runs it. */
   isAttached: boolean;
   /** News of the team for a member that was not working. They go out with its next message. */
   notices: string[];
+  /** The end of what was last asked of it: see Team.enqueue. */
+  queue: Promise<unknown>;
 }

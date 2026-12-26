@@ -1,6 +1,6 @@
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
-import { replaceControlCharacters } from "@earendil-works/pi-tui";
 
+import { cleanText } from "../../peers/lib/text.ts";
 import { CONTEXT_HIGH_PERCENT, CONTEXT_WARN_PERCENT } from "../config.ts";
 import { getContextPercent } from "../lib/team.ts";
 import type { Member, MemberState } from "../lib/types.ts";
@@ -15,13 +15,8 @@ export const STATE_LOOK: Record<MemberState, { icon: string; label: string; colo
   failed: { icon: "x", label: "failed", color: "error" },
 };
 
-// What members write can carry escape codes, and the terminal would obey them.
-export function toLine(text: string): string {
-  return replaceControlCharacters(text.replace(/\s+/g, " ").trim());
-}
-
 export function toLines(text: string): string[] {
-  return text.replace(/\t/g, "  ").split(/\r?\n/).map(replaceControlCharacters);
+  return cleanText(text).replaceAll("\t", "  ").split("\n");
 }
 
 export function formatAge(since: number): string {

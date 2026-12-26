@@ -24,6 +24,9 @@ Every tracked file is the real one; `$HOME` links back to it. Each folder with a
   sessions, logins and skills from elsewhere. Skill bodies and references are read when
   used, so an edit is live at once; descriptions, instructions, the output style and MCP
   servers load at session start.
+- **Pi extensions**: after a change to `peers` or `subagents`, run
+  `node --test agents/pi/tests/*.mjs`. It uses a fake `claude`, so it costs nothing, and does
+  not notice a change in the real one.
 - **`agents/shared/mcp.json`** reaches Claude Code only through `./_setup.py claude`.
 - Never name a file `CLAUDE.md` or `AGENTS.md` under `agents/`: a session in this repo
   would load it.
