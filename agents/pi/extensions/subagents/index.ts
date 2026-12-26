@@ -25,6 +25,7 @@ import { registerManage } from "./tools/manage.ts";
 import { AskQueue } from "./ui/ask-dialog.ts";
 import { openMember } from "./ui/open.ts";
 import { showPanel } from "./ui/panel.ts";
+import { TeamStatus } from "./ui/program-status.ts";
 
 const ROSTER = "subagents-roster";
 
@@ -35,6 +36,7 @@ function readRoster(ctx: ExtensionContext): MemberSpec[] {
 
 export default function (pi: ExtensionAPI) {
   let team: Team | undefined;
+  let status: TeamStatus | undefined;
 
   const getTeam = (): Team => {
     if (!team) throw new Error("Subagents need an interactive session: this one ends before they could report");
@@ -63,12 +65,25 @@ export default function (pi: ExtensionAPI) {
       event.reason === "fork" ? [] : readRoster(ctx),
     );
     if (ctx.mode !== "tui") return;
-    showPanel(ctx, team, (tui) => {
-      refresh = () => tui.requestRender();
+    const current = team;
+    showPanel(ctx, current, (tui) => {
+      status?.dispose();
+      status = new TeamStatus(ctx, current, tui.terminal);
+      refresh = () => {
+        tui.requestRender();
+        status?.onTeamChange();
+      };
     });
   });
 
+  pi.on("before_agent_start", (event) => status?.onRunStart(event.messageType === "user"));
+  pi.on("input", (event) => {
+    if (event.source !== "extension") status?.onUserInput();
+  });
+
   pi.on("session_shutdown", async () => {
+    status?.dispose();
+    status = undefined;
     await team?.shutdown();
     team = undefined;
   });
