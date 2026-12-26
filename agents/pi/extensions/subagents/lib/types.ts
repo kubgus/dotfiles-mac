@@ -16,6 +16,15 @@ export interface StartedSpec extends Identity {
   effort: string;
   access: Access;
   sessionId: string;
+  worktree?: Worktree;
+}
+
+/** A checkout of its own, in which cwd is. */
+export interface Worktree {
+  /** The top directory of the checkout it was made from. */
+  repo: string;
+  path: string;
+  branch: string;
 }
 
 /** A session that the user started, pulled into the team. */
@@ -26,7 +35,7 @@ export interface AdoptedSpec extends Identity {
 
 export type MemberSpec = StartedSpec | AdoptedSpec;
 
-export type MemberState = "starting" | "working" | "asking" | "idle" | "stopped" | "failed";
+export type MemberState = "starting" | "working" | "asking" | "idle" | "open" | "stopped" | "failed";
 
 /** Something only the user can answer. */
 export interface Ask {
@@ -40,16 +49,11 @@ export interface Ask {
   answer(option?: string, reason?: string): void;
 }
 
-export type Item =
-  | { kind: "message"; from: string; text: string }
-  | { kind: "reply"; text: string }
-  | { kind: "tool"; id: string; name: string; input: unknown; isError?: boolean };
-
 export type RunnerEvent =
   | { type: "working" }
-  | { type: "item"; item: Item }
-  | { type: "tool_failed"; id: string }
+  | { type: "tool"; name: string; input: unknown }
   | { type: "context"; tokens?: number; window?: number }
+  | { type: "compacted" }
   | { type: "ask"; ask: Ask }
   | { type: "ask_cancelled"; id: string }
   | { type: "idle"; outcome: "done" | "failed"; text: string }
@@ -65,6 +69,11 @@ export interface Runner {
   stop(): Promise<void>;
 }
 
+export interface UiCommand {
+  command: string;
+  args: string[];
+}
+
 export interface LaunchOptions {
   intro: string;
   isResume: boolean;
@@ -77,7 +86,6 @@ export interface Member {
   activity: string;
   contextTokens?: number;
   contextWindow?: number;
-  items: Item[];
   asks: Ask[];
   address?: string;
   runner?: Runner;

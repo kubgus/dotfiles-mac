@@ -7,6 +7,7 @@ import { Type } from "typebox";
 import { EFFORT_LEVELS, LOCAL_PROVIDERS } from "../config.ts";
 import type { Team } from "../lib/team.ts";
 import type { Access, ProviderId } from "../lib/types.ts";
+import { createWorktree, removeWorktree } from "../lib/worktree.ts";
 
 // Not StringEnum: inside an object its type is lost. Same schema.
 function oneOf<T extends string>(values: readonly T[], description: string) {
@@ -69,14 +70,39 @@ export function registerCreate(pi: ExtensionAPI, getTeam: () => Team): void {
         "read takes the edit tools away, and from pi bash too. write for a member that has to change something",
       ),
       cwd: Type.Optional(
-        Type.String({ description: "Its directory, if not yours. Give members that edit at the same time a git worktree each" }),
+        Type.String({ description: "Its directory, if not yours" }),
+      ),
+      worktree: Type.Optional(
+        Type.Boolean({
+          description:
+            "Give it a git worktree and a branch of its own, made from HEAD. For a member that edits a repository while " +
+            "you or another member may edit it too. You merge the branch, then dismiss the member, which removes both",
+        }),
       ),
     }),
-    async execute(_toolCallId, { instructions, deliverable, cwd, ...params }, _signal, _onUpdate, ctx) {
+    async execute(_toolCallId, { instructions, deliverable, cwd, worktree, ...params }, _signal, _onUpdate, ctx) {
       requireModel(params.provider, params.model, ctx);
-      const spec = { kind: "started" as const, ...params, cwd: resolve(ctx.cwd, cwd ?? "."), sessionId: randomUUID() };
-      await getTeam().add(spec, `${instructions}\n\nReport back: ${deliverable}`);
-      return { content: [{ type: "text", text: `${params.name} joined the team and works on it` }], details: {} };
+      const directory = resolve(ctx.cwd, cwd ?? ".");
+      const copy = worktree ? await createWorktree(directory, params.name) : undefined;
+      const spec = {
+        kind: "started" as const,
+        ...params,
+        cwd: copy?.cwd ?? directory,
+        worktree: copy?.worktree,
+        sessionId: randomUUID(),
+      };
+      try {
+        await getTeam().add(spec, `${instructions}\n\nReport back: ${deliverable}`);
+      } catch (err) {
+        if (copy) await removeWorktree(copy.worktree);
+        throw err;
+      }
+      const text = [
+        `${params.name} joined the team and works on it`,
+        ...(copy ? [`Its worktree is ${copy.worktree.path}, on the branch ${copy.worktree.branch}`] : []),
+        ...(copy?.uncommitted ? [`${copy.uncommitted} files with uncommitted changes in your directory are not in it as they are now`] : []),
+      ].join(". ");
+      return { content: [{ type: "text", text }], details: {} };
     },
   });
 }

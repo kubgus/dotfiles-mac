@@ -2,6 +2,7 @@ import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { replaceControlCharacters } from "@earendil-works/pi-tui";
 
 import { CONTEXT_HIGH_PERCENT, CONTEXT_WARN_PERCENT } from "../config.ts";
+import { getContextPercent } from "../lib/team.ts";
 import type { Member, MemberState } from "../lib/types.ts";
 
 export const STATE_LOOK: Record<MemberState, { icon: string; label: string; color: ThemeColor }> = {
@@ -9,6 +10,7 @@ export const STATE_LOOK: Record<MemberState, { icon: string; label: string; colo
   working: { icon: "●", label: "working", color: "accent" },
   asking: { icon: "?", label: "asks you", color: "warning" },
   idle: { icon: "○", label: "idle", color: "text" },
+  open: { icon: "◉", label: "with you", color: "text" },
   stopped: { icon: "-", label: "stopped", color: "dim" },
   failed: { icon: "x", label: "failed", color: "error" },
 };
@@ -27,10 +29,6 @@ export function formatAge(since: number): string {
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h`;
-}
-
-export function getContextPercent({ contextTokens, contextWindow }: Member): number | undefined {
-  return contextTokens && contextWindow ? Math.round((contextTokens / contextWindow) * 100) : undefined;
 }
 
 export function formatContext(member: Member, theme: Theme): string {

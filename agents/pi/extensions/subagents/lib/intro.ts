@@ -39,6 +39,13 @@ export function introduce(spec: MemberSpec, contacts: string): string {
   } else {
     rules.push("When your part is done, or you have a question, message the lead. It does not see your terminal.");
   }
+  if (isStarted && spec.worktree) {
+    rules.push(
+      `You have a git worktree of your own, ${spec.worktree.path}, on the branch ${spec.worktree.branch}. Change files only there. ` +
+        "The lead merges it. Commit if the rules of the repository let you, and otherwise say that your changes are not committed. " +
+        "Ignored files, such as .env and node_modules, are not in it.",
+    );
+  }
   if (isStarted && spec.access === "read") {
     rules.push("You are read-only: change no file, not with a command either.");
   }

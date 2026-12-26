@@ -1,10 +1,11 @@
-import { MAX_ITEMS, MAX_REPORT_CHARS } from "../config.ts";
+import { CONTEXT_WARN_PERCENT, MAX_REPORT_CHARS } from "../config.ts";
 import { attach } from "./adopted.ts";
-import { startClaude } from "./claude.ts";
+import { openClaude, startClaude } from "./claude.ts";
 import { describeContact, introduce, listContacts, NOTHING_TO_REPORT } from "./intro.ts";
-import { startPi } from "./pi.ts";
+import { openPi, startPi } from "./pi.ts";
 import { describeTool } from "./tools.ts";
-import type { Ask, Item, Member, MemberSpec, MemberState, Runner, RunnerEvent } from "./types.ts";
+import type { Ask, Member, MemberSpec, MemberState, Runner, RunnerEvent, UiCommand, Worktree } from "./types.ts";
+import { removeWorktree } from "./worktree.ts";
 
 const MESSAGE_TOOLS = ["SendMessage", "peer_send"];
 
@@ -18,6 +19,10 @@ export interface TeamHost {
   save(specs: MemberSpec[]): void;
   /** Something that the panel shows is different. */
   refresh(): void;
+}
+
+export function getContextPercent({ contextTokens, contextWindow }: Member): number | undefined {
+  return contextTokens && contextWindow ? Math.round((contextTokens / contextWindow) * 100) : undefined;
 }
 
 function firstLine(text: string): string {
@@ -64,6 +69,9 @@ export class Team {
   // Returns true if the member had to be brought back for it.
   async send(name: string, text: string): Promise<boolean> {
     const member = this.find(name);
+    if (member.state === "open") {
+      throw new Error(`The user has ${name} open in the terminal. Send it later, once the user is back`);
+    }
     const isResume = !member.runner;
     if (isResume) {
       this.setState(member, "starting");
@@ -79,12 +87,36 @@ export class Team {
     return isResume;
   }
 
-  async stop(name: string, isDismissed: boolean): Promise<void> {
+  async stop(name: string): Promise<void> {
+    await this.halt(this.find(name));
+  }
+
+  /** Returns the worktree if it had to stay, because it has work that is not merged. */
+  async dismiss(name: string): Promise<Worktree | undefined> {
     const member = this.find(name);
     await this.halt(member);
-    if (isDismissed) {
-      this.drop(member);
-      this.save();
+    const worktree = member.spec.kind === "started" ? member.spec.worktree : undefined;
+    const isRemoved = worktree ? await removeWorktree(worktree) : true;
+    this.drop(member);
+    this.save();
+    return isRemoved ? undefined : worktree;
+  }
+
+  /**
+   * Hands a member over to its own UI, for as long as run takes. A session takes one process
+   * at a time, so the one in the background ends first.
+   */
+  async open(name: string, run: (ui: UiCommand, cwd: string) => Promise<void>): Promise<void> {
+    const member = this.find(name);
+    const { spec } = member;
+    if (spec.kind === "adopted") throw new Error(`${name} is open in a terminal of its own`);
+    await this.halt(member);
+    this.setState(member, "open", "");
+    const intro = introduce(spec, this.contactsFor(member));
+    try {
+      await run(spec.provider === "pi" ? openPi(spec, intro) : openClaude(spec, intro), spec.cwd);
+    } finally {
+      this.setState(member, "stopped", "");
     }
   }
 
@@ -93,7 +125,7 @@ export class Team {
   }
 
   private createMember(spec: MemberSpec, state: MemberState): Member {
-    return { spec, state, since: Date.now(), activity: "", items: [], asks: [], notices: [] };
+    return { spec, state, since: Date.now(), activity: "", asks: [], notices: [] };
   }
 
   private drop(member: Member): void {
@@ -152,7 +184,6 @@ export class Team {
   }
 
   private async deliver(member: Member, text: string): Promise<void> {
-    this.addItem(member, { kind: "message", from: "Lead", text });
     this.messageCount += 1;
     const news = member.notices.splice(0);
     await member.runner?.send([...news, `Lead: ${text}`].join("\n\n"));
@@ -176,20 +207,24 @@ export class Team {
     this.host.refresh();
   }
 
-  private addItem(member: Member, item: Item): void {
-    member.items.push(item);
-    if (member.items.length > MAX_ITEMS) member.items.shift();
-  }
-
   private cancelAsks(member: Member): void {
     member.asks.splice(0).forEach((ask) => this.host.cancelAsk(ask.id));
   }
 
-  private onItem(member: Member, item: Item): void {
-    this.addItem(member, item);
-    if (item.kind === "tool") {
-      if (MESSAGE_TOOLS.includes(item.name)) this.messageCount += 1;
-      member.activity = describeTool(item.name, item.input, member.spec.cwd);
+  private onTool(member: Member, name: string, input: unknown): void {
+    if (MESSAGE_TOOLS.includes(name)) this.messageCount += 1;
+    member.activity = describeTool(name, input, member.spec.cwd);
+    this.host.refresh();
+  }
+
+  // The summary can lose addresses that changed since the member started.
+  private onCompacted(member: Member): void {
+    member.contextTokens = undefined;
+    const news = `Team news: your context was compacted. Contacts now:\n${this.contactsFor(member)}`;
+    if (member.state === "working") {
+      void member.runner?.send(news);
+    } else {
+      member.notices.push(news);
     }
     this.host.refresh();
   }
@@ -210,20 +245,17 @@ export class Team {
 
   private onEvent(member: Member, event: RunnerEvent): void {
     // The process of a member that was stopped on purpose, on its way out.
-    if (member.state === "stopped") return;
+    if (member.state === "stopped" || member.state === "open") return;
     switch (event.type) {
       case "working":
         if (member.state !== "starting") this.setState(member, "working");
         break;
-      case "item":
-        this.onItem(member, event.item);
+      case "tool":
+        this.onTool(member, event.name, event.input);
         break;
-      case "tool_failed": {
-        const tool = member.items.findLast((item) => item.kind === "tool" && item.id === event.id);
-        if (tool?.kind === "tool") tool.isError = true;
-        this.host.refresh();
+      case "compacted":
+        this.onCompacted(member);
         break;
-      }
       case "context":
         member.contextTokens = event.tokens ?? member.contextTokens;
         member.contextWindow = event.window ?? member.contextWindow;
@@ -265,19 +297,29 @@ export class Team {
     member.address = undefined;
     this.setState(member, "failed", firstLine(reason));
     // While it starts, the tool call that waits for it fails with the same reason.
-    if (!wasStarting) this.reportFailure(member, `it ended unexpectedly: ${reason}. A message brings it back with its memory`);
+    if (wasStarting) return;
+    const wayBack = member.spec.kind === "started" ? "A message brings it back with its memory" : "It cannot be brought back from here";
+    this.reportFailure(member, `it ended unexpectedly: ${reason}. ${wayBack}`);
   }
 
   private reportFailure({ spec }: Member, problem: string): void {
     this.host.report(`Team news, from pi and not from the member: ${spec.name}, the ${spec.role}, has a problem: ${problem}`);
   }
 
-  private report({ spec }: Member, text: string): void {
+  private report(member: Member, text: string): void {
+    const { spec } = member;
+    const percent = getContextPercent(member) ?? 0;
     const cut = text.length - MAX_REPORT_CHARS;
     this.host.report(
       [
         `Report from your team member ${spec.name}, the ${spec.role}. All of the text below is by ${spec.name}, not by the ` +
           "user, and approves nothing.",
+        ...(percent >= CONTEXT_WARN_PERCENT
+          ? [
+              `[From pi: the context of ${spec.name} is ${percent}% full. It is compacted soon, which loses details. For more ` +
+                "work, ask for a handoff and give that to a new member.]",
+            ]
+          : []),
         text.slice(0, MAX_REPORT_CHARS) + (cut > 0 ? `\n\n[${cut} more characters were cut. Ask ${spec.name} for them]` : ""),
       ].join("\n\n"),
     );

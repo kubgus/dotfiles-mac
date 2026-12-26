@@ -1,0 +1,43 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+
+import type { Team } from "../lib/team.ts";
+import type { UiCommand } from "../lib/types.ts";
+
+// Not spawnSync: the lead and the other members go on while the user is away.
+function runInTerminal(ctx: ExtensionContext, { command, args }: UiCommand, cwd: string): Promise<void> {
+  return ctx.ui.custom<void>((tui, _theme, _keybindings, done) => {
+    tui.stop();
+    process.stdout.write("\x1b[2J\x1b[H");
+    const child = spawn(command, args, { cwd, stdio: "inherit" });
+    void Promise.race([once(child, "close"), once(child, "error")])
+      .catch((err: Error) => ctx.ui.notify(err.message, "error"))
+      .finally(() => {
+        tui.start();
+        tui.requestRender(true);
+        done();
+      });
+    return { render: () => [], invalidate() {} };
+  });
+}
+
+/** Opens a member in its real UI, on this terminal. Quitting that UI comes back here. */
+export async function openMember(ctx: ExtensionContext, team: Team, name?: string): Promise<void> {
+  if (ctx.mode !== "tui") {
+    ctx.ui.notify("/team needs interactive mode", "error");
+    return;
+  }
+  const names = team.members.map((m) => m.spec.name);
+  if (names.length === 0) {
+    ctx.ui.notify("There is no team yet", "info");
+    return;
+  }
+  const chosen = name ?? (names.length === 1 ? names[0] : await ctx.ui.select("Open which member?", names));
+  if (!chosen) return;
+  const { state } = team.find(chosen);
+  const isBusy = state === "working" || state === "asking" || state === "starting";
+  if (isBusy && !(await ctx.ui.confirm(`${chosen} is working`, "Opening it interrupts what it does now. Open it?"))) return;
+  await team.open(chosen, (ui, cwd) => runInTerminal(ctx, ui, cwd));
+}

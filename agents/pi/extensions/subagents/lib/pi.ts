@@ -1,23 +1,24 @@
 // A member that is another pi, in RPC mode. pi asks before no command, so a member with
 // "read" gets no bash either: without a prompt in the way, bash could change anything.
-import type { PeerMessage } from "../../peers/lib/claude.ts";
+import { randomUUID } from "node:crypto";
+
 import { listPiSessions } from "../../peers/lib/registry.ts";
+import { MAX_CONTEXT_TOKENS } from "../config.ts";
 import { waitForAddress } from "./address.ts";
 import { startJsonl } from "./jsonl-process.ts";
 import { toText } from "./tools.ts";
-import type { Ask, Emit, LaunchOptions, Runner, StartedSpec } from "./types.ts";
+import type { Ask, Emit, LaunchOptions, Runner, StartedSpec, UiCommand } from "./types.ts";
 
 // ask would need a form that RPC mode cannot show, and a team has one lead.
 const NEVER = ["ask", "subagent_*"];
 const CHANGING_TOOLS = ["bash", "powershell", "edit", "write"];
+const REFUSED_WHILE_COMPACTING = /compaction is in progress/;
 const YES = "Yes";
 const NO = "No";
 
 interface PiMessage {
   role: string;
-  customType?: string;
   content: unknown;
-  details?: unknown;
   stopReason?: string;
   errorMessage?: string;
 }
@@ -32,20 +33,18 @@ interface PiRecord {
   data?: { contextUsage?: { tokens: number | null; contextWindow: number } };
   // events
   message?: PiMessage;
-  toolCallId?: string;
   toolName?: string;
   args?: unknown;
-  isError?: boolean;
+  result?: unknown;
   // extension_ui_request, where message is a string
   method?: string;
   title?: string;
   options?: string[];
 }
 
-function argvFor(spec: StartedSpec, { intro }: LaunchOptions): string[] {
+function argvFor(spec: StartedSpec, intro: string): string[] {
   const excluded = [...NEVER, ...(spec.access === "read" ? CHANGING_TOOLS : [])];
   return [
-    "--mode", "rpc",
     // Opens the session if it exists, so a resume needs nothing else.
     "--session-id", spec.sessionId,
     "--name", spec.name,
@@ -58,12 +57,21 @@ function argvFor(spec: StartedSpec, { intro }: LaunchOptions): string[] {
   ];
 }
 
-export function startPi(spec: StartedSpec, options: LaunchOptions, emit: Emit): Runner {
+/** The same session in pi's own UI. */
+export function openPi(spec: StartedSpec, intro: string): UiCommand {
+  return { command: "pi", args: argvFor(spec, intro) };
+}
+
+export function startPi(spec: StartedSpec, { intro }: LaunchOptions, emit: Emit): Runner {
   const ended = new AbortController();
   let lastReply = "";
   let error: string | undefined;
+  let contextTokens = 0;
+  let isCompacting = false;
+  let held: string[] = [];
+  const sent = new Map<string, string>();
 
-  const child = startJsonl("pi", argvFor(spec, options), spec.cwd, {
+  const child = startJsonl("pi", ["--mode", "rpc", ...argvFor(spec, intro)], spec.cwd, {
     onRecord: (record) => onRecord(record as PiRecord),
     onExit: (reason) => {
       ended.abort(new Error(reason));
@@ -96,24 +104,47 @@ export function startPi(spec: StartedSpec, options: LaunchOptions, emit: Emit): 
   }
 
   function onMessage(message: PiMessage): void {
-    if (message.customType === "peer-message") {
-      const { fromName, text } = message.details as PeerMessage;
-      emit({ type: "item", item: { kind: "message", from: fromName ?? "unknown", text } });
-    }
     if (message.role !== "assistant" || !Array.isArray(message.content)) return;
     error = message.stopReason === "error" ? (message.errorMessage ?? "unknown error") : undefined;
     const text = toText((message.content as { type: string }[]).filter((block) => block.type === "text")).trim();
-    if (!text) return;
-    lastReply = text;
-    emit({ type: "item", item: { kind: "reply", text } });
+    if (text) lastReply = text;
+  }
+
+  function prompt(text: string): void {
+    const id = randomUUID();
+    sent.set(id, text);
+    child.write({ id, type: "prompt", message: text, streamingBehavior: "steer" });
+  }
+
+  // pi refuses messages while it compacts, so they wait here.
+  function setCompacting(value: boolean): void {
+    isCompacting = value;
+    if (isCompacting) return;
+    const texts = held;
+    held = [];
+    texts.forEach(prompt);
+  }
+
+  function onPromptResponse({ id = "", success, error: reason = "pi refused the message" }: PiRecord): void {
+    const text = sent.get(id);
+    sent.delete(id);
+    if (success) return;
+    if (text !== undefined && REFUSED_WHILE_COMPACTING.test(reason)) {
+      held.push(text);
+      isCompacting = true;
+      return;
+    }
+    emit({ type: "idle", outcome: "failed", text: reason });
   }
 
   function onResponse(record: PiRecord): void {
-    if (record.command === "prompt" && !record.success) {
-      emit({ type: "idle", outcome: "failed", text: record.error ?? "pi refused the message" });
-    }
+    // When it is refused, no compaction_end follows.
+    if (record.command === "compact" && !record.success) setCompacting(false);
+    if (record.command === "prompt") onPromptResponse(record);
     const usage = record.data?.contextUsage;
-    if (usage) emit({ type: "context", tokens: usage.tokens ?? undefined, window: usage.contextWindow });
+    if (!usage) return;
+    contextTokens = usage.tokens ?? 0;
+    emit({ type: "context", tokens: usage.tokens ?? undefined, window: Math.min(MAX_CONTEXT_TOKENS, usage.contextWindow) });
   }
 
   function onRecord(record: PiRecord): void {
@@ -125,15 +156,26 @@ export function startPi(spec: StartedSpec, options: LaunchOptions, emit: Emit): 
         if (record.message) onMessage(record.message);
         break;
       case "tool_execution_start":
-        emit({ type: "item", item: { kind: "tool", id: record.toolCallId ?? "", name: record.toolName ?? "", input: record.args } });
+        if (record.toolName) emit({ type: "tool", name: record.toolName, input: record.args });
         break;
-      case "tool_execution_end":
-        if (record.isError) emit({ type: "tool_failed", id: record.toolCallId ?? "" });
+      case "compaction_start":
+        setCompacting(true);
+        break;
+      case "compaction_end":
+        // Without a result, it failed or was aborted.
+        if (record.result) emit({ type: "compacted" });
+        setCompacting(false);
         break;
       case "turn_end":
         child.write({ type: "get_session_stats" });
         break;
       case "agent_settled":
+        // pi itself waits until the window of the model is full. Before the report goes out,
+        // because an answer to it would cancel the compaction.
+        if (contextTokens >= MAX_CONTEXT_TOKENS) {
+          setCompacting(true);
+          child.write({ type: "compact" });
+        }
         emit({ type: "idle", outcome: error ? "failed" : "done", text: error ?? lastReply });
         lastReply = "";
         break;
@@ -148,7 +190,13 @@ export function startPi(spec: StartedSpec, options: LaunchOptions, emit: Emit): 
 
   return {
     address: waitForAddress(`pi-${child.pid}`, listPiSessions, ended.signal),
-    send: async (text) => child.write({ type: "prompt", message: text, streamingBehavior: "steer" }),
+    send: async (text) => {
+      if (isCompacting) {
+        held.push(text);
+      } else {
+        prompt(text);
+      }
+    },
     stop: child.stop,
   };
 }

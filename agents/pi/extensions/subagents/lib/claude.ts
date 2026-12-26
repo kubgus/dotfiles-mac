@@ -4,14 +4,22 @@
 // "--permission-prompt-tool stdio". Tried with version 2.1.358 on 2026-12-26.
 import { listClaudeSessions } from "../../peers/lib/claude.ts";
 import { waitForAddress } from "./address.ts";
+import { MAX_CONTEXT_TOKENS } from "../config.ts";
 import { startJsonl } from "./jsonl-process.ts";
 import { describeTool } from "./tools.ts";
-import type { Ask, Emit, LaunchOptions, Runner, StartedSpec } from "./types.ts";
+import type { Ask, Emit, LaunchOptions, Runner, StartedSpec, UiCommand } from "./types.ts";
 
 // No MCP servers, claude.ai connectors or output style: every member would pay for them in
 // context, and the lead reads its reports. No caveman, because its hook takes words such as
-// "be brief" in a message as the command to start its mode.
-const LEAN_SETTINGS = '{"outputStyle":"default","disableClaudeAiConnectors":true,"enabledPlugins":{"caveman@skills-dir":false}}';
+// "be brief" in a message as the command to start its mode. Compaction is on even if the user
+// turned it off: in a member that runs alone, a full context is a dead end.
+const SETTINGS = JSON.stringify({
+  outputStyle: "default",
+  disableClaudeAiConnectors: true,
+  enabledPlugins: { "caveman@skills-dir": false },
+  autoCompactEnabled: true,
+  autoCompactWindow: MAX_CONTEXT_TOKENS,
+});
 const EDIT_TOOLS = ["Edit", "Write", "NotebookEdit"];
 const ALLOW = "Allow";
 const DENY = "Deny";
@@ -19,12 +27,8 @@ const DENY_WITH_REASON = "Deny with a reason";
 
 interface Block {
   type: string;
-  text?: string;
-  id?: string;
   name?: string;
   input?: unknown;
-  tool_use_id?: string;
-  is_error?: boolean;
 }
 
 interface Usage {
@@ -40,7 +44,6 @@ interface ClaudeRecord {
   /** Set on what a subagent of the member does. */
   parent_tool_use_id?: string | null;
   message?: { content: string | Block[]; usage?: Usage };
-  origin?: { kind: string; name?: string; body?: string };
   request_id?: string;
   request?: { subtype: string; tool_name: string; input: unknown; decision_reason?: string };
   result?: string;
@@ -49,19 +52,20 @@ interface ClaudeRecord {
   modelUsage?: Record<string, { contextWindow?: number }>;
 }
 
+const HEADLESS = [
+  "--print",
+  "--input-format", "stream-json",
+  "--output-format", "stream-json",
+  "--verbose",
+  "--permission-prompt-tool", "stdio",
+];
+
 function argvFor(spec: StartedSpec, { intro, isResume }: LaunchOptions): string[] {
   // AskUserQuestion would arrive as a permission request, with nowhere to put the answer.
   const disallowed = ["AskUserQuestion", ...(spec.access === "read" ? EDIT_TOOLS : [])];
   return [
-    "--print",
-    "--input-format", "stream-json",
-    "--output-format", "stream-json",
-    "--verbose",
-    // Also shows what teammates send, which never passes through here.
-    "--replay-user-messages",
-    "--permission-prompt-tool", "stdio",
     "--strict-mcp-config",
-    "--settings", LEAN_SETTINGS,
+    "--settings", SETTINGS,
     "--disallowedTools", disallowed.join(","),
     "--name", spec.name,
     "--model", spec.model,
@@ -69,6 +73,11 @@ function argvFor(spec: StartedSpec, { intro, isResume }: LaunchOptions): string[
     "--append-system-prompt", intro,
     isResume ? "--resume" : "--session-id", spec.sessionId,
   ];
+}
+
+/** The same session in Claude Code's own UI. */
+export function openClaude(spec: StartedSpec, intro: string): UiCommand {
+  return { command: "claude", args: argvFor(spec, { intro, isResume: true }) };
 }
 
 function countContext(usage: Usage): number {
@@ -80,7 +89,7 @@ function countContext(usage: Usage): number {
 export function startClaude(spec: StartedSpec, options: LaunchOptions, emit: Emit): Runner {
   const ended = new AbortController();
 
-  const child = startJsonl("claude", argvFor(spec, options), spec.cwd, {
+  const child = startJsonl("claude", [...HEADLESS, ...argvFor(spec, options)], spec.cwd, {
     onRecord: (record) => onRecord(record as ClaudeRecord),
     onExit: (reason) => {
       ended.abort(new Error(reason));
@@ -106,35 +115,17 @@ export function startClaude(spec: StartedSpec, options: LaunchOptions, emit: Emi
     };
   }
 
-  function onUser({ message, origin }: ClaudeRecord): void {
-    if (origin?.kind === "peer") {
-      emit({ type: "item", item: { kind: "message", from: origin.name ?? "unknown", text: origin.body ?? "" } });
-      return;
-    }
-    if (!Array.isArray(message?.content)) return;
-    for (const block of message.content) {
-      if (block.type === "tool_result" && block.tool_use_id && block.is_error) {
-        emit({ type: "tool_failed", id: block.tool_use_id });
-      }
-    }
-  }
-
   function onAssistant({ message }: ClaudeRecord): void {
     if (!Array.isArray(message?.content)) return;
     for (const block of message.content) {
-      if (block.type === "text" && block.text) {
-        emit({ type: "item", item: { kind: "reply", text: block.text } });
-      }
-      if (block.type === "tool_use" && block.id && block.name) {
-        emit({ type: "item", item: { kind: "tool", id: block.id, name: block.name, input: block.input } });
-      }
+      if (block.type === "tool_use" && block.name) emit({ type: "tool", name: block.name, input: block.input });
     }
     if (message.usage) emit({ type: "context", tokens: countContext(message.usage) });
   }
 
   function onResult(record: ClaudeRecord): void {
     const windows = Object.values(record.modelUsage ?? {}).map((usage) => usage.contextWindow ?? 0);
-    if (windows.length > 0) emit({ type: "context", window: Math.max(...windows) });
+    if (windows.length > 0) emit({ type: "context", window: Math.min(MAX_CONTEXT_TOKENS, Math.max(...windows)) });
     const isFailed = record.subtype !== "success" || record.is_error;
     emit({ type: "idle", outcome: isFailed ? "failed" : "done", text: record.result ?? record.errors?.join("\n") ?? record.subtype ?? "" });
   }
@@ -145,9 +136,7 @@ export function startClaude(spec: StartedSpec, options: LaunchOptions, emit: Emi
       case "system":
         // It comes again at the start of every turn, one that a teammate started included.
         if (record.subtype === "init") emit({ type: "working" });
-        break;
-      case "user":
-        onUser(record);
+        if (record.subtype === "compact_boundary") emit({ type: "compacted" });
         break;
       case "assistant":
         onAssistant(record);

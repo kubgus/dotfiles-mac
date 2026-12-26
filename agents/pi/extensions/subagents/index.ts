@@ -2,7 +2,7 @@
 // names and leads as a team. They message each other and the lead through the peers
 // extension, report at the end of each turn, and come back with their memory when the
 // lead writes to a stopped one. The user watches them in the panel under the prompt, and
-// reads their transcripts with /team. To steer or stop one, the user tells the lead.
+// /team hands this terminal to one, in the real UI of its provider, until the user quits it.
 //
 // The roster is saved in the lead's session, the memory of a member in a session of its
 // own. When the lead ends or reloads, its members stop, and a message brings them back.
@@ -23,8 +23,8 @@ import { registerAdopt } from "./tools/adopt.ts";
 import { registerCreate } from "./tools/create.ts";
 import { registerManage } from "./tools/manage.ts";
 import { AskQueue } from "./ui/ask-dialog.ts";
+import { openMember } from "./ui/open.ts";
 import { showPanel } from "./ui/panel.ts";
-import { openTranscript } from "./ui/transcript-screen.ts";
 
 const ROSTER = "subagents-roster";
 
@@ -62,7 +62,10 @@ export default function (pi: ExtensionAPI) {
       // Two leads must not write to the same members, so a fork starts without any.
       event.reason === "fork" ? [] : readRoster(ctx),
     );
-    if (ctx.mode === "tui") refresh = showPanel(ctx, team);
+    if (ctx.mode !== "tui") return;
+    showPanel(ctx, team, (tui) => {
+      refresh = () => tui.requestRender();
+    });
   });
 
   pi.on("session_shutdown", async () => {
@@ -75,7 +78,7 @@ export default function (pi: ExtensionAPI) {
   registerManage(pi, getTeam);
 
   pi.registerCommand("team", {
-    description: "Read the transcript of a subagent: /team, or /team <name>",
-    handler: async (args, ctx) => openTranscript(ctx, getTeam(), args.trim() || undefined),
+    description: "Open a subagent in its own UI: /team, or /team <name>",
+    handler: async (args, ctx) => openMember(ctx, getTeam(), args.trim() || undefined),
   });
 }

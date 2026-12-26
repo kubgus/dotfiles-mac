@@ -1,9 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import type { Team } from "../lib/team.ts";
+import { getContextPercent, type Team } from "../lib/team.ts";
 import type { Member } from "../lib/types.ts";
-import { formatAge, getContextPercent, STATE_LOOK, toLine } from "../ui/format.ts";
+import { formatAge, STATE_LOOK, toLine } from "../ui/format.ts";
 
 function describeMember(member: Member): string {
   const { spec, state, since, activity } = member;
@@ -57,11 +57,22 @@ export function registerManage(pi: ExtensionAPI, getTeam: () => Team): void {
     promptSnippet: "Stop a team member",
     parameters: Type.Object({
       name: Type.String({ minLength: 1 }),
-      dismiss: Type.Optional(Type.Boolean({ description: "Also take it off the team, when it will not be needed again" })),
+      dismiss: Type.Optional(
+        Type.Boolean({
+          description:
+            "Also take it off the team, when it will not be needed again. Removes its worktree and branch, unless they have " +
+            "work that is not merged",
+        }),
+      ),
     }),
     async execute(_toolCallId, { name, dismiss }) {
-      await getTeam().stop(name, dismiss ?? false);
-      return { content: [{ type: "text", text: dismiss ? `${name} left the team` : `${name} is stopped` }], details: {} };
+      if (!dismiss) {
+        await getTeam().stop(name);
+        return { content: [{ type: "text", text: `${name} is stopped` }], details: {} };
+      }
+      const kept = await getTeam().dismiss(name);
+      const note = kept ? `. ${kept.path} stays, because ${kept.branch} has work that is not merged` : "";
+      return { content: [{ type: "text", text: `${name} left the team${note}` }], details: {} };
     },
   });
 }

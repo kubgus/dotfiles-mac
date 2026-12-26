@@ -43,17 +43,15 @@ export function renderPanel(team: Team, theme: Theme, width: number): string[] {
   const { members, messageCount } = team;
   if (members.length === 0) return [];
   const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-  const title = `Team · ${count(members.length, "member")} · ${count(messageCount, "message")} · /team shows transcripts`;
+  const title = `Team · ${count(members.length, "member")} · ${count(messageCount, "message")} · /team opens one`;
   return [truncateToWidth(theme.fg("dim", title), width), ...members.map((member) => renderRow(member, theme, width))];
 }
 
-/** Returns what redraws the panel. */
-export function showPanel(ctx: ExtensionContext, team: Team): () => void {
-  let screen: TUI | undefined;
+export function showPanel(ctx: ExtensionContext, team: Team, onScreen: (tui: TUI) => void): void {
   ctx.ui.setWidget(
     "subagents",
     (tui, theme) => {
-      screen = tui;
+      onScreen(tui);
       const timer = setInterval(() => {
         if (team.members.length > 0) tui.requestRender();
       }, PANEL_TICK_MS);
@@ -65,5 +63,4 @@ export function showPanel(ctx: ExtensionContext, team: Team): () => void {
     },
     { placement: "belowEditor" },
   );
-  return () => screen?.requestRender();
 }

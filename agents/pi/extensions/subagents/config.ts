@@ -7,9 +7,11 @@ export const PANEL_TICK_MS = 1_000;
 // A dialog opens while the user may be typing, and an enter meant for the prompt would allow.
 export const DIALOG_GUARD_MS = 700;
 export const MAX_REPORT_CHARS = 20_000;
-export const MAX_ITEMS = 1_000;
 export const CONTEXT_WARN_PERCENT = 70;
 export const CONTEXT_HIGH_PERCENT = 85;
+// Where a member compacts. The models take up to 1M tokens, but every turn reads all of it
+// again. Claude Code accepts no less than 100k here.
+export const MAX_CONTEXT_TOKENS = 200_000;
 // Members run in parallel, and the local server keeps one model loaded.
 export const LOCAL_PROVIDERS = ["llama.cpp"];
 // Claude Code and pi take the same levels, and lower one that the model lacks.
