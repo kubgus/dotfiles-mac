@@ -87,6 +87,8 @@ export interface Member {
   /** What it asked the user, each with what takes the question back. */
   asks: { id: string; cancel(): void }[];
   isInTurn: boolean;
+  /** The lead wrote to it and has heard nothing since. */
+  owesReport: boolean;
   address?: string;
   runner?: Runner;
   /** It runs in a terminal of the user, and pi only writes to it. Otherwise pi runs it. */

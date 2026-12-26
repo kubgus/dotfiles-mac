@@ -61,19 +61,32 @@ async function findReasonToKeep(worktree: Worktree): Promise<string | undefined>
   return isBranchUnmerged || isHeadUnmerged ? "it has commits that are not merged" : undefined;
 }
 
-/** Returns why it had to stay, if it did. */
-export async function removeWorktree(worktree: Worktree): Promise<string | undefined> {
+async function listIgnored({ path }: Worktree): Promise<string[]> {
+  if (!existsSync(path)) return [];
+  const status = await git(path, "status", "--porcelain", "--ignored");
+  return status.split("\n").flatMap((line) => (line.startsWith("!! ") ? [line.slice(3)] : []));
+}
+
+export interface RemovedWorktree {
+  /** Why it had to stay, if it did. */
+  reason?: string;
+  /** What git does not track and does not warn about, such as an .env. Gone if there is no reason. */
+  ignored: string[];
+}
+
+export async function removeWorktree(worktree: Worktree): Promise<RemovedWorktree> {
   const { repo, path, branch } = worktree;
   try {
     const reason = await findReasonToKeep(worktree);
-    if (reason) return reason;
+    const ignored = await listIgnored(worktree);
+    if (reason) return { reason, ignored };
     if (existsSync(path)) await git(repo, "worktree", "remove", path);
     await git(repo, "worktree", "prune");
     // Not -d: that also compares with an upstream, and what matters was just checked.
     if (await hasBranch(worktree)) await git(repo, "branch", "--quiet", "-D", branch);
-    return undefined;
+    return { ignored };
   } catch (err) {
     // The repository can be gone, or the worktree can hold submodules. The member leaves anyway.
-    return (err as Error).message;
+    return { reason: (err as Error).message, ignored: [] };
   }
 }

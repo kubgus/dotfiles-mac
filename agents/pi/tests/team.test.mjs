@@ -112,6 +112,30 @@ test("a session that began unnoticed is resumed", async () => {
   assert.equal(team.find("Ana").spec.pending, undefined);
 });
 
+const PI = { provider: "pi", model: "anthropic/some" };
+
+test("the answer of a pi member survives what arrives while its run ends", async () => {
+  const { team, log } = makeTeam();
+  await add(team, "Eva", "x NEWS", PI);
+  await until(() => log.reports.length === 1, "the report");
+  assert.match(log.reports[0], /the answer$/);
+  assert.doesNotMatch(log.reports[0], /let me look|NOTHING/);
+});
+
+test("the lead hears when what it asked for ends in silence", async () => {
+  const { team, log } = makeTeam();
+  await add(team, "Eva", "x SILENT", PI);
+  await until(() => log.reports.length === 1, "the news");
+  assert.match(log.reports[0], /Eva has finished, with nothing to report/);
+});
+
+test("the reason of an end holds no mere warning", async () => {
+  const { team, log } = makeTeam();
+  await add(team, "Eva", "x DIE", PI);
+  await until(() => log.reports.length === 1, "the news");
+  assert.match(log.reports[0], /pi ended with code 5\. A message/);
+});
+
 test("dismissing twice, or while it starts, leaves the others alone", async () => {
   const { team, log } = makeTeam();
   await add(team, "Ana");

@@ -16,6 +16,7 @@
 // control characters.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
+import { type Contact, CONTACTS_EVENT } from "../peers/lib/contacts.ts";
 import { createMessenger } from "../peers/lib/messenger.ts";
 import { ownAddress } from "../peers/lib/registry.ts";
 import { cleanText } from "../peers/lib/text.ts";
@@ -30,6 +31,11 @@ import { showPanel } from "./ui/panel.ts";
 import { TeamStatus } from "./ui/program-status.ts";
 
 const ROSTER = "subagents-roster";
+
+/** So that a message from a member does not look like one from a stranger. */
+function listAddresses({ members }: Team): Contact[] {
+  return members.flatMap(({ address, spec }) => (address ? [{ address, label: `${spec.name}, the ${spec.role}` }] : []));
+}
 
 interface Roster {
   /** The session of the lead. A fork has the entries of its parent, and two leads must not write to one member. */
@@ -76,7 +82,7 @@ export default function (pi: ExtensionAPI) {
         { triggerTurn, deliverAs: "steer" },
       );
     const dialogs = new Dialogs(ctx);
-    const team = new Team(
+    const team: Team = new Team(
       {
         leadAddress: ownAddress(),
         leadName: () => pi.getSessionName() ?? "lead",
@@ -85,7 +91,10 @@ export default function (pi: ExtensionAPI) {
         ask: (member, ask) => askUser(dialogs, member, ask),
         save: (members) =>
           pi.appendEntry<Roster>(ROSTER, { leadId: ctx.sessionManager.getSessionId(), members }),
-        refresh: () => refresh(),
+        refresh: () => {
+          pi.events.emit(CONTACTS_EVENT, listAddresses(team));
+          refresh();
+        },
       },
       readRoster(ctx),
     );

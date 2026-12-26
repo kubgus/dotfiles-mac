@@ -58,6 +58,19 @@ test("text in blocks is read too", () => {
   assert.equal(decodeMessage(line).text, "a\nb");
 });
 
+test("a session is found by id, address or name, and never guessed", async () => {
+  const { findPeer } = await load("peers/lib/peer.ts");
+  const peers = [1, 2].map((n) => ({ id: `pi-${n}`, name: "same", address: `uds:/${n}`, cwd: "/", status: "idle" }));
+  assert.equal(findPeer(peers, "pi-2"), peers[1]);
+  assert.equal(findPeer(peers, "uds:/1"), peers[0]);
+  assert.throws(() => findPeer(peers, "same"), /2 sessions are called "same". Use an id: pi-1, pi-2/);
+  assert.throws(() => findPeer(peers, "gone"), /No open session is called "gone"/);
+});
+
+test("a message to a session that has just closed says so", async () => {
+  await assert.rejects(post("uds:/tmp/closed-just-now.sock", "x\n"), /Could not deliver to uds:.*ENOENT/);
+});
+
 test("a message that is too long says so", async () => {
   await withInbox(async () => {
     await assert.rejects(post(`uds:${SOCKET}`, "x".repeat(1_100_000)), /too long: 1100000/);

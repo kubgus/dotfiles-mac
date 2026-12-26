@@ -64,7 +64,7 @@ export function registerManage(pi: ExtensionAPI, getTeam: () => Team): void {
         Type.Boolean({
           description:
             "Also take it off the team, when it will not be needed again. Removes its worktree and branch, unless they have " +
-            "work that is not merged",
+            "work that is not merged. Files that git ignores go too: copy what you need of them first",
         }),
       ),
     }),

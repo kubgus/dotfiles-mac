@@ -46,7 +46,7 @@ export function introduce(spec: MemberSpec, contacts: string, isAttached: boolea
     rules.push(
       `You have a git worktree of your own, ${spec.worktree.path}, on the branch ${spec.worktree.branch}. Change files only there. ` +
         "The lead merges it. Commit if the rules of the repository let you, and otherwise say that your changes are not committed. " +
-        "Ignored files, such as .env and node_modules, are not in it.",
+        "Ignored files, such as .env and node_modules, are not in it, and submodules are empty.",
     );
   }
   if (spec.access === "read") {

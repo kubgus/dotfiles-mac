@@ -7,8 +7,8 @@ import { openClaude, startClaude } from "./claude.ts";
 import { describeContact, introduce, listContacts, NOTHING_TO_REPORT } from "./intro.ts";
 import { openPi, startPi } from "./pi.ts";
 import { describeTool } from "./tools.ts";
-import type { Ask, Member, MemberSpec, MemberState, Runner, RunnerEvent, UiCommand } from "./types.ts";
-import { removeWorktree } from "./worktree.ts";
+import type { Ask, Member, MemberSpec, MemberState, Runner, RunnerEvent, UiCommand, Worktree } from "./types.ts";
+import { type RemovedWorktree, removeWorktree } from "./worktree.ts";
 
 const SESSION_EXISTS = /already in use/;
 const MESSAGE_TOOLS = ["SendMessage", "peer_send"];
@@ -65,12 +65,16 @@ export class Team {
     return member;
   }
 
-  async add(spec: MemberSpec, message: string): Promise<void> {
-    if (this.members.some((m) => m.spec.name === spec.name)) {
-      throw new Error(`There is already a member named ${spec.name}. Send it a message, or use another name`);
+  requireNew({ name, sessionId }: Pick<MemberSpec, "name" | "sessionId">): void {
+    if (this.members.some((m) => m.spec.name === name)) {
+      throw new Error(`There is already a member named ${name}. Send it a message, or use another name`);
     }
-    const twin = this.members.find((m) => m.spec.sessionId === spec.sessionId);
+    const twin = this.members.find((m) => m.spec.sessionId === sessionId);
     if (twin) throw new Error(`That session is on the team already, as ${twin.spec.name}`);
+  }
+
+  async add(spec: MemberSpec, message: string): Promise<void> {
+    this.requireNew(spec);
     const member = this.createMember(spec, "starting");
     this.members.push(member);
     this.host.refresh();
@@ -119,7 +123,7 @@ export class Team {
     });
   }
 
-  /** Returns what stayed of its worktree and why, if something did. */
+  /** Returns what became of its worktree, if the lead has to know. */
   dismiss(name: string): Promise<string | undefined> {
     const member = this.find(name);
     return this.enqueue(member, async () => {
@@ -127,10 +131,16 @@ export class Team {
       const { worktree } = member.spec;
       const isElsewhere = worktree !== undefined && (await this.isElsewhere(member));
       await this.halt(member);
-      const reason = isElsewhere ? "the user has it open in a terminal" : worktree && (await removeWorktree(worktree));
+      const { reason, ignored } = await this.clearWorktree(worktree, isElsewhere);
       this.drop(member);
-      return worktree && reason ? `${worktree.path}, on the branch ${worktree.branch}, stays: ${reason}` : undefined;
+      if (worktree && reason) return `${worktree.path}, on the branch ${worktree.branch}, stays: ${reason}`;
+      return ignored.length > 0 ? `Files that git ignores went with its worktree: ${ignored.join(", ")}` : undefined;
     });
+  }
+
+  private async clearWorktree(worktree: Worktree | undefined, isElsewhere: boolean): Promise<RemovedWorktree> {
+    if (isElsewhere) return { reason: "the user has it open in a terminal", ignored: [] };
+    return worktree ? removeWorktree(worktree) : { ignored: [] };
   }
 
   /**
@@ -194,6 +204,7 @@ export class Team {
       activity: "",
       asks: [],
       isInTurn: false,
+      owesReport: false,
       isAttached: false,
       notices: [],
       queue: Promise.resolve(),
@@ -294,6 +305,8 @@ export class Team {
     this.messageCount += 1;
     if (member.runner !== runner) return;
     member.isInTurn = true;
+    // One in a terminal answers with a message of its own.
+    member.owesReport = !member.isAttached;
     this.settle(member);
   }
 
@@ -413,7 +426,11 @@ export class Team {
       this.reportFailure(member, `its turn failed: ${text}`);
     } else if (!isSilent) {
       this.report(member, text);
+    } else if (member.owesReport) {
+      // The lead waits for it, and may have promised the user to say when it is done.
+      this.host.report(`Team news, from pi: ${member.spec.name} has finished, with nothing to report.`);
     }
+    member.owesReport = false;
   }
 
   private onExit(member: Member, reason: string): void {

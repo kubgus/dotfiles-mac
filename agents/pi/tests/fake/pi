@@ -1,0 +1,33 @@
+#!/usr/bin/env node
+// Speaks the part of pi's RPC mode that the subagents use. A message that ends with NEWS is
+// answered twice in one run, as pi does when something arrives while the run ends. SILENT has
+// nothing to report, and DIE ends the process.
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const dir = join(process.env.PI_CODING_AGENT_DIR, "peers");
+const file = join(dir, `${process.pid}.json`);
+const write = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
+const say = (text) => write({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" } });
+process.stderr.write("Warning: No project session found; creating a new session.\n");
+
+let buffer = "";
+process.stdin.setEncoding("utf8").on("data", (chunk) => {
+  const lines = (buffer + chunk).split("\n");
+  buffer = lines.pop();
+  for (const { id, type, message } of lines.filter(Boolean).map((line) => JSON.parse(line))) {
+    if (type !== "prompt") continue;
+    write({ id, type: "response", command: "prompt", success: true });
+    write({ type: "agent_start" });
+    if (message.endsWith("DIE")) process.exit(5);
+    write({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "let me look" }, { type: "toolCall" }], stopReason: "toolUse" } });
+    say(message.endsWith("SILENT") ? "NOTHING TO REPORT" : "the answer");
+    if (message.endsWith("NEWS")) say("NOTHING TO REPORT");
+    write({ type: "agent_settled", aborted: false });
+  }
+});
+process.stdin.on("end", () => process.exit(0));
+process.on("SIGTERM", () => process.exit(143));
+process.on("exit", () => rmSync(file, { force: true }));
+mkdirSync(dir, { recursive: true });
+writeFileSync(file, JSON.stringify({ id: `pi-${process.pid}`, cwd: process.cwd(), status: "idle", address: "uds:/tmp/no-fake-pi.sock" }));

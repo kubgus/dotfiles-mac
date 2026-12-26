@@ -16,6 +16,11 @@ export interface JsonlHandlers {
   onExit(reason: string): void;
 }
 
+// pi warns about each new session, which would read like the reason of its end.
+function findErrors(stderr: string): string {
+  return stderr.split("\n").filter((line) => line.trim() && !line.startsWith("Warning:")).join("\n");
+}
+
 // A hook or a library can print something else in between. That must not end the lead.
 function tryParse(line: string): object | undefined {
   try {
@@ -65,7 +70,7 @@ export function startJsonl(command: string, args: string[], cwd: string, handler
       resolve();
     };
     const describe = (code: number | null, signal: string | null) =>
-      [`${command} ended with ${signal ?? `code ${code}`}`, stderr.trim()].filter(Boolean).join(": ");
+      [`${command} ended with ${signal ?? `code ${code}`}`, findErrors(stderr)].filter(Boolean).join(": ");
     child.once("error", (err) => end(err.message));
     // "close" comes once the last output is read. But it also waits for whoever inherited the
     // output, such as a server the member started, so not for long.

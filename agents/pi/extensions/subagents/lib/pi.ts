@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { listPiSessions } from "../../peers/lib/registry.ts";
 import { MAX_CONTEXT_TOKENS } from "../config.ts";
 import { waitForAddress } from "./address.ts";
+import { NOTHING_TO_REPORT } from "./intro.ts";
 import { startJsonl } from "./jsonl-process.ts";
 import { toText } from "./tools.ts";
 import type { Ask, Emit, LaunchOptions, Runner, MemberSpec, UiCommand } from "./types.ts";
@@ -42,6 +43,10 @@ interface PiRecord {
   options?: string[];
 }
 
+function joinReplies(replies: string[]): string {
+  return replies.filter((reply) => reply !== NOTHING_TO_REPORT).join("\n\n");
+}
+
 function argvFor(spec: MemberSpec, intro: string): string[] {
   const excluded = [...NEVER, ...(spec.access === "read" ? CHANGING_TOOLS : [])];
   return [
@@ -64,7 +69,7 @@ export function openPi(spec: MemberSpec, intro: string): UiCommand {
 
 export function startPi(spec: MemberSpec, { intro }: LaunchOptions, emit: Emit): Runner {
   const ended = new AbortController();
-  let lastReply = "";
+  let replies: string[] = [];
   let error: string | undefined;
   let contextTokens = 0;
   let isCompacting = false;
@@ -108,7 +113,10 @@ export function startPi(spec: MemberSpec, { intro }: LaunchOptions, emit: Emit):
     if (message.role !== "assistant" || !Array.isArray(message.content)) return;
     error = message.stopReason === "error" ? (message.errorMessage ?? "unknown error") : undefined;
     const text = toText((message.content as { type: string }[]).filter((block) => block.type === "text")).trim();
-    if (text) lastReply = text;
+    // A run can hold several answers: what arrives while it ends goes into the same run. Text next
+    // to a tool call is not one.
+    const hasToolCall = (message.content as { type: string }[]).some((block) => block.type === "toolCall");
+    if (text && !hasToolCall) replies.push(text);
   }
 
   function prompt(text: string): void {
@@ -180,8 +188,8 @@ export function startPi(spec: MemberSpec, { intro }: LaunchOptions, emit: Emit):
           setCompacting(true);
           child.write({ type: "compact" });
         }
-        emit({ type: "idle", outcome: error ? "failed" : "done", text: error ?? lastReply });
-        lastReply = "";
+        emit({ type: "idle", outcome: error ? "failed" : "done", text: error ?? joinReplies(replies) });
+        replies = [];
         break;
       case "response":
         onResponse(record);
