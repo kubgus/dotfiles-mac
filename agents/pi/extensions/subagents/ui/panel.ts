@@ -43,7 +43,7 @@ export function renderPanel(team: Team, theme: Theme, width: number): string[] {
   const { members, messageCount } = team;
   if (members.length === 0) return [];
   const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-  const title = `Team · ${count(members.length, "member")} · ${count(messageCount, "message")} · /team opens`;
+  const title = `Team · ${count(members.length, "member")} · ${count(messageCount, "message")} · /team shows transcripts`;
   return [truncateToWidth(theme.fg("dim", title), width), ...members.map((member) => renderRow(member, theme, width))];
 }
 

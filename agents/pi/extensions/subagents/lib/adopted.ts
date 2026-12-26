@@ -32,9 +32,6 @@ export function attach(spec: AdoptedSpec, leadName: string, emit: Emit): Runner 
   return {
     address: Promise.resolve(peer.address),
     send: (text) => post(peer.address, encodeMessage({ from: ownAddress(), fromName: leadName, text })),
-    interrupt: () => {
-      throw new Error(`${spec.name} can only be interrupted in its own terminal`);
-    },
     stop: async () => clearInterval(timer),
   };
 }

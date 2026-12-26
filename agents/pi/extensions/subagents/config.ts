@@ -7,7 +7,6 @@ export const PANEL_TICK_MS = 1_000;
 // A dialog opens while the user may be typing, and an enter meant for the prompt would allow.
 export const DIALOG_GUARD_MS = 700;
 export const MAX_REPORT_CHARS = 20_000;
-export const MAX_RESULT_CHARS = 10_000;
 export const MAX_ITEMS = 1_000;
 export const CONTEXT_WARN_PERCENT = 70;
 export const CONTEXT_HIGH_PERCENT = 85;

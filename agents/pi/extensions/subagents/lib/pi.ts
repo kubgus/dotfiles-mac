@@ -35,9 +35,7 @@ interface PiRecord {
   toolCallId?: string;
   toolName?: string;
   args?: unknown;
-  result?: { content?: unknown };
   isError?: boolean;
-  aborted?: boolean;
   // extension_ui_request, where message is a string
   method?: string;
   title?: string;
@@ -130,22 +128,15 @@ export function startPi(spec: StartedSpec, options: LaunchOptions, emit: Emit): 
         emit({ type: "item", item: { kind: "tool", id: record.toolCallId ?? "", name: record.toolName ?? "", input: record.args } });
         break;
       case "tool_execution_end":
-        emit({
-          type: "tool_result",
-          id: record.toolCallId ?? "",
-          text: toText(record.result?.content),
-          isError: record.isError ?? false,
-        });
+        if (record.isError) emit({ type: "tool_failed", id: record.toolCallId ?? "" });
         break;
       case "turn_end":
         child.write({ type: "get_session_stats" });
         break;
-      case "agent_settled": {
-        const outcome = record.aborted ? "interrupted" : error ? "failed" : "done";
-        emit({ type: "idle", outcome, text: error ?? lastReply });
+      case "agent_settled":
+        emit({ type: "idle", outcome: error ? "failed" : "done", text: error ?? lastReply });
         lastReply = "";
         break;
-      }
       case "response":
         onResponse(record);
         break;
@@ -158,7 +149,6 @@ export function startPi(spec: StartedSpec, options: LaunchOptions, emit: Emit): 
   return {
     address: waitForAddress(`pi-${child.pid}`, listPiSessions, ended.signal),
     send: async (text) => child.write({ type: "prompt", message: text, streamingBehavior: "steer" }),
-    interrupt: () => child.write({ type: "abort" }),
     stop: child.stop,
   };
 }

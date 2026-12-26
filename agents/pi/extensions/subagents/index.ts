@@ -2,7 +2,7 @@
 // names and leads as a team. They message each other and the lead through the peers
 // extension, report at the end of each turn, and come back with their memory when the
 // lead writes to a stopped one. The user watches them in the panel under the prompt, and
-// opens one with /team or alt+t.
+// reads their transcripts with /team. To steer or stop one, the user tells the lead.
 //
 // The roster is saved in the lead's session, the memory of a member in a session of its
 // own. When the lead ends or reloads, its members stop, and a message brings them back.
@@ -23,8 +23,8 @@ import { registerAdopt } from "./tools/adopt.ts";
 import { registerCreate } from "./tools/create.ts";
 import { registerManage } from "./tools/manage.ts";
 import { AskQueue } from "./ui/ask-dialog.ts";
-import { openMemberScreen } from "./ui/member-screen.ts";
 import { showPanel } from "./ui/panel.ts";
+import { openTranscript } from "./ui/transcript-screen.ts";
 
 const ROSTER = "subagents-roster";
 
@@ -49,10 +49,10 @@ export default function (pi: ExtensionAPI) {
       {
         leadAddress: ownAddress(),
         leadName: () => pi.getSessionName() ?? "lead",
-        report: (text, isUrgent) =>
+        report: (text) =>
           pi.sendMessage(
             { customType: "subagent-report", content: text, display: true },
-            { triggerTurn: isUrgent, deliverAs: "steer" },
+            { triggerTurn: true, deliverAs: "steer" },
           ),
         ask: (member, ask) => asks.add(ctx, member, ask),
         cancelAsk: (id) => asks.cancel(id),
@@ -75,11 +75,7 @@ export default function (pi: ExtensionAPI) {
   registerManage(pi, getTeam);
 
   pi.registerCommand("team", {
-    description: "Open a subagent: /team, or /team <name>",
-    handler: async (args, ctx) => openMemberScreen(ctx, getTeam(), args.trim() || undefined),
-  });
-  pi.registerShortcut("alt+t", {
-    description: "Open the subagents",
-    handler: async (ctx) => openMemberScreen(ctx, getTeam()),
+    description: "Read the transcript of a subagent: /team, or /team <name>",
+    handler: async (args, ctx) => openTranscript(ctx, getTeam(), args.trim() || undefined),
   });
 }

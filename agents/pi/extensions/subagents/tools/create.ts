@@ -35,8 +35,7 @@ export function registerCreate(pi: ExtensionAPI, getTeam: () => Team): void {
       "Treat subagents as a team that stays. When a new task builds on what a member already knows, use subagent_send, also " +
         "for a stopped one: it comes back with its memory. Create a new one when the task is unrelated, or when that member's " +
         "context is over 70% full; then ask it for a handoff first and put that in the new one's instructions.",
-      "The user can write to a member directly, and answers what it asks permission for. You see neither, only the member's " +
-        "report, so do not doubt a report because of that.",
+      "The user answers what a member asks permission for. You do not see that, so do not doubt a report that mentions it.",
       "In subagent_create, choose the model and the effort from that member's task. Where the user names one, use theirs.",
     ],
     parameters: Type.Object({

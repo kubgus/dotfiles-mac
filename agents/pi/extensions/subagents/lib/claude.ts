@@ -1,11 +1,11 @@
 // A member that is Claude Code without a terminal. The JSON stream is documented:
 // https://code.claude.com/docs/en/headless. The control records are not: they carry the
-// permission requests, the answers and the interrupt, and the Agent SDK uses them behind
+// permission requests and the answers, and the Agent SDK uses them behind
 // "--permission-prompt-tool stdio". Tried with version 2.1.358 on 2026-12-26.
 import { listClaudeSessions } from "../../peers/lib/claude.ts";
 import { waitForAddress } from "./address.ts";
 import { startJsonl } from "./jsonl-process.ts";
-import { describeTool, toText } from "./tools.ts";
+import { describeTool } from "./tools.ts";
 import type { Ask, Emit, LaunchOptions, Runner, StartedSpec } from "./types.ts";
 
 // No MCP servers, claude.ai connectors or output style: every member would pay for them in
@@ -24,7 +24,6 @@ interface Block {
   name?: string;
   input?: unknown;
   tool_use_id?: string;
-  content?: unknown;
   is_error?: boolean;
 }
 
@@ -80,7 +79,6 @@ function countContext(usage: Usage): number {
 
 export function startClaude(spec: StartedSpec, options: LaunchOptions, emit: Emit): Runner {
   const ended = new AbortController();
-  let isInterrupted = false;
 
   const child = startJsonl("claude", argvFor(spec, options), spec.cwd, {
     onRecord: (record) => onRecord(record as ClaudeRecord),
@@ -115,8 +113,8 @@ export function startClaude(spec: StartedSpec, options: LaunchOptions, emit: Emi
     }
     if (!Array.isArray(message?.content)) return;
     for (const block of message.content) {
-      if (block.type === "tool_result" && block.tool_use_id) {
-        emit({ type: "tool_result", id: block.tool_use_id, text: toText(block.content), isError: block.is_error ?? false });
+      if (block.type === "tool_result" && block.tool_use_id && block.is_error) {
+        emit({ type: "tool_failed", id: block.tool_use_id });
       }
     }
   }
@@ -138,9 +136,7 @@ export function startClaude(spec: StartedSpec, options: LaunchOptions, emit: Emi
     const windows = Object.values(record.modelUsage ?? {}).map((usage) => usage.contextWindow ?? 0);
     if (windows.length > 0) emit({ type: "context", window: Math.max(...windows) });
     const isFailed = record.subtype !== "success" || record.is_error;
-    const outcome = isInterrupted ? "interrupted" : isFailed ? "failed" : "done";
-    isInterrupted = false;
-    emit({ type: "idle", outcome, text: record.result ?? record.errors?.join("\n") ?? record.subtype ?? "" });
+    emit({ type: "idle", outcome: isFailed ? "failed" : "done", text: record.result ?? record.errors?.join("\n") ?? record.subtype ?? "" });
   }
 
   function onRecord(record: ClaudeRecord): void {
@@ -173,10 +169,6 @@ export function startClaude(spec: StartedSpec, options: LaunchOptions, emit: Emi
   return {
     address: waitForAddress(`claude-${child.pid}`, listClaudeSessions, ended.signal),
     send: async (text) => child.write({ type: "user", message: { role: "user", content: text } }),
-    interrupt: () => {
-      isInterrupted = true;
-      child.write({ type: "control_request", request_id: "interrupt", request: { subtype: "interrupt" } });
-    },
     stop: child.stop,
   };
 }

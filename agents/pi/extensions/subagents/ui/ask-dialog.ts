@@ -103,7 +103,7 @@ export class AskQueue {
       const title = `${member.spec.name} asks: ${ask.title}\n${ask.detail}`;
       return { option: await ctx.ui.select(title, ask.options, { signal: closing.signal }) };
     }
-    // An overlay, because the screen of a member is one too and would cover anything else.
+    // An overlay, because a transcript is one too and would cover anything else.
     return ctx.ui.custom<Choice>(
       (tui, theme, _keybindings, done) => {
         this.closers.set(ask.id, () => done({}));

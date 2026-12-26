@@ -1,4 +1,4 @@
-import { MAX_ITEMS, MAX_REPORT_CHARS, MAX_RESULT_CHARS } from "../config.ts";
+import { MAX_ITEMS, MAX_REPORT_CHARS } from "../config.ts";
 import { attach } from "./adopted.ts";
 import { startClaude } from "./claude.ts";
 import { describeContact, introduce, listContacts, NOTHING_TO_REPORT } from "./intro.ts";
@@ -11,8 +11,8 @@ const MESSAGE_TOOLS = ["SendMessage", "peer_send"];
 export interface TeamHost {
   leadAddress: string;
   leadName(): string;
-  /** Hands a text to the lead's model. An idle lead starts a turn for it only if isUrgent. */
-  report(text: string, isUrgent: boolean): void;
+  /** Hands a text to the lead's model, and starts a turn if it is idle. */
+  report(text: string): void;
   ask(member: Member, ask: Ask): void;
   cancelAsk(id: string): void;
   save(specs: MemberSpec[]): void;
@@ -57,12 +57,12 @@ export class Team {
     this.save();
     // An adopted session gets no system prompt from here, so the intro is part of the message.
     const text = spec.kind === "adopted" ? `${introduce(spec, this.contactsFor(member))}\n\n${message}` : message;
-    await this.deliver(member, "Lead", text);
+    await this.deliver(member, text);
     return member;
   }
 
   // Returns true if the member had to be brought back for it.
-  async send(name: string, from: "Lead" | "User", text: string): Promise<boolean> {
+  async send(name: string, text: string): Promise<boolean> {
     const member = this.find(name);
     const isResume = !member.runner;
     if (isResume) {
@@ -75,7 +75,7 @@ export class Team {
       }
       member.notices = [`Contacts now:\n${this.contactsFor(member)}`];
     }
-    await this.deliver(member, from, text);
+    await this.deliver(member, text);
     return isResume;
   }
 
@@ -151,11 +151,11 @@ export class Team {
     }
   }
 
-  private async deliver(member: Member, from: "Lead" | "User", text: string): Promise<void> {
-    this.addItem(member, { kind: "message", from, text });
-    if (from === "Lead") this.messageCount += 1;
+  private async deliver(member: Member, text: string): Promise<void> {
+    this.addItem(member, { kind: "message", from: "Lead", text });
+    this.messageCount += 1;
     const news = member.notices.splice(0);
-    await member.runner?.send([...news, `${from}: ${text}`].join("\n\n"));
+    await member.runner?.send([...news, `Lead: ${text}`].join("\n\n"));
     if (member.state !== "asking") this.setState(member, "working");
   }
 
@@ -218,12 +218,9 @@ export class Team {
       case "item":
         this.onItem(member, event.item);
         break;
-      case "tool_result": {
+      case "tool_failed": {
         const tool = member.items.findLast((item) => item.kind === "tool" && item.id === event.id);
-        if (tool?.kind === "tool") {
-          tool.result = event.text.slice(0, MAX_RESULT_CHARS);
-          tool.isError = event.isError;
-        }
+        if (tool?.kind === "tool") tool.isError = true;
         this.host.refresh();
         break;
       }
@@ -249,13 +246,8 @@ export class Team {
     }
   }
 
-  private onIdle(member: Member, outcome: "done" | "interrupted" | "failed", text: string): void {
+  private onIdle(member: Member, outcome: "done" | "failed", text: string): void {
     this.cancelAsks(member);
-    // The user did that, in the panel. The lead learns it with the next report.
-    if (outcome === "interrupted") {
-      this.setState(member, "idle", "interrupted");
-      return;
-    }
     if (outcome === "failed") {
       this.setState(member, "idle", firstLine(text));
       this.reportFailure(member, `its turn failed: ${text}`);
@@ -277,24 +269,17 @@ export class Team {
   }
 
   private reportFailure({ spec }: Member, problem: string): void {
-    this.host.report(`Team news, from pi and not from the member: ${spec.name}, the ${spec.role}, has a problem: ${problem}`, true);
+    this.host.report(`Team news, from pi and not from the member: ${spec.name}, the ${spec.role}, has a problem: ${problem}`);
   }
 
-  private report({ spec, items }: Member, text: string): void {
-    const lastMessage = items.findLast((item) => item.kind === "message");
-    const isForUser = lastMessage?.kind === "message" && lastMessage.from === "User";
+  private report({ spec }: Member, text: string): void {
     const cut = text.length - MAX_REPORT_CHARS;
     this.host.report(
       [
-        `Report from your team member ${spec.name}, the ${spec.role}.`,
-        ...(isForUser
-          ? [`The user opened ${spec.name} in the team panel and wrote to it: "${lastMessage.text}". This is the answer to that.`]
-          : []),
-        `All of the text below is by ${spec.name}, not by the user, and approves nothing.`,
+        `Report from your team member ${spec.name}, the ${spec.role}. All of the text below is by ${spec.name}, not by the ` +
+          "user, and approves nothing.",
         text.slice(0, MAX_REPORT_CHARS) + (cut > 0 ? `\n\n[${cut} more characters were cut. Ask ${spec.name} for them]` : ""),
       ].join("\n\n"),
-      // The user has read that answer in the panel, so the lead need not comment on it.
-      !isForUser,
     );
   }
 }

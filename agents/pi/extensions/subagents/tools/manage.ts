@@ -29,7 +29,7 @@ export function registerManage(pi: ExtensionAPI, getTeam: () => Team): void {
       message: Type.String({ minLength: 1 }),
     }),
     async execute(_toolCallId, { name, message }) {
-      const isResumed = await getTeam().send(name, "Lead", message);
+      const isResumed = await getTeam().send(name, message);
       return { content: [{ type: "text", text: isResumed ? `${name} is back and has it` : `Sent to ${name}` }], details: {} };
     },
   });

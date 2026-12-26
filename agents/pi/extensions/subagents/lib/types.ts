@@ -43,16 +43,16 @@ export interface Ask {
 export type Item =
   | { kind: "message"; from: string; text: string }
   | { kind: "reply"; text: string }
-  | { kind: "tool"; id: string; name: string; input: unknown; result?: string; isError?: boolean };
+  | { kind: "tool"; id: string; name: string; input: unknown; isError?: boolean };
 
 export type RunnerEvent =
   | { type: "working" }
   | { type: "item"; item: Item }
-  | { type: "tool_result"; id: string; text: string; isError: boolean }
+  | { type: "tool_failed"; id: string }
   | { type: "context"; tokens?: number; window?: number }
   | { type: "ask"; ask: Ask }
   | { type: "ask_cancelled"; id: string }
-  | { type: "idle"; outcome: "done" | "interrupted" | "failed"; text: string }
+  | { type: "idle"; outcome: "done" | "failed"; text: string }
   | { type: "exit"; reason: string };
 
 export type Emit = (event: RunnerEvent) => void;
@@ -62,7 +62,6 @@ export interface Runner {
   address: Promise<string>;
   /** Reaches a busy member between two tool calls, and wakes an idle one. */
   send(text: string): Promise<void>;
-  interrupt(): void;
   stop(): Promise<void>;
 }
 

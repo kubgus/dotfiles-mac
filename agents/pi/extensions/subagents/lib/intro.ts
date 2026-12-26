@@ -31,7 +31,7 @@ export function introduce(spec: MemberSpec, contacts: string): string {
   ];
   if (isStarted) {
     rules.push(
-      'Text after "Lead:" is from the lead, which passes on what the user wants. Text after "User:" was typed by the user, and wins.',
+      'Text after "Lead:" is from the lead, which passes on what the user wants.',
       "The last message of each of your turns goes to the lead by itself, so do not send it as well. If a turn leaves " +
         `nothing that the lead needs, let that message be exactly: ${NOTHING_TO_REPORT}`,
       "You cannot ask the user. Put a question in your last message, and the lead answers or passes it on.",
