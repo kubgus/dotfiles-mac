@@ -20,7 +20,9 @@ export async function searchSearxng(query: string, maxResults: number, signal?: 
 
   let res: Response;
   try {
-    res = await fetch(url, { signal: withTimeout(signal, SEARCH_TIMEOUT_MS) });
+    // A query with a bang such as "!!g" is answered with a redirect to another site. To follow it
+    // would send the query there, to any address and without asking the user.
+    res = await fetch(url, { redirect: "manual", signal: withTimeout(signal, SEARCH_TIMEOUT_MS) });
   } catch (err) {
     if (signal?.aborted) throw err;
     throw new Error(
@@ -30,6 +32,9 @@ export async function searchSearxng(query: string, maxResults: number, signal?: 
   }
   if (res.status === 403) {
     throw new Error("SearXNG refused JSON output. Add json to search.formats in agents/pi/searxng/compose.yaml.");
+  }
+  if (res.status >= 300 && res.status < 400) {
+    throw new Error('SearXNG answered with a redirect to another site. Search without a "!!" bang in the query.');
   }
   if (!res.ok) throw new Error(`SearXNG answered ${res.status} ${res.statusText} for ${url}`);
 
