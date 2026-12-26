@@ -317,12 +317,15 @@ test("Ctrl+C while a member has the terminal does not end the lead", async () =>
     sessionManager: { getSessionName() {}, getCwd: () => "/" },
   };
   const before = process.listenerCount("SIGINT");
+  let during;
   const team = {
     members: [member()],
     whenReady: async () => ({ openTools: 0 }),
-    open: (_name, run) => run({ command: "/bin/sleep", args: ["0.3"] }, "/", () => process.kill(process.pid, "SIGINT")),
+    open: (_name, run) => run({ command: "/bin/sleep", args: ["0.3"] }, "/", () => (during = process.listenerCount("SIGINT"))),
   };
   await openMember(ctx, team, new Dialogs(ctx), "Ana");
+  // Without a listener of its own, the signal ends the process.
+  assert.equal(during, before + 1);
   assert.equal(process.listenerCount("SIGINT"), before);
 });
 
