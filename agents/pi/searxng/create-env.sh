@@ -7,4 +7,6 @@ env_file="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.env"
 [ -e "$env_file" ] && exit 0
 
 echo "Creating $env_file with a new SearXNG secret"
-(umask 077 && printf 'SEARXNG_SECRET=%s\n' "$(openssl rand -hex 32)" > "$env_file")
+# On its own line: set -e does not see a command that fails inside an argument.
+secret="$(openssl rand -hex 32)"
+(umask 077 && printf 'SEARXNG_SECRET=%s\n' "$secret" > "$env_file")
