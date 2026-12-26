@@ -7,6 +7,8 @@ export const PANEL_TICK_MS = 1_000;
 // A dialog opens while the user may be typing, and an enter meant for the prompt would allow.
 export const DIALOG_GUARD_MS = 700;
 export const MAX_REPORT_CHARS = 20_000;
+// A command can be a whole file, and subagent_list puts the activity into the lead's context.
+export const MAX_ACTIVITY_CHARS = 200;
 export const CONTEXT_WARN_PERCENT = 70;
 export const CONTEXT_HIGH_PERCENT = 85;
 // Where a member compacts. The models take up to 1M tokens, but every turn reads all of it

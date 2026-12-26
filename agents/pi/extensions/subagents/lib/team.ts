@@ -1,4 +1,4 @@
-import { CONTEXT_WARN_PERCENT, LOCAL_PROVIDERS, MAX_REPORT_CHARS } from "../config.ts";
+import { CONTEXT_WARN_PERCENT, LOCAL_PROVIDERS, MAX_ACTIVITY_CHARS, MAX_REPORT_CHARS } from "../config.ts";
 import { attach, findOpen } from "./attached.ts";
 import { openClaude, startClaude } from "./claude.ts";
 import { describeContact, introduce, listContacts, NOTHING_TO_REPORT } from "./intro.ts";
@@ -222,7 +222,7 @@ export class Team {
   private setState(member: Member, state: MemberState, activity = member.activity): void {
     if (member.state !== state) member.since = Date.now();
     member.state = state;
-    member.activity = activity;
+    member.activity = activity.slice(0, MAX_ACTIVITY_CHARS);
     this.host.refresh();
   }
 
@@ -232,8 +232,7 @@ export class Team {
 
   private onTool(member: Member, name: string, input: unknown): void {
     if (MESSAGE_TOOLS.includes(name)) this.messageCount += 1;
-    member.activity = describeTool(name, input, member.spec.cwd);
-    this.host.refresh();
+    this.setState(member, member.state, describeTool(name, input, member.spec.cwd));
   }
 
   // The summary can lose addresses that changed since the member started.
