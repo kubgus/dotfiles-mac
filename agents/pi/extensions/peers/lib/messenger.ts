@@ -9,7 +9,7 @@ const IDLE_POLL_MS = 200;
  * trip over it. During a run, pi would put it in a queue that Esc and the dequeue key empty,
  * and only what the user typed comes back from there. So it goes straight into the session at
  * the end of a turn, which is also when pi reads that queue. During a summary, pi would start
- * a run in the middle of it.
+ * a run in the middle of it. Known gap: what it still holds when the user quits pi is lost.
  */
 export function createMessenger(pi: ExtensionAPI): (...args: SendArgs) => void {
   let held: SendArgs[] = [];

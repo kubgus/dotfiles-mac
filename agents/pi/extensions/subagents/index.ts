@@ -3,6 +3,8 @@
 // extension, report at the end of each turn, and come back with their memory when the
 // lead writes to a stopped one. The user watches them in the panel under the prompt, and
 // /team hands this terminal to one, in the real UI of its provider, until the user quits it.
+// A session takes one process at a time, so that ends the one in the background, and the
+// member is told to go on: at worst it repeats a step.
 //
 // The roster is saved in the lead's session, the memory of a member in a session of its
 // own. When the lead ends or reloads, its members stop, and a message brings them back. The
