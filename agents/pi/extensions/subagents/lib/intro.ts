@@ -37,8 +37,9 @@ export function introduce(spec: MemberSpec, contacts: string, isAttached: boolea
     rules.push(
       'Text after "Lead:" is from the lead, which passes on what the user wants.',
       "You run in the background now. The last message of each of your turns goes to the lead by itself, even if you had to " +
-        "send it before, so do not send it as well. If a turn leaves " +
-        `nothing that the lead needs, let that message be exactly: ${NOTHING_TO_REPORT}`,
+        "send it before, so do not send it as well.",
+      "Always answer what the lead wrote, also if the answer is short. Only a turn that something else started, such as " +
+        `team news or a teammate, may leave nothing that the lead needs. Then let its last message be exactly: ${NOTHING_TO_REPORT}`,
       "You cannot ask the user. Put a question in your last message, and the lead answers or passes it on.",
     );
   }
