@@ -1,12 +1,14 @@
 // The order of the prompts, and the clock. One prompt is on the screen, the others wait behind it.
 // The clock runs from when the first one was shown or from the last input. When it runs out, the
 // user is away: every tool call that waits gets an error and its prompt stays, and so does every
-// new one, until the next input. What does not wait for a tool call just keeps waiting.
+// new one, until the next input. What does not wait for a tool call just keeps waiting. A screen
+// has no clock, but it must not hold up the agent: behind it, the clock runs from when the first
+// prompt was asked.
 import { PromptUnanswered, type QueueOptions } from "../../shared/queued-prompt.ts";
 import { formatAlreadyOpen, formatUnanswered } from "./texts.ts";
 
 export interface Prompt<T> extends QueueOptions<T> {
-  /** "screen": something the user opened, so it has no clock. */
+  /** "screen": something the user opened, so nothing about it is unanswered. */
   kind: "question" | "permission" | "screen";
   /** A tool call waits for the answer, and can go on without it. */
   canReturn: boolean;
@@ -23,6 +25,7 @@ export interface Entry<T = unknown> {
   prompt: Prompt<T>;
   resolve(result: T): void;
   reject(reason: unknown): void;
+  askedAt: number;
   isShown: boolean;
   /** The clock ran out on it. */
   isOverdue: boolean;
@@ -81,6 +84,7 @@ export class PromptQueue {
         prompt,
         resolve,
         reject,
+        askedAt: Date.now(),
         isShown: false,
         isOverdue: false,
         isReturned: false,
@@ -112,8 +116,10 @@ export class PromptQueue {
   }
 
   private get timeLeft(): number | undefined {
-    const isRunning = this.head?.prompt.kind !== "screen" && this.entries.some(({ isOverdue }) => !isOverdue);
-    return isRunning ? Math.max(this.shownAt, this.inputAt) + this.host.clockMs - Date.now() : undefined;
+    const waiting = this.entries.find(({ prompt, isOverdue }) => prompt.kind !== "screen" && !isOverdue);
+    if (!waiting) return undefined;
+    const startedAt = this.head?.prompt.kind === "screen" ? waiting.askedAt : this.shownAt;
+    return Math.max(startedAt, this.inputAt) + this.host.clockMs - Date.now();
   }
 
   /** Its late answer reaches the model, so the same prompt again would only ask twice. */

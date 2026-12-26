@@ -279,7 +279,7 @@ test("the prompt queue in a real terminal", options, async (t) => {
     ),
 
     inPi(
-      "the terminal of a member holds the prompts, and their clock starts after it",
+      "the terminal of a member holds the prompts back, but not the agent",
       [
         { code: "await tools.subagent_create({ name: 'Ana', role: 'Tester', goal: 'tests', instructions: 'Try it', deliverable: 'SLOW', provider: 'claude', model: 'haiku', effort: 'low', access: 'write' })" },
         "created", "reported", { code: `await ${ask("Colour?")}` }, "I wait",
@@ -296,12 +296,11 @@ test("the prompt queue in a real terminal", options, async (t) => {
         await pi.call(4);
         await sleep(CLOCK_MS + 500);
         assert.doesNotMatch(pi.screen(), /Colour\?/);
-        assert.equal(pi.calls().length, 4);
+        assert.match((await pi.call(5))[0].text, /NO ANSWER YET/);
         // Ends the input of the member, and with it its UI.
         pi.type("\x04");
         await pi.see("Colour?");
-        assert.equal(pi.calls().length, 4);
-        assert.match((await pi.call(5))[0].text, /NO ANSWER YET/);
+        await pi.see("The agent went on without this answer");
       },
     ),
 

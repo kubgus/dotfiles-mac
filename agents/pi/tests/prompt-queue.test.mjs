@@ -133,15 +133,23 @@ test("what no tool call waits for keeps waiting, and is told once", async (t) =>
   assert.equal(await answer, "Allow");
 });
 
-test("a screen that the user opened has no clock, and what waits behind it gets one after it", async (t) => {
-  const { log, add, close } = makeQueue(t);
-  void add("screen", { kind: "screen", canReturn: false });
-  void add("a");
+test("a screen has no clock, but what waits behind it does, from when it was asked", async (t) => {
+  const { queue, log, add, close } = makeQueue(t);
+  const screen = add("screen", { kind: "screen", canReturn: false });
   mock.timers.tick(60 * MINUTE);
-  assert.equal(log.returned.length, 0);
-  await close("screen");
-  mock.timers.tick(5 * MINUTE);
+  const answer = add("a");
+  mock.timers.tick(4 * MINUTE);
+  queue.noteInput();
+  mock.timers.tick(5 * MINUTE - 1);
+  assert.equal(log.returned.length, 0, "input counts in a screen too");
+  mock.timers.tick(1);
   assert.equal(log.returned.length, 1);
+  await assert.rejects(answer, isUnanswered);
+  assert.deepEqual(log.shown, ["screen"]);
+  await close("screen", "left");
+  assert.equal(await screen, "left");
+  assert.deepEqual(log.shown, ["screen", "a"]);
+  assert.equal(queue.head.isReturned, true);
 });
 
 test("the last 30 seconds are counted", (t) => {
