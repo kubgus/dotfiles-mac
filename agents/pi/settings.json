@@ -33,8 +33,9 @@
   },
   "fullscreenCopyOnSelect": true,
   "showHardwareCursor": true,
-  "defaultProvider": "llama.cpp",
-  "defaultModel": "qwen4-35b-a3b",
+  "defaultProvider": "anthropic",
+  "defaultModel": "claude-sonnet-5-6",
+  "defaultThinkingLevel": "medium",
   "enabledModels": [
     "llama.cpp/qwen4-35b-a3b",
     "llama.cpp/muse-glimmer-1.5",

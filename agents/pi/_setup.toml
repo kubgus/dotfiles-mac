@@ -8,7 +8,7 @@ manual = [
 [needs]
 # docker-desktop runs SearXNG for web_search.
 brew = ["pi-coding-agent", "docker-desktop"]
-# agent-teams starts Claude Code in Rex tabs, and the default model is a local one.
+# agent-teams starts Claude Code in Rex tabs, and settings.json enables local models.
 scopes = ["claude", "local-models", "rex"]
 
 [link]
