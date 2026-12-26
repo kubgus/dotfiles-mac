@@ -33,7 +33,7 @@ has.
 | `agents/claude/` | Claude Code: what only it gets, and the links to what it shares | `shell` |
 | `nvim/` | Neovim | `claude` |
 | `local-models/` * | the llama.cpp router and its model presets | `shell` |
-| `agents/pi/` * | Pi: settings, extensions, the SearXNG behind its web search | `claude`, `local-models`, `rex` |
+| `agents/pi/` * | Pi: settings, extensions, the SearXNG behind its web search | `claude`, `local-models` |
 | `nosleep/` * | keeps the Mac awake with the lid shut, and a root watchdog for it | `shell` |
 | `musicremote/` * | controls Music from a phone | `shell` |
 | `games/` * | downloads games from Epic and Steam | `shell` |
@@ -43,8 +43,8 @@ has.
 
 \* optional: left out until you name it once.
 
-- **Claude Code is the hub.** nvim (99, commit messages, diff descriptions) and Pi's agent
-  teams start it too, without its MCP servers and output style, on the same account.
+- **Claude Code is the hub.** nvim (99, commit messages, diff descriptions) and Pi's
+  subagents start it too, without its MCP servers and output style, on the same account.
 - **`~/.zprofile.d/`** is where a scope adds to the shell: `shell/zprofile` loads each
   `profile.zsh` that a scope links there.
 - **Rex** starts `nosleep` and `musicremote` in its travel session, if they are set up.
