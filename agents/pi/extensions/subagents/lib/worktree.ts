@@ -27,7 +27,7 @@ export interface NewWorktree {
 
 // From HEAD and not from the default branch, so that a member builds on what the lead sees.
 // Outside the repository, where neither git status nor a search in it finds the copies.
-export async function createWorktree(cwd: string, name: string): Promise<NewWorktree> {
+async function addWorktree(cwd: string, name: string): Promise<NewWorktree> {
   const repo = await git(cwd, "rev-parse", "--show-toplevel");
   const prefix = await git(cwd, "rev-parse", "--show-prefix");
   const id = `${name.toLowerCase()}-${randomUUID().slice(0, 4)}`;
@@ -37,6 +37,15 @@ export async function createWorktree(cwd: string, name: string): Promise<NewWork
   await git(repo, "worktree", "add", "--quiet", "-b", worktree.branch, worktree.path, "HEAD");
   const status = await git(repo, "status", "--porcelain");
   return { worktree, cwd: resolve(worktree.path, prefix), uncommitted: status.split("\n").filter(Boolean).length };
+}
+
+let lastAdded: Promise<unknown> = Promise.resolve();
+
+/** One at a time: git reads what another "worktree add" has only half written, and fails. */
+export function createWorktree(cwd: string, name: string): Promise<NewWorktree> {
+  const result = lastAdded.then(() => addWorktree(cwd, name));
+  lastAdded = result.catch(() => {});
+  return result;
 }
 
 async function hasBranch({ repo, branch }: Worktree): Promise<boolean> {

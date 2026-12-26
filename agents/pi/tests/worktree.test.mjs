@@ -40,6 +40,14 @@ test("made for a subdirectory, and removed when clean", async () => {
   assert.equal(git(repo, "branch", "--list", "team/*"), "");
 });
 
+test("several at once are all made", async () => {
+  const repo = makeRepo();
+  const made = await Promise.all(Array.from({ length: 6 }, (_, i) => createWorktree(repo, `Ana${i}`)));
+  assert.equal(new Set(made.map(({ worktree }) => worktree.path)).size, 6);
+  await Promise.all(made.map(({ worktree }) => removeWorktree(worktree)));
+  assert.equal(git(repo, "branch", "--list", "team/*"), "");
+});
+
 test("removed once its branch is merged", async () => {
   const repo = makeRepo();
   const { worktree } = await createWorktree(repo, "Ana");
