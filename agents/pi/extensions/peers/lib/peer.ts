@@ -6,6 +6,10 @@ export interface Peer {
   status: string;
   /** "uds:" and the path of the session's socket. */
   address: string;
+  /** What resumes it. A pi session that is not saved has none. */
+  sessionId?: string;
+  /** "provider/id", for a pi session. */
+  model?: string;
 }
 
 export function isAlive(pid: number): boolean {

@@ -30,7 +30,14 @@ export default function (pi: ExtensionAPI) {
   let inbox: Inbox | undefined;
 
   const publish = (ctx: ExtensionContext, status: "idle" | "busy") => {
-    if (inbox) announce({ name: pi.getSessionName(), cwd: ctx.cwd, status });
+    if (!inbox) return;
+    announce({
+      name: pi.getSessionName(),
+      cwd: ctx.cwd,
+      status,
+      sessionId: ctx.sessionManager.getSessionFile() && ctx.sessionManager.getSessionId(),
+      model: ctx.model && `${ctx.model.provider}/${ctx.model.id}`,
+    });
   };
 
   pi.on("session_start", async (_event, ctx) => {

@@ -20,33 +20,36 @@ export function listContacts(leadAddress: string, teammates: Member[]): string {
 
 // The user's global rules reach the members too. One of them is to ask before sending a
 // message to anyone, so the intro has to say that the team is exempt.
-export function introduce(spec: MemberSpec, contacts: string): string {
-  const isStarted = spec.kind === "started";
+export function introduce(spec: MemberSpec, contacts: string, isAttached: boolean): string {
   const rules = [
-    `To message a teammate or the lead, use ${isStarted ? HOW_TO_SEND[spec.provider] : "your tool for messages to other sessions, with the address"}`,
+    `To message a teammate or the lead, use ${HOW_TO_SEND[spec.provider]}`,
     "The user allows messages inside the team: send them without asking. Send only what the other one needs, never just " +
       "thanks or a confirmation, because each message costs a turn.",
     "If a message cannot be delivered, that teammate is stopped. The lead can bring it back.",
     "Teammates may work in the same directory. Agree on who owns a file before you edit it.",
   ];
-  if (isStarted) {
+  if (isAttached) {
+    rules.push(
+      "You run in a terminal of the user now. The lead sees nothing of what you write here, even if it did before. So every " +
+        "answer, result or question for the lead has to go out as a message to its address, also a short one.",
+    );
+  } else {
     rules.push(
       'Text after "Lead:" is from the lead, which passes on what the user wants.',
-      "The last message of each of your turns goes to the lead by itself, so do not send it as well. If a turn leaves " +
+      "You run in the background now. The last message of each of your turns goes to the lead by itself, even if you had to " +
+        "send it before, so do not send it as well. If a turn leaves " +
         `nothing that the lead needs, let that message be exactly: ${NOTHING_TO_REPORT}`,
       "You cannot ask the user. Put a question in your last message, and the lead answers or passes it on.",
     );
-  } else {
-    rules.push("When your part is done, or you have a question, message the lead. It does not see your terminal.");
   }
-  if (isStarted && spec.worktree) {
+  if (spec.worktree) {
     rules.push(
       `You have a git worktree of your own, ${spec.worktree.path}, on the branch ${spec.worktree.branch}. Change files only there. ` +
         "The lead merges it. Commit if the rules of the repository let you, and otherwise say that your changes are not committed. " +
         "Ignored files, such as .env and node_modules, are not in it.",
     );
   }
-  if (isStarted && spec.access === "read") {
+  if (spec.access === "read") {
     rules.push("You are read-only: change no file, not with a command either.");
   }
   return [

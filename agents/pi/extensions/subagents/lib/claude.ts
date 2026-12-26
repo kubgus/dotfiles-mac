@@ -7,7 +7,7 @@ import { waitForAddress } from "./address.ts";
 import { MAX_CONTEXT_TOKENS } from "../config.ts";
 import { startJsonl } from "./jsonl-process.ts";
 import { describeTool } from "./tools.ts";
-import type { Ask, Emit, LaunchOptions, Runner, StartedSpec, UiCommand } from "./types.ts";
+import type { Ask, Emit, LaunchOptions, Runner, MemberSpec, UiCommand } from "./types.ts";
 
 // No MCP servers, claude.ai connectors or output style: every member would pay for them in
 // context, and the lead reads its reports. No caveman, because its hook takes words such as
@@ -60,7 +60,7 @@ const HEADLESS = [
   "--permission-prompt-tool", "stdio",
 ];
 
-function argvFor(spec: StartedSpec, { intro, isResume }: LaunchOptions): string[] {
+function argvFor(spec: MemberSpec, { intro, isResume }: LaunchOptions): string[] {
   // AskUserQuestion would arrive as a permission request, with nowhere to put the answer.
   const disallowed = ["AskUserQuestion", ...(spec.access === "read" ? EDIT_TOOLS : [])];
   return [
@@ -68,15 +68,15 @@ function argvFor(spec: StartedSpec, { intro, isResume }: LaunchOptions): string[
     "--settings", SETTINGS,
     "--disallowedTools", disallowed.join(","),
     "--name", spec.name,
-    "--model", spec.model,
-    "--effort", spec.effort,
+    ...(spec.model ? ["--model", spec.model] : []),
+    ...(spec.effort ? ["--effort", spec.effort] : []),
     "--append-system-prompt", intro,
     isResume ? "--resume" : "--session-id", spec.sessionId,
   ];
 }
 
 /** The same session in Claude Code's own UI. */
-export function openClaude(spec: StartedSpec, intro: string): UiCommand {
+export function openClaude(spec: MemberSpec, intro: string): UiCommand {
   return { command: "claude", args: argvFor(spec, { intro, isResume: true }) };
 }
 
@@ -86,7 +86,7 @@ function countContext(usage: Usage): number {
   );
 }
 
-export function startClaude(spec: StartedSpec, options: LaunchOptions, emit: Emit): Runner {
+export function startClaude(spec: MemberSpec, options: LaunchOptions, emit: Emit): Runner {
   const ended = new AbortController();
 
   const child = startJsonl("claude", [...HEADLESS, ...argvFor(spec, options)], spec.cwd, {

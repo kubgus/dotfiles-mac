@@ -2,7 +2,7 @@
 export const START_TIMEOUT_MS = 30_000;
 export const START_POLL_MS = 200;
 export const STOP_GRACE_MS = 3_000;
-export const ADOPTED_POLL_MS = 2_000;
+export const ATTACHED_POLL_MS = 2_000;
 export const PANEL_TICK_MS = 1_000;
 // A dialog opens while the user may be typing, and an enter meant for the prompt would allow.
 export const DIALOG_GUARD_MS = 700;

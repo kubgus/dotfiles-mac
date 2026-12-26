@@ -1,19 +1,17 @@
 export type ProviderId = "claude" | "pi";
 export type Access = "read" | "write";
 
-interface Identity {
+/** A member is a session. This is what the lead saves of it. */
+export interface MemberSpec {
   name: string;
   role: string;
   /** One line that every teammate sees. */
   goal: string;
   cwd: string;
-}
-
-export interface StartedSpec extends Identity {
-  kind: "started";
   provider: ProviderId;
-  model: string;
-  effort: string;
+  /** Without them, the session goes on with what it had: one that was adopted. */
+  model?: string;
+  effort?: string;
   access: Access;
   sessionId: string;
   worktree?: Worktree;
@@ -26,14 +24,6 @@ export interface Worktree {
   path: string;
   branch: string;
 }
-
-/** A session that the user started, pulled into the team. */
-export interface AdoptedSpec extends Identity {
-  kind: "adopted";
-  peerId: string;
-}
-
-export type MemberSpec = StartedSpec | AdoptedSpec;
 
 export type MemberState = "starting" | "working" | "asking" | "idle" | "open" | "stopped" | "failed";
 
@@ -56,6 +46,7 @@ export type RunnerEvent =
   | { type: "compacted" }
   | { type: "ask"; ask: Ask }
   | { type: "ask_cancelled"; id: string }
+  | { type: "session_changed" }
   | { type: "idle"; outcome: "done" | "failed"; text: string }
   | { type: "exit"; reason: string };
 
@@ -89,6 +80,8 @@ export interface Member {
   asks: Ask[];
   address?: string;
   runner?: Runner;
+  /** It runs in a terminal of the user, and pi only writes to it. Otherwise pi runs it. */
+  isAttached: boolean;
   /** News of the team for a member that was not working. They go out with its next message. */
   notices: string[];
 }

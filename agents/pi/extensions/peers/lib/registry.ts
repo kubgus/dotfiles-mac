@@ -20,7 +20,7 @@ export function ownAddress(): string {
   return `uds:${inboxPath()}`;
 }
 
-export function announce(session: Pick<Peer, "name" | "cwd" | "status">): void {
+export function announce(session: Omit<Peer, "id" | "address">): void {
   const path = join(peersDir(), `${process.pid}.json`);
   const peer: Peer = { id: `pi-${process.pid}`, ...session, address: ownAddress() };
   // Another session can read at any time, so it must never see half a file.

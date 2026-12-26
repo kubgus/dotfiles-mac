@@ -85,7 +85,6 @@ export function registerCreate(pi: ExtensionAPI, getTeam: () => Team): void {
       const directory = resolve(ctx.cwd, cwd ?? ".");
       const copy = worktree ? await createWorktree(directory, params.name) : undefined;
       const spec = {
-        kind: "started" as const,
         ...params,
         cwd: copy?.cwd ?? directory,
         worktree: copy?.worktree,

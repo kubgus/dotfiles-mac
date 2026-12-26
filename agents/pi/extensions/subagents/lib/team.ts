@@ -1,5 +1,5 @@
-import { CONTEXT_WARN_PERCENT, MAX_REPORT_CHARS } from "../config.ts";
-import { attach } from "./adopted.ts";
+import { CONTEXT_WARN_PERCENT, LOCAL_PROVIDERS, MAX_REPORT_CHARS } from "../config.ts";
+import { attach, findOpen } from "./attached.ts";
 import { openClaude, startClaude } from "./claude.ts";
 import { describeContact, introduce, listContacts, NOTHING_TO_REPORT } from "./intro.ts";
 import { openPi, startPi } from "./pi.ts";
@@ -14,6 +14,8 @@ export interface TeamHost {
   leadName(): string;
   /** Hands a text to the lead's model, and starts a turn if it is idle. */
   report(text: string): void;
+  /** The same, but an idle lead reads it with its next turn. */
+  note(text: string): void;
   ask(member: Member, ask: Ask): void;
   cancelAsk(id: string): void;
   save(specs: MemberSpec[]): void;
@@ -60,9 +62,9 @@ export class Team {
       throw err;
     }
     this.save();
-    // An adopted session gets no system prompt from here, so the intro is part of the message.
-    const text = spec.kind === "adopted" ? `${introduce(spec, this.contactsFor(member))}\n\n${message}` : message;
-    await this.deliver(member, text);
+    // One that pi started has the intro in its system prompt.
+    if (member.isAttached) member.notices.push(introduce(spec, this.contactsFor(member), true));
+    await this.deliver(member, message);
     return member;
   }
 
@@ -81,7 +83,9 @@ export class Team {
         this.setState(member, "failed", (err as Error).message);
         throw err;
       }
-      member.notices = [`Contacts now:\n${this.contactsFor(member)}`];
+      // In full: addresses changed, and it may have moved between a terminal and the background.
+      // Claude Code keeps the first system prompt of a session, so it has to be a message.
+      member.notices = [introduce(member.spec, this.contactsFor(member), member.isAttached)];
     }
     await this.deliver(member, text);
     return isResume;
@@ -95,28 +99,37 @@ export class Team {
   async dismiss(name: string): Promise<Worktree | undefined> {
     const member = this.find(name);
     await this.halt(member);
-    const worktree = member.spec.kind === "started" ? member.spec.worktree : undefined;
+    const { worktree } = member.spec;
     const isRemoved = worktree ? await removeWorktree(worktree) : true;
     this.drop(member);
     this.save();
     return isRemoved ? undefined : worktree;
   }
 
+  /** True if the user has it open in a terminal of its own. */
+  isElsewhere({ runner, isAttached, spec }: Member): boolean {
+    return runner ? isAttached : findOpen(spec.sessionId) !== undefined;
+  }
+
   /**
    * Hands a member over to its own UI, for as long as run takes. A session takes one process
-   * at a time, so the one in the background ends first.
+   * at a time, so the one in the background ends first. Not for a member that isElsewhere.
    */
   async open(name: string, run: (ui: UiCommand, cwd: string) => Promise<void>): Promise<void> {
     const member = this.find(name);
-    const { spec } = member;
-    if (spec.kind === "adopted") throw new Error(`${name} is open in a terminal of its own`);
+    const { spec, state, activity } = member;
+    const isInterrupted = state === "working" || state === "asking";
     await this.halt(member);
     this.setState(member, "open", "");
-    const intro = introduce(spec, this.contactsFor(member));
+    const intro = introduce(spec, this.contactsFor(member), false);
     try {
       await run(spec.provider === "pi" ? openPi(spec, intro) : openClaude(spec, intro), spec.cwd);
     } finally {
       this.setState(member, "stopped", "");
+      this.host.note(
+        `Team news, from pi: the user opened ${name} in the terminal, may have written to it there, and is back.` +
+          (isInterrupted ? ` That interrupted ${name} (${activity}), and the work does not go on by itself.` : ""),
+      );
     }
   }
 
@@ -125,7 +138,7 @@ export class Team {
   }
 
   private createMember(spec: MemberSpec, state: MemberState): Member {
-    return { spec, state, since: Date.now(), activity: "", asks: [], notices: [] };
+    return { spec, state, since: Date.now(), activity: "", asks: [], isAttached: false, notices: [] };
   }
 
   private drop(member: Member): void {
@@ -147,13 +160,19 @@ export class Team {
     const emit = (event: RunnerEvent) => {
       if (member.runner === undefined || member.runner === runner) this.onEvent(member, event);
     };
-    const options = { intro: introduce(spec, this.contactsFor(member)), isResume };
     let runner: Runner;
-    if (spec.kind === "adopted") {
-      runner = attach(spec, this.host.leadName(), emit);
-    } else {
-      runner = spec.provider === "pi" ? startPi(spec, options, emit) : startClaude(spec, options, emit);
+    // Two processes must not write to one session, so one that is open stays where it is.
+    const peer = findOpen(spec.sessionId);
+    member.isAttached = peer !== undefined;
+    if (peer) {
+      runner = attach(spec, peer, this.host.leadName(), emit);
+      return runner;
     }
+    if (spec.model && LOCAL_PROVIDERS.includes(spec.model.split("/")[0])) {
+      throw new Error(`${spec.name} runs on ${spec.model}, and local models are not for the background`);
+    }
+    const options = { intro: introduce(spec, this.contactsFor(member), false), isResume };
+    runner = spec.provider === "pi" ? startPi(spec, options, emit) : startClaude(spec, options, emit);
     return runner;
   }
 
@@ -175,7 +194,7 @@ export class Team {
   private tellOthers(member: Member, news: string): void {
     for (const other of this.members) {
       if (other === member || !other.runner) continue;
-      if (other.state === "working" && other.spec.kind === "started") {
+      if (other.state === "working" && !other.isAttached) {
         void other.runner.send(news);
       } else {
         other.notices.push(news);
@@ -261,6 +280,9 @@ export class Team {
         member.contextWindow = event.window ?? member.contextWindow;
         this.host.refresh();
         break;
+      case "session_changed":
+        this.save();
+        break;
       case "ask":
         this.onAsk(member, event.ask);
         break;
@@ -295,11 +317,20 @@ export class Team {
     this.cancelAsks(member);
     member.runner = undefined;
     member.address = undefined;
+    // The user closed that terminal, so it is no failure.
+    if (member.isAttached) {
+      this.setState(member, "stopped", reason);
+      this.host.note(
+        `Team news, from pi: ${member.spec.name} is stopped, because ${reason}. A message brings it back in the background, ` +
+          "with its memory.",
+      );
+      return;
+    }
     this.setState(member, "failed", firstLine(reason));
     // While it starts, the tool call that waits for it fails with the same reason.
-    if (wasStarting) return;
-    const wayBack = member.spec.kind === "started" ? "A message brings it back with its memory" : "It cannot be brought back from here";
-    this.reportFailure(member, `it ended unexpectedly: ${reason}. ${wayBack}`);
+    if (!wasStarting) {
+      this.reportFailure(member, `it ended unexpectedly: ${reason}. A message brings it back with its memory`);
+    }
   }
 
   private reportFailure({ spec }: Member, problem: string): void {

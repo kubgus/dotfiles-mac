@@ -56,6 +56,8 @@ export default function (pi: ExtensionAPI) {
             { customType: "subagent-report", content: text, display: true },
             { triggerTurn: true, deliverAs: "steer" },
           ),
+        note: (text) =>
+          pi.sendMessage({ customType: "subagent-report", content: text, display: true }, { triggerTurn: false }),
         ask: (member, ask) => asks.add(ctx, member, ask),
         cancelAsk: (id) => asks.cancel(id),
         save: (members) => pi.appendEntry(ROSTER, { members }),

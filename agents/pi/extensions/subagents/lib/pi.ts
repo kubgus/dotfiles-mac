@@ -7,7 +7,7 @@ import { MAX_CONTEXT_TOKENS } from "../config.ts";
 import { waitForAddress } from "./address.ts";
 import { startJsonl } from "./jsonl-process.ts";
 import { toText } from "./tools.ts";
-import type { Ask, Emit, LaunchOptions, Runner, StartedSpec, UiCommand } from "./types.ts";
+import type { Ask, Emit, LaunchOptions, Runner, MemberSpec, UiCommand } from "./types.ts";
 
 // ask would need a form that RPC mode cannot show, and a team has one lead.
 const NEVER = ["ask", "subagent_*"];
@@ -42,14 +42,14 @@ interface PiRecord {
   options?: string[];
 }
 
-function argvFor(spec: StartedSpec, intro: string): string[] {
+function argvFor(spec: MemberSpec, intro: string): string[] {
   const excluded = [...NEVER, ...(spec.access === "read" ? CHANGING_TOOLS : [])];
   return [
     // Opens the session if it exists, so a resume needs nothing else.
     "--session-id", spec.sessionId,
     "--name", spec.name,
-    "--model", spec.model,
-    "--thinking", spec.effort,
+    ...(spec.model ? ["--model", spec.model] : []),
+    ...(spec.effort ? ["--thinking", spec.effort] : []),
     "--no-mcp",
     "--tools", "+grep,+find,+ls",
     "--exclude-tools", excluded.join(","),
@@ -58,11 +58,11 @@ function argvFor(spec: StartedSpec, intro: string): string[] {
 }
 
 /** The same session in pi's own UI. */
-export function openPi(spec: StartedSpec, intro: string): UiCommand {
+export function openPi(spec: MemberSpec, intro: string): UiCommand {
   return { command: "pi", args: argvFor(spec, intro) };
 }
 
-export function startPi(spec: StartedSpec, { intro }: LaunchOptions, emit: Emit): Runner {
+export function startPi(spec: MemberSpec, { intro }: LaunchOptions, emit: Emit): Runner {
   const ended = new AbortController();
   let lastReply = "";
   let error: string | undefined;

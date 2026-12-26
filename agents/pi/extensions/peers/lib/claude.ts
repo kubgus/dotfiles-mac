@@ -42,6 +42,7 @@ export function decodeMessage(line: string): PeerMessage | undefined {
 
 interface SessionFile {
   pid: number;
+  sessionId: string;
   cwd: string;
   name?: string;
   status?: string;
@@ -55,9 +56,9 @@ export function listClaudeSessions(): Peer[] {
     .filter((file) => file.endsWith(".json"))
     .map((file) => JSON.parse(readFileSync(join(dir, file), "utf8")) as SessionFile)
     .filter((session) => isAlive(session.pid))
-    .flatMap(({ pid, cwd, name, status, messagingSocketPath }) =>
+    .flatMap(({ pid, sessionId, cwd, name, status, messagingSocketPath }) =>
       messagingSocketPath
-        ? [{ id: `claude-${pid}`, name, cwd, status: status ?? "unknown", address: `uds:${messagingSocketPath}` }]
+        ? [{ id: `claude-${pid}`, name, cwd, status: status ?? "unknown", address: `uds:${messagingSocketPath}`, sessionId }]
         : [],
     );
 }

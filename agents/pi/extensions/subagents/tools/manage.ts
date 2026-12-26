@@ -8,7 +8,9 @@ import { formatAge, STATE_LOOK, toLine } from "../ui/format.ts";
 function describeMember(member: Member): string {
   const { spec, state, since, activity } = member;
   const percent = getContextPercent(member);
-  const setup = spec.kind === "started" ? `${spec.provider}, ${spec.model}, ${spec.effort} effort, ${spec.access}` : "the user's own session";
+  const setup =
+    [spec.provider, spec.model, spec.effort && `${spec.effort} effort`, spec.access].filter(Boolean).join(", ") +
+    (member.isAttached ? ", in a terminal of the user" : "");
   return [
     `${spec.name} - ${spec.role} - ${spec.goal}`,
     `  ${STATE_LOOK[state].label} for ${formatAge(since)}, context ${percent === undefined ? "unknown" : `${percent}% full`}, ${setup}, ${spec.cwd}`,
@@ -53,7 +55,7 @@ export function registerManage(pi: ExtensionAPI, getTeam: () => Team): void {
     label: "Subagent Stop",
     description:
       "Stop a member. Work in progress ends, but it keeps its memory and subagent_send brings it back. " +
-      "An adopted session only leaves the team, and goes on in its terminal.",
+      "One in a terminal of the user only leaves the team, and goes on there.",
     promptSnippet: "Stop a team member",
     parameters: Type.Object({
       name: Type.String({ minLength: 1 }),

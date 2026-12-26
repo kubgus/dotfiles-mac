@@ -36,7 +36,12 @@ export async function openMember(ctx: ExtensionContext, team: Team, name?: strin
   }
   const chosen = name ?? (names.length === 1 ? names[0] : await ctx.ui.select("Open which member?", names));
   if (!chosen) return;
-  const { state } = team.find(chosen);
+  const member = team.find(chosen);
+  if (team.isElsewhere(member)) {
+    ctx.ui.notify(`${chosen} is open in another terminal already`, "info");
+    return;
+  }
+  const { state } = member;
   const isBusy = state === "working" || state === "asking" || state === "starting";
   if (isBusy && !(await ctx.ui.confirm(`${chosen} is working`, "Opening it interrupts what it does now. Open it?"))) return;
   await team.open(chosen, (ui, cwd) => runInTerminal(ctx, ui, cwd));
