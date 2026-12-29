@@ -73,6 +73,23 @@ tries, leave it and tell him.
 - **Code on a trust boundary** - auth, input parsing, secrets, permissions - state the
   threat model and what is being trusted.
 
+## UI and content
+
+For UI, pages and documents. Prose written as him follows the writing skill.
+
+- **Show, don't tell.** Let structure, hierarchy, state and real examples carry the
+  meaning. A table, example or diagram beats a paragraph describing it. When something
+  needs a sentence to be understood, fix the design before writing the sentence. Text is
+  for what cannot be shown: labels, instructions, consequences, errors, reasons.
+- **Design by these.** An existing design system wins.
+  - **Hierarchy:** decide what is read first, and make it unmistakable.
+  - **Contrast:** things that differ look clearly different, never almost the same.
+  - **Repetition:** things that mean the same look the same.
+  - **Alignment:** every element shares an edge or baseline with another.
+  - **Proximity:** group with space before reaching for borders and boxes.
+  - **Restraint:** every element and variation earns its place. At most 2 font families
+    (ideally 1) and 3 text styles, a style being any mix of family, weight, size and slant.
+
 ## Git
 
 - **Committing is per-repo, never assumed.** The repo's context file says whether to
