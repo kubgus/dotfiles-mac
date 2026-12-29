@@ -1,6 +1,6 @@
 #!/bin/bash
-# Disable system sleep until this script is interrupted (Ctrl-C) or its
-# terminal is closed, then re-enable sleep automatically. It chimes at the start, and
+# Disable system sleep until this script is interrupted (Ctrl-C), its terminal is closed,
+# or menubar/ asks it to stop, then re-enable sleep automatically. It chimes at the start, and
 # while the lid is closed on battery, as in a bag: at once, then every $EVERY_CHIME cycles,
 # as a "still awake" nudge. It plays a distinct sound once sleep is restored.
 #
@@ -147,6 +147,10 @@ log_file="$state_dir/nosleep.log"
 # The last answer from whereami. Made by the owner above, so that root writing to it does
 # not take it over.
 location_file="$state_dir/location"
+# Made by the menu bar app to stop this script, as the user cannot signal root. One from
+# before this run asks nothing of it.
+stop_file="$state_dir/stop"
+as_owner rm -f "$stop_file"
 
 is_terminal=""
 if [[ -t 1 ]]; then
@@ -892,7 +896,7 @@ while true; do
     waited=$(( waited + 1 ))
     check_hold
 
-    if (( $(ps -o ppid= -p $$) == 1 )); then
+    if [[ -e "$stop_file" ]] || (( $(ps -o ppid= -p $$) == 1 )); then
         exit 0
     fi
 done
