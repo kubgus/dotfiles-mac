@@ -5,9 +5,6 @@ import { askInDialog, toDenial } from "../../shared/question-dialog.ts";
 const YES = "Yes";
 const NO = "No";
 
-/** The user said no, unlike a call that was cancelled or got no answer. */
-export class FetchRefused extends Error {}
-
 // "host" means every URL on the host of href is allowed, "url" only href itself, "once" only this call.
 // The host goes into allowedHosts at once: a late yes must reach the questions that wait behind it.
 export async function confirmFetch(
@@ -37,7 +34,7 @@ export async function confirmFetch(
   // A call that was cancelled meanwhile must not leave an approval behind.
   signal?.throwIfAborted();
   if (option !== YES && option !== hostOption) {
-    throw new FetchRefused(toDenial(question).message);
+    throw toDenial(question);
   }
   if (option === hostOption) return "host";
   return isPass ? "once" : "url";
