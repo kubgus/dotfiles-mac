@@ -10,7 +10,7 @@
 # and runs the battery in Low Power Mode while the lid is closed.
 #
 # Killed or frozen, it can do none of that, so it writes a heartbeat on every cycle, and
-# nosleep-watchdog re-enables sleep once that stops. That also undoes a
+# dotfiles-nosleep-watchdog re-enables sleep once that stops. That also undoes a
 # `pmset disablesleep 1` set by hand.
 #
 # Three risks remain, accepted on 2026-12-16 and 2026-12-17:
@@ -96,7 +96,7 @@ if ! lockf -s -t 0 9; then
     exit 1
 fi
 
-# Read by nosleep-watchdog. Only root can write to this directory.
+# Read by dotfiles-nosleep-watchdog. Only root can write to this directory.
 HEARTBEAT_FILE="/var/run/nosleep.heartbeat"
 
 REMINDER_SOUND="/System/Library/Sounds/Ping.aiff"

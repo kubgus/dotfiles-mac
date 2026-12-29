@@ -13,4 +13,4 @@ scopes = ["shell"]
 # Copies, because a link would let anything running as the user edit what root runs.
 [launch_daemon]
 plist = "com.kubgus.nosleep-watchdog.plist"
-program = "nosleep-watchdog"
+program = "dotfiles-nosleep-watchdog"

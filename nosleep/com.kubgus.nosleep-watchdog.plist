@@ -6,7 +6,7 @@
     <string>com.kubgus.nosleep-watchdog</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/Library/PrivilegedHelperTools/nosleep-watchdog</string>
+        <string>/Library/PrivilegedHelperTools/dotfiles-nosleep-watchdog</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
