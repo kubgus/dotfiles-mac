@@ -1,3 +1,20 @@
+// The team panel under the prompt: a title, then one line per member. With every icon on:
+//
+// <s> <name>  <role>  <h>C✎⌂ <model>  <effort>  <state> ⇱⇠⋯  ⎇ <activity>  ctx <N>%  <age>
+//
+//   <s>  state  ◌ starting  ● working  ? asks you  ○ idle  ◉ with you (/team)
+//               - stopped   x failed
+//   <h>  harness  π pi  ✻ Claude Code
+//   C    talks like a caveman
+//   ✎    may write; without it, the member only reads
+//   ⌂    works outside the directory of the lead
+//   ⇱    runs in a terminal of the user, and pi only writes to it
+//   ⇠    owes the lead a report
+//   ⋯    has team news that did not go out yet
+//   ⎇    has a git worktree of its own
+//
+// <age> is the time in the current state. A narrow terminal drops <role>, <model> with
+// <effort>, and <age>, but never an icon. An icon that is off leaves its cell blank.
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { relative, sep } from "node:path";
 import { truncateToWidth, type TUI } from "@earendil-works/pi-tui";
