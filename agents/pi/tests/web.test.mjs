@@ -118,3 +118,21 @@ test("a known URL does not wait for the question about another one on its host",
   await open;
   assert.equal(isDone, true);
 });
+
+test("a cancelled call does not wait for the question before it, and never asks", async () => {
+  const answers = [];
+  const select = () => new Promise((resolve) => answers.push(resolve));
+  const approve = createApproval(new Set());
+  const ask = (href, signal) => approve(href, { hasUI: true, mode: "rpc", ui: { select } }, signal);
+  const open = ask("https://a.example/1");
+  const cancelling = new AbortController();
+  const waiting = ask("https://a.example/2", cancelling.signal).then(() => "allowed", (err) => err.name);
+  await sleep(5);
+  cancelling.abort();
+  const outcome = await Promise.race([waiting, sleep(50).then(() => "still waiting")]);
+  answers[0]("Yes");
+  await open;
+  await sleep(5);
+  assert.equal(outcome, "AbortError");
+  assert.equal(answers.length, 1);
+});
