@@ -31,12 +31,8 @@ rule applies. A page written into a project and opened for a look is therefore *
 reach through this approach as configured** - which is worth knowing up front, since that
 is exactly what a locally built HTML deliverable is.
 
-Two honest ways out, in order:
-
-1. **Open it yourself.** Hand over the path and let him open it. For a page built to be
-   looked at, that was the plan anyway.
-2. **Drive Playwright directly** from a script rather than through the MCP, where none of
-   this sandbox applies. See below.
+To check a page you built, drive Playwright directly from a script, where none of this
+sandbox applies (see below), then hand him the path.
 
 ## Sessions do not survive a restart as configured
 
