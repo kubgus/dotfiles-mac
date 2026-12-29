@@ -36,7 +36,9 @@ function specOf(name, extra = {}) {
 }
 const add = (team, name, message = "hello", extra = {}) => team.add(specOf(name, { pending: message, ...extra }), message);
 const transcriptOf = (member) => readFileSync(join(home, "claude", `${member.spec.sessionId}.jsonl`), "utf8");
-const countProcesses = () => Number(execFileSync("/bin/sh", ["-c", "pgrep -f 'tests/fake/claude' | wc -l"], { encoding: "utf8" }));
+// Only the children of this run: another session can run the same tests.
+const countProcesses = () =>
+  Number(execFileSync("/bin/sh", ["-c", `pgrep -P ${process.pid} -f 'tests/fake/claude' | wc -l`], { encoding: "utf8" }));
 
 after(async () => {
   await Promise.all(teams.map((team) => team.shutdown()));
@@ -400,6 +402,7 @@ test("a dead session whose pid runs again is not taken for an open one", async (
 test("closing the lead ends every process, also one that starts", async () => {
   const { team } = makeTeam();
   await add(team, "Ana", "x SLOW");
+  assert.ok(countProcesses() > 0, "Ana runs");
   // The shutdown can reject this one, so its handler has to be there before.
   const adding = Promise.allSettled([add(team, "Ben")]);
   await sleep(30);
