@@ -15,7 +15,7 @@ import { createWorktree, removeWorktree } from "../lib/worktree.ts";
 // From the real file: ~/.pi/agent/extensions is a link into the repo, and the skill is not under it.
 const CAVEMAN_SKILL = resolve(
   dirname(realpathSync(fileURLToPath(import.meta.url))),
-  "../../../../vendor/caveman/skills/caveman/SKILL.md",
+  "../../../../vendor/caveman/skills/ultracave/SKILL.md",
 );
 // An instruction and not a parameter: the lead needs it only when the user asks. Members run
 // without caveman's plugin, so the file is all they get of it.
