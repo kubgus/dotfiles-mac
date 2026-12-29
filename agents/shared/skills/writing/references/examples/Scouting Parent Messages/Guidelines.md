@@ -14,9 +14,6 @@ Parent-facing communication for the troop ([ZBOR], [ODDIEL]). Two sub-genres liv
   (`keby sa otvorí`, `môžme`) is a quirk to keep, not a slip to fix. See
   `Enrollment - Informal No-Slot Reply.md`.
 - **Signed by the collective** ("-Oddielová rada") for official troop decisions, not by an individual leader - it's the troop council speaking, and it shields any one leader from being the face of an unpopular call.
-- **Capitalize `Vy` by addressee, not by formality.** A WhatsApp message to the whole group is
-  many people: lowercase `vám`, `vás`, `vaša`. An email to one parent is a single person:
-  capital `Vám`, `Vás`, `Váš`.
 - **Sign-off follows the channel.** WhatsApp announcements end `-Oddielová rada`. Emails end
   `Prajem pekný deň,` and let the mail client append the signature - no council line there.
 - **The troop's people are `vedúci`, `radcovia`, `oddielová rada`** - never `kolegovia`, `tím`
