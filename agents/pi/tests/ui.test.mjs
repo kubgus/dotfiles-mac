@@ -224,22 +224,37 @@ test("no line is wider than the terminal", async () => {
 });
 
 const { renderPanel } = await load("subagents/ui/panel.ts");
-const member = (extra) => ({ spec: { name: "Ana", role: "Reviewer" }, state: "working", since: Date.now(), activity: "Bash: x".repeat(100), asks: [], ...extra });
+const ana = { name: "Ana", role: "Reviewer", provider: "claude", access: "read", cwd: "/repo" };
+const member = (extra) => ({ spec: ana, state: "working", since: Date.now(), activity: "Bash: x".repeat(100), asks: [], notices: [], ...extra });
 
 test("the panel fits every width", () => {
   for (let width = 1; width <= 200; width += 1) {
-    for (const line of renderPanel({ members: [member(), member({ activity: "日本語".repeat(99) })], messageCount: 1 }, theme, width)) {
+    for (const line of renderPanel({ members: [member(), member({ activity: "日本語".repeat(99) })], messageCount: 1 }, theme, width, "/repo")) {
       assert.ok(visibleWidth(line) <= width, `${visibleWidth(line)} at ${width}`);
     }
   }
 });
 
 test("the panel shows model and effort, and a dash where it does not know them", () => {
-  const spec = { name: "Ana", role: "Reviewer", model: "anthropic/claude-opus-5-5", effort: "medium" };
+  const spec = { ...ana, model: "anthropic/claude-opus-5-5", effort: "medium" };
   const members = [member({ spec }), member()];
-  const [, known, unknown] = renderPanel({ members, messageCount: 0 }, theme, 120);
-  assert.match(known, /Reviewer +opus-5-5 +medium +working/);
-  assert.match(unknown, /Reviewer +- +- +working/);
+  const [, known, unknown] = renderPanel({ members, messageCount: 0 }, theme, 120, "/repo");
+  assert.match(known, /Reviewer +✻ +opus-5-5 +medium +working/);
+  assert.match(unknown, /Reviewer +✻ +- +- +working/);
+});
+
+test("the panel marks what is special about a member", () => {
+  const row = (extra, spec, cwd = "/repo") =>
+    renderPanel({ members: [member({ ...extra, spec: { ...ana, ...spec } })], messageCount: 0 }, theme, 130, cwd)[1];
+  assert.doesNotMatch(row(), /[πC✎⌂⇱⇠⋯⎇]/);
+  const all = row(
+    { isAttached: true, notices: ["news"] },
+    { provider: "pi", caveman: true, access: "write", cwd: "/other", owesReport: true },
+  );
+  assert.match(all, /πC✎⌂ .*working +⇱⇠⋯/);
+  const worktree = { repo: "/repo", path: "/trees/a", branch: "a" };
+  assert.match(row({}, { cwd: "/trees/a", worktree }, "/repo/sub"), /✻ +- .*⎇ Bash/);
+  assert.doesNotMatch(row({}, { cwd: "/trees/a", worktree }, "/repo/sub"), /⌂/);
 });
 
 const { TeamStatus } = await load("subagents/ui/program-status.ts");
