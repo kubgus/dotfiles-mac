@@ -15,6 +15,7 @@ export interface MemberSpec {
   model?: string;
   effort?: string;
   access: Access;
+  caveman?: boolean;
   sessionId: string;
   /** Its first task, until its first turn begins. Before that there is no session to resume. */
   pending?: string;

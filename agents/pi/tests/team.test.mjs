@@ -8,6 +8,7 @@ import { after, test } from "node:test";
 
 import { home, load, sleep, until } from "./setup.mjs";
 
+const { introduce } = await load("subagents/lib/intro.ts");
 const { Team } = await load("subagents/lib/team.ts");
 const teams = [];
 
@@ -50,6 +51,13 @@ test("a member works, reports and waits", async () => {
   await until(() => log.reports.length === 1, "the report");
   assert.match(log.reports[0], /echo: .*Lead: hello/s);
   assert.equal(team.find("Ana").state, "idle");
+});
+
+test("only a caveman member gets the voice, without the skill's frontmatter", () => {
+  const prompt = introduce(specOf("Ugg", { caveman: true }), "", false);
+  assert.match(prompt, /# ultracave/);
+  assert.doesNotMatch(prompt, /disable-model-invocation/);
+  assert.doesNotMatch(introduce(specOf("Ana"), "", false), /ultracave/);
 });
 
 test("stop and send in one script: the member comes back in the background", async () => {

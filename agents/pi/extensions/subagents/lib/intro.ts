@@ -1,3 +1,4 @@
+import { cavemanVoice, hasCaveman } from "./caveman.ts";
 import type { Member, MemberSpec, ProviderId } from "./types.ts";
 
 export const NOTHING_TO_REPORT = "NOTHING TO REPORT";
@@ -67,5 +68,6 @@ export function introduce(spec: MemberSpec, contacts: string, isAttached: boolea
     `Your goal: ${spec.goal}`,
     `Contacts (name - role - goal - address):\n${contacts}`,
     `How the team works:\n${rules.map((rule) => `- ${rule}`).join("\n")}`,
+    ...(spec.caveman && hasCaveman ? [cavemanVoice()] : []),
   ].join("\n\n");
 }

@@ -1,27 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 import { EFFORT_LEVELS, LOCAL_PROVIDERS } from "../config.ts";
+import { hasCaveman } from "../lib/caveman.ts";
 import type { Team } from "../lib/team.ts";
 import type { Access, ProviderId } from "../lib/types.ts";
 import { createWorktree, removeWorktree } from "../lib/worktree.ts";
-
-// From the real file: ~/.pi/agent/extensions is a link into the repo, and the skill is not under it.
-const CAVEMAN_SKILL = resolve(
-  dirname(realpathSync(fileURLToPath(import.meta.url))),
-  "../../../../vendor/caveman/skills/ultracave/SKILL.md",
-);
-// An instruction and not a parameter: the lead needs it only when the user asks. Members run
-// without caveman's plugin, so the file is all they get of it.
-const CAVEMAN_GUIDELINES = existsSync(CAVEMAN_SKILL)
-  ? [`If the user asks for a caveman member, put in its instructions: read ${CAVEMAN_SKILL} and follow it in your reports.`]
-  : [];
 
 // Not StringEnum: inside an object its type is lost. Same schema.
 function oneOf<T extends string>(values: readonly T[], description: string) {
@@ -52,7 +40,6 @@ export function registerCreate(pi: ExtensionAPI, getTeam: () => Team): void {
         "context is over 70% full; then ask it for a handoff first and put that in the new one's instructions.",
       "The user answers what a member asks permission for. You do not see that, so do not doubt a report that mentions it.",
       "In subagent_create, choose the model and the effort from that member's task. Where the user names one, use theirs.",
-      ...CAVEMAN_GUIDELINES,
     ],
     parameters: Type.Object({
       name: Type.String({ pattern: "^[A-Za-z][A-Za-z0-9_-]*$", description: "A human first name, unique in the team" }),
@@ -84,6 +71,9 @@ export function registerCreate(pi: ExtensionAPI, getTeam: () => Team): void {
         ["read", "write"],
         "read takes the edit tools away, and from pi bash too. write for a member that has to change something",
       ),
+      ...(hasCaveman
+        ? { caveman: Type.Optional(Type.Boolean({ description: "Only when the user asks for a caveman member: it talks like one" })) }
+        : {}),
       cwd: Type.Optional(
         Type.String({ description: "Its directory, if not yours" }),
       ),
