@@ -2,16 +2,11 @@
 
 ## The test
 
-For every element on the page, ask what it tells the reader that nothing else already
-tells them. If the answer is nothing, it is decoration and it goes.
-
-**Run it as you add, not as a pass at the end.** Treated as a taste to apply afterwards,
-every rule below gets broken first and found later - and some of them twice, because
+**Run the global UI and content rules as you add, not as a pass at the end.** Treated as a
+taste to apply afterwards, every rule below gets broken first and found later - and some of them twice, because
 nothing stops the second instance while the first is still on the page.
 
 ## Prose that should have been structure
-
-A page explaining itself in grey text has not been laid out yet.
 
 - **A line introducing something visible is not content.** A sentence saying what the
   block under it obviously is - the table below lists each person and their status - is
@@ -55,13 +50,14 @@ near-neutral slate that never read as a colour at all.
 ## Lines, not dense rows
 
 - **One topic per line.** A name, a time and two meta facts crammed into a heading and a
-  subtitle become four lines, each with a small icon. Two lines beat a separator, and a
+  subtitle become four lines. Two lines beat a separator, and a
   separator beats a gap.
 - **One dominant element per heading line.** Two things competing for the same line
   leaves the eye no entry point, and the line stops working as the thing you scan down.
 - **Drop the label word when the position already says it.** A field whose place on the
   card identifies it does not also need naming in its own value.
-- **Icons are welcome.** Inline SVG rather than emoji, so they take the theme colour.
+- **An icon replaces a label, or it goes.** Inline SVG rather than emoji, so it takes the
+  theme colour.
 
 ## Depth from surfaces, not from lines
 
