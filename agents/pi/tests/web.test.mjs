@@ -87,3 +87,21 @@ test("no address inside the network is fetched", async () => {
   const err = await new Promise((resolve) => lookupPublic("localhost", {}, resolve));
   assert.match(err.message, /non-public address/);
 });
+
+const { createApproval } = await load("web-search/lib/approval.ts");
+test("calls made at once for one host ask only until the host is allowed", async () => {
+  const asked = [];
+  // The first option allows the whole host.
+  const select = async (title, options) => {
+    const href = title.split("\n")[1];
+    asked.push(href);
+    return href.includes("a.example") ? options[0] : "No";
+  };
+  const approve = createApproval(new Set());
+  const ask = (href) => approve(href, { hasUI: true, mode: "rpc", ui: { select } });
+  const done = await Promise.allSettled(
+    ["https://a.example/1", "https://a.example/1", "https://a.example/2", "https://b.example/", "https://b.example/"].map(ask),
+  );
+  assert.deepEqual(done.map(({ status }) => status), ["fulfilled", "fulfilled", "fulfilled", "rejected", "rejected"]);
+  assert.deepEqual(asked.sort(), ["https://a.example/1", "https://b.example/", "https://b.example/"]);
+});

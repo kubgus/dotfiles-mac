@@ -2,12 +2,12 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 import { DEFAULT_MAX_CHARS } from "../config.ts";
-import { confirmFetch } from "../lib/confirm.ts";
+import { createApproval } from "../lib/approval.ts";
 import { fetchPage } from "../lib/page.ts";
 import { toHref } from "../lib/urls.ts";
 
 export function registerWebFetch(pi: ExtensionAPI, knownUrls: Set<string>): void {
-  const allowedHosts = new Set<string>();
+  const approve = createApproval(knownUrls);
 
   pi.registerTool({
     name: "web_fetch",
@@ -27,12 +27,7 @@ export function registerWebFetch(pi: ExtensionAPI, knownUrls: Set<string>): void
       if (!href) {
         throw new Error(`${params.url} is not a valid URL`);
       }
-      const { hostname } = new URL(href);
-      if (!knownUrls.has(href) && !allowedHosts.has(hostname)) {
-        const allowed = await confirmFetch(href, ctx, signal);
-        if (allowed === "host") allowedHosts.add(hostname);
-        if (allowed === "url") knownUrls.add(href);
-      }
+      await approve(href, ctx, signal);
       const text = await fetchPage(params.url, params.max_chars ?? DEFAULT_MAX_CHARS, signal);
       return { content: [{ type: "text", text }], details: {} };
     },
