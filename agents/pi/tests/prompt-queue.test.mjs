@@ -525,7 +525,9 @@ test("a late yes for a host closes the fetch questions that wait behind it", asy
   assert.deepEqual(answered, [{ option: hostOption }, { option: hostOption }]);
   open[1].resolve(answered[1]);
   await settle();
-  assert.match(late.takeMessage(), /a\.example\/1[^]*a\.example\/2/);
+  const message = late.takeMessage();
+  assert.match(message, /a\.example\/1[^]*every URL on a\.example[^]*a\.example\/2/);
+  assert.doesNotMatch(message, /one time/);
   await fetch(3);
   assert.equal(open.length, 2);
 });
