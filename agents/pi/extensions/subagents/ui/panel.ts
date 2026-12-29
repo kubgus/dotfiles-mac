@@ -15,8 +15,9 @@
 //
 // <age> is the time in the current state. A narrow terminal drops <role>, <model> with
 // <effort>, and <age>, but never an icon. An icon that is off leaves its cell blank.
-import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { relative, sep } from "node:path";
+
+import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, type TUI } from "@earendil-works/pi-tui";
 
 import { toLine } from "../../peers/lib/text.ts";
@@ -83,7 +84,9 @@ function renderRow(member: Member, theme: Theme, width: number, leadCwd: string)
     CONTEXT_WIDTH,
     ...(hasAge ? [AGE_WIDTH] : []),
   ];
-  const activityWidth = Math.max(0, width - fixed.reduce((sum, w) => sum + w, 0) - GAP.length * fixed.length - WORKTREE_WIDTH - 1);
+  // The activity follows the worktree icon and a space.
+  const taken = fixed.reduce((sum, w) => sum + w, 0) + GAP.length * fixed.length + WORKTREE_WIDTH + 1;
+  const activityWidth = Math.max(0, width - taken);
   const setup = theme.fg("muted", formatSetup(member, leadCwd));
   const cells = [
     theme.fg(color, `${icon} `) + truncateToWidth(toLine(member.spec.name), NAME_WIDTH, "…", true),
