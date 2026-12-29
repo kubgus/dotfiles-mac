@@ -12,6 +12,9 @@ relative path. Three skills split a page between them, with no overlap:
 - **This file** owns what neither covers: where the file ends up and what breaks once it
   is a local file. `page-design.md` holds the rest: what to cut.
 
+The global UI and content rules win over all three, the type choices and copy of
+`frontend-design` included.
+
 ## Local file or published artifact
 
 Default to a local file in the project, even though the Artifact tool leans hard the other
