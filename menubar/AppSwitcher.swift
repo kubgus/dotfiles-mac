@@ -10,6 +10,17 @@ import Carbon.HIToolbox
 @_silgen_name("CGSSetSymbolicHotKeyEnabled")
 private func CGSSetSymbolicHotKeyEnabled(_ key: Int32, _ isEnabled: Bool) -> Int32
 
+// Private: the Spaces of a window, and the Spaces of every display.
+@_silgen_name("CGSMainConnectionID")
+private func CGSMainConnectionID() -> Int32
+@_silgen_name("CGSCopySpacesForWindows")
+private func CGSCopySpacesForWindows(_ connection: Int32, _ mask: Int32, _ windows: CFArray)
+    -> CFArray
+@_silgen_name("CGSCopyManagedDisplaySpaces")
+private func CGSCopyManagedDisplaySpaces(_ connection: Int32) -> CFArray
+
+private let allSpacesMask: Int32 = 7
+
 // The system's cmd+tab and cmd+shift+tab.
 private let systemSwitcherKeys: [Int32] = [1, 2]
 
@@ -153,8 +164,9 @@ final class AppSwitcher {
     static func listApps() -> [NSRunningApplication] {
         let windows = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as! [[CFString: Any]]
+        let spaces = listCurrentSpaces()
         var apps: [NSRunningApplication] = []
-        for window in windows where isUserWindow(window) {
+        for window in windows where isUserWindow(window) && isWindow(window, on: spaces) {
             let pid = window[kCGWindowOwnerPID] as! pid_t
             guard let app = NSRunningApplication(processIdentifier: pid),
                 app.activationPolicy == .regular, !apps.contains(app)
@@ -164,6 +176,19 @@ final class AppSwitcher {
             apps.append(app)
         }
         return apps
+    }
+
+    /// One per display.
+    private static func listCurrentSpaces() -> Set<Int> {
+        let displays = CGSCopyManagedDisplaySpaces(CGSMainConnectionID()) as! [[String: Any]]
+        return Set(displays.map { ($0["Current Space"] as! [String: Any])["id64"] as! Int })
+    }
+
+    /// During a swipe between Spaces, the windows of all of them count as on screen.
+    private static func isWindow(_ window: [CFString: Any], on spaces: Set<Int>) -> Bool {
+        let number = [window[kCGWindowNumber] as! Int] as CFArray
+        let own = CGSCopySpacesForWindows(CGSMainConnectionID(), allSpacesMask, number) as! [Int]
+        return !spaces.isDisjoint(with: own)
     }
 
     private static func isUserWindow(_ window: [CFString: Any]) -> Bool {
