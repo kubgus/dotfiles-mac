@@ -36,6 +36,7 @@ has.
 | `agents/pi/` * | Pi: settings, extensions, the SearXNG behind its web search | `claude`, `local-models` |
 | `nosleep/` * | keeps the Mac awake with the lid shut, and a root watchdog for it | `shell` |
 | `musicremote/` * | controls Music from a phone | `shell` |
+| `airplay/` * | mirroring to a TV is optimized for the Mac | - |
 | `games/` * | downloads games from Epic and Steam | `shell` |
 | `agents/shared/` | what Claude Code and Pi both get; linked by them, not a scope | |
 | `agents/vendor/` | other people's repos as submodules: `caveman`, `playwright-mcp`; not a scope | |
