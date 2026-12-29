@@ -246,12 +246,12 @@ test("the panel shows model and effort, and a dash where it does not know them",
 test("the panel marks what is special about a member", () => {
   const row = (extra, spec, cwd = "/repo") =>
     renderPanel({ members: [member({ ...extra, spec: { ...ana, ...spec } })], messageCount: 0 }, theme, 130, cwd)[1];
-  assert.doesNotMatch(row(), /[πC✎⌂⇱⇠⋯⎇]/);
+  assert.doesNotMatch(row(), /[π∩✎⌂⇱⇠⋯⎇]/);
   const all = row(
     { isAttached: true, notices: ["news"] },
     { provider: "pi", caveman: true, access: "write", cwd: "/other", owesReport: true },
   );
-  assert.match(all, /πC✎⌂ .*working +⇱⇠⋯/);
+  assert.match(all, /π∩✎⌂ .*working +⇱⇠⋯/);
   const worktree = { repo: "/repo", path: "/trees/a", branch: "a" };
   assert.match(row({}, { cwd: "/trees/a", worktree }, "/repo/sub"), /✻ +- .*⎇ Bash/);
   assert.doesNotMatch(row({}, { cwd: "/trees/a", worktree }, "/repo/sub"), /⌂/);
