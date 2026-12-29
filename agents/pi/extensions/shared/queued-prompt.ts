@@ -18,8 +18,10 @@ export interface QueueOptions<T> {
   onUnanswered?(): void;
   /** The team member that asks. It keeps waiting after the clock. */
   waitingMember?: string;
-  /** The result is undefined if the prompt was closed without one. */
-  /** "also" is what a yes allows beyond this request, for the model to read. */
+  /**
+   * The result is undefined if the prompt was closed without one. "also" is what a yes allows
+   * beyond this request, for the model to read.
+   */
   describe(result: T | undefined): { verdict: Verdict; text?: string; also?: string };
   /** Lets a late yes answer the next prompt with the same key, once. */
   pass?: { tool: string; toReplay(result: T): T };

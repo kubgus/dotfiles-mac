@@ -9,8 +9,13 @@
 // Trust boundary: a prompt can guard an action that a planted text wants. Time never approves:
 // the clock, an abort and a failed prompt all end in an error for the call that asked. A late yes
 // opens the way for the same request once, compared by its whole text, and for more only if the
-// chosen option names it. Only dialogs that describe themselves get that. What a prompt of another extension answers is told to the model and runs
-// nothing. Nothing of this outlives the session.
+// chosen option names it. Only dialogs that describe themselves get that. What a prompt of another
+// extension answers is told to the model and runs nothing. Nothing of this outlives the session.
+//
+// Known gaps: a prompt from a shortcut of an extension passes the queue, because pi gives it a
+// ctx.ui of its own. What the user types in the terminal of a member does not count as input.
+// Time asleep counts towards the clock. As of 2026-12-29 not tried: Linux, a real Claude Code
+// member, a real browser start, /mcp, /llama, and a compaction while a prompt is open.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
 
