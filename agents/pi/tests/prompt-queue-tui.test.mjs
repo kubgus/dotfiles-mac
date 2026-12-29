@@ -152,7 +152,7 @@ test("the prompt queue in a real terminal", options, async (t) => {
         await pi.see("Fetch a URL the model wrote?");
         assert.match(pi.screen(), /→ Yes\n/);
         assert.match((await pi.call(2))[0].text, /NOT ALLOWED YET[^]*web_fetch: https:\/\/a\.invalid\/x/);
-        await pi.see("web_fetch: yes allows exactly this once more");
+        await pi.see('web_fetch: "Yes" allows exactly this once more');
         assert.match(pi.screen(), /→ No\n/);
         await pi.press(KEY.up, KEY.enter);
         assert.match((await pi.call(3))[0].text, /allows this, one time:\nweb_fetch: https:\/\/a\.invalid\/x/);
@@ -175,7 +175,7 @@ test("the prompt queue in a real terminal", options, async (t) => {
       async (pi) => {
         await pi.see("Fetch a URL the model wrote?");
         await pi.call(2);
-        await pi.see("web_fetch: yes allows exactly this once more");
+        await pi.see('web_fetch: "Yes" allows exactly this once more');
         await pi.press(KEY.up, KEY.up, KEY.enter);
         const late = (await pi.call(3))[0].text;
         assert.match(late, /web_fetch: https:\/\/a\.invalid\/1[^]*web_fetch: https:\/\/a\.invalid\/2/);
@@ -196,7 +196,7 @@ test("the prompt queue in a real terminal", options, async (t) => {
       async (pi) => {
         await pi.see("Open a browser window?");
         assert.match((await pi.call(2))[0].text, /NOT ALLOWED YET/);
-        await pi.see("yes allows exactly this once more");
+        await pi.see('"Yes" allows exactly this once more');
         await pi.press(KEY.up, KEY.enter);
         assert.match((await pi.call(4))[0].text, /opened https:\/\/a\.example\//);
         await pi.see("Open a browser window?");
@@ -220,7 +220,7 @@ test("the prompt queue in a real terminal", options, async (t) => {
       async (pi) => {
         await pi.see("Pull a session into the team as Ben?");
         assert.match((await pi.call(2))[0].text, /NOT ALLOWED YET[^]*subagent_adopt: session: other/);
-        await pi.see("subagent_adopt: yes allows exactly this once more");
+        await pi.see('subagent_adopt: "Yes" allows exactly this once more');
         await pi.press(KEY.enter);
         assert.match((await pi.call(3))[0].text, /said no to this request:\nsubagent_adopt/);
         await pi.see("Pull a session into the team as Ben?");
@@ -328,7 +328,7 @@ test("the prompt queue in a real terminal", options, async (t) => {
       [{ code: "await tools.web_fetch({ url: 'https://a.invalid/x' })" }, "I wait", "I heard", { code: "await tools.web_fetch({ url: 'https://a.invalid/x' })" }, "done"],
       { clockMs: CLOCK_MS },
       async (pi) => {
-        await pi.see("yes allows exactly this once more");
+        await pi.see('"Yes" allows exactly this once more');
         await pi.press(KEY.up, KEY.enter);
         await pi.call(3);
         await sleep(300);

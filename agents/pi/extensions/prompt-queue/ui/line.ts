@@ -22,7 +22,8 @@ function describeHead({ head, behind, secondsLeft }: PromptQueue): Line | undefi
     return { color: "accent", long: text + long, short: text + count };
   }
   if (head.isReturned && pass) {
-    const text = `${pass.tool}: yes allows`;
+    // Quoted, because it is the option of that name: another one can allow more.
+    const text = `${pass.tool}: "Yes" allows`;
     return { color: "warning", long: `${text} exactly this once more${long}`, short: `${text} this once more` };
   }
   if (head.isReturned) {

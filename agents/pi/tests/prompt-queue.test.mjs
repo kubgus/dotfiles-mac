@@ -300,7 +300,7 @@ const LINES = [
     ["warning: The agent goes on without an answer in 30 s · any key restarts the 5 min"], ["warning: Agent goes on in 30 s · any key resets"]],
   ["late", { isReturned: true }, 2, ["accent: The agent went on without this answer · 2 more behind this one"], ["accent: The agent went on · 2 more"]],
   ["late permission", { isReturned: true, pass: { tool: "web_fetch" } }, 0,
-    ["warning: web_fetch: yes allows exactly this once more"], ["warning: web_fetch: yes allows this once more"]],
+    ['warning: web_fetch: "Yes" allows exactly this once more'], ['warning: web_fetch: "Yes" allows this once more']],
   ["member", { isOverdue: true, waitingMember: "Marek" }, 1, ["accent: Marek still waits for this · 1 more behind this one"], ["accent: Marek still waits for this · 1 more"]],
   ["a screen", { kind: "screen" }, 2, [], []],
 ];
