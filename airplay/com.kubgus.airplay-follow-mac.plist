@@ -6,10 +6,10 @@
     <string>com.kubgus.airplay-follow-mac</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/bin/zsh</string>
-        <string>-c</string>
-        <string>exec "$HOME/.local/libexec/airplay-follow-mac" 2>>"$HOME/Library/Logs/airplay-follow-mac.log"</string>
+        <string>__HOME__/.local/libexec/dotfiles-airplay-follow-mac</string>
     </array>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/Library/Logs/airplay-follow-mac.log</string>
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>

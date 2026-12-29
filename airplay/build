@@ -2,7 +2,7 @@
 # Compiles the watcher when its source is newer, and restarts a job that already runs.
 set -euo pipefail
 
-binary="$HOME/.local/libexec/airplay-follow-mac"
+binary="$HOME/.local/libexec/dotfiles-airplay-follow-mac"
 job="gui/$UID/com.kubgus.airplay-follow-mac"
 
 if [[ $binary -nt follow-mac.swift ]]; then
