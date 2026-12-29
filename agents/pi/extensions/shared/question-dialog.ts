@@ -27,6 +27,10 @@ export interface Question {
   safeOption?: string;
   /** The tool call that needs the permission. A late yes lets the same call through, once. */
   tool?: string;
+  /** An option that the user has given meanwhile and that answers this one too. It is then not shown. */
+  settled?(): string | undefined;
+  /** Hears what the user picks, also after the call has gone on without it. */
+  onChoice?(option: string | undefined): void;
 }
 
 export interface Choice {
@@ -183,7 +187,9 @@ export async function askInDialog(
 ): Promise<Choice> {
   if (signal?.aborted) return {};
   if (mode !== "tui") {
-    return { option: await ui.select(`${question.title}\n${question.detail}`, question.options, { signal }) };
+    const option = await ui.select(`${question.title}\n${question.detail}`, question.options, { signal });
+    question.onChoice?.(option);
+    return { option };
   }
   let dialog: QuestionDialog | undefined;
   let isLate = false;
@@ -205,8 +211,14 @@ export async function askInDialog(
       (tui, theme, keybindings, done) => {
         close = () => done({});
         if (isCallOpen) signal?.addEventListener("abort", close, { once: true });
-        dialog = new QuestionDialog(tui, theme, keybindings, question, done);
+        const answer = (choice: Choice) => {
+          question.onChoice?.(choice.option);
+          done(choice);
+        };
+        dialog = new QuestionDialog(tui, theme, keybindings, question, answer);
         if (isLate) dialog.selectSafeOption();
+        const settled = question.settled?.();
+        if (settled) answer({ option: settled });
         return dialog;
       },
       { blocked, queue } as { blocked: typeof blocked },

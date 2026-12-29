@@ -165,6 +165,25 @@ test("the prompt queue in a real terminal", options, async (t) => {
     ),
 
     inPi(
+      "a late yes for a host answers the fetch that waits behind it",
+      [
+        { code: "await Promise.allSettled([1, 2].map((n) => tools.web_fetch({ url: 'https://a.invalid/' + n })))" },
+        "I wait",
+        "done",
+      ],
+      { clockMs: CLOCK_MS },
+      async (pi) => {
+        await pi.see("Fetch a URL the model wrote?");
+        await pi.call(2);
+        await pi.see("web_fetch: yes allows exactly this once more");
+        await pi.press(KEY.up, KEY.up, KEY.enter);
+        const late = (await pi.call(3))[0].text;
+        assert.match(late, /web_fetch: https:\/\/a\.invalid\/1[^]*web_fetch: https:\/\/a\.invalid\/2/);
+        assert.doesNotMatch(pi.screen(), /→/, "no question is left");
+      },
+    ),
+
+    inPi(
       "a browser start without an answer blocks the call, and a late yes opens it",
       [
         { code: "await tools.mcp__playwright__browser_navigate({ url: 'https://a.example/' }); await tools.plain({ text: 'went on' })" },

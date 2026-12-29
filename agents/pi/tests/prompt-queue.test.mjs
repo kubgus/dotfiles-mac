@@ -502,3 +502,30 @@ test("a late yes to a dialog of these extensions answers the same call once, any
   await settle();
   assert.equal(open.length, 5, "a dialog of pi is shown again");
 });
+
+test("a late yes for a host closes the fetch questions that wait behind it", async (t) => {
+  const { ui, open, late, origin } = makeUi(t);
+  const { createApproval } = await load("web-search/lib/approval.ts");
+  const approve = createApproval(new Set());
+  const ctx = { ui, mode: "tui", hasUI: true };
+  const fetch = (path) => inTool(origin, () => approve(`https://a.example/${path}`, ctx));
+  const calls = [fetch(1), fetch(2)];
+  calls.forEach((call) => call.catch(() => {}));
+  await settle();
+  mock.timers.tick(5 * MINUTE);
+  await Promise.all(calls.map((call) => assert.rejects(call, /NOT ALLOWED YET/)));
+  const hostOption = "Yes, and allow all of a.example this session";
+  const theme = { fg: (_color, text) => text, bold: (text) => text };
+  const answered = [];
+  const show = (prompt) => prompt.args[0]({}, theme, {}, (choice) => answered.push(choice));
+  show(open[0]).list.onSelect({ value: hostOption });
+  open[0].resolve(answered[0]);
+  await settle();
+  show(open[1]);
+  assert.deepEqual(answered, [{ option: hostOption }, { option: hostOption }]);
+  open[1].resolve(answered[1]);
+  await settle();
+  assert.match(late.takeMessage(), /a\.example\/1[^]*a\.example\/2/);
+  await fetch(3);
+  assert.equal(open.length, 2);
+});

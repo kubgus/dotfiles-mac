@@ -103,5 +103,7 @@ test("calls made at once for one host ask only until the host is allowed", async
     ["https://a.example/1", "https://a.example/1", "https://a.example/2", "https://b.example/", "https://b.example/"].map(ask),
   );
   assert.deepEqual(done.map(({ status }) => status), ["fulfilled", "fulfilled", "fulfilled", "rejected", "rejected"]);
-  assert.deepEqual(asked.sort(), ["https://a.example/1", "https://b.example/", "https://b.example/"]);
+  assert.deepEqual(asked.sort(), ["https://a.example/1", "https://b.example/"]);
+  await assert.rejects(ask("https://b.example/"), /said no/);
+  assert.equal(asked.length, 3, "a later call asks again");
 });
