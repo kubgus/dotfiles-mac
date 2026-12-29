@@ -400,10 +400,11 @@ test("a dead session whose pid runs again is not taken for an open one", async (
 test("closing the lead ends every process, also one that starts", async () => {
   const { team } = makeTeam();
   await add(team, "Ana", "x SLOW");
-  const adding = add(team, "Ben");
+  // The shutdown can reject this one, so its handler has to be there before.
+  const adding = Promise.allSettled([add(team, "Ben")]);
   await sleep(30);
   await team.shutdown();
-  await Promise.allSettled([adding]);
+  await adding;
   await Promise.all(teams.map((t) => t.shutdown()));
   await until(() => countProcesses() === 0, "that none is left");
 });
