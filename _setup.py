@@ -14,7 +14,7 @@ A scope is any folder with a _setup.toml, named after the folder. Its keys:
 
   optional = true         left out until you name it once
   manual = ["..."]        steps for a human, listed by check
-  launch_agent = "plist"  user agent, copied and loaded
+  launch_agent = "plist"  user agent, copied and loaded; __HOME__ in a plist is filled in
   run = "script"          for what links cannot do; idempotent, quiet, never run by check
   [needs]                 brew (names as in brew list), scopes, paths: reported when
                           missing, never installed; only the launchd job waits for them.
@@ -26,7 +26,6 @@ Every manifest is validated before anything changes. A run that prints nothing
 found everything in place. check exits 1 when something is missing or wrong.
 """
 
-import filecmp
 import glob
 import os
 import shutil
@@ -295,12 +294,19 @@ def plan_job(job: Job, domain: str) -> Iterator[Step]:
     target = f"{domain}/{plist.stem}"
     is_changed = False
     for source, dest, mode in job:
-        if not dest.exists() or not filecmp.cmp(source, dest, shallow=False):
+        content = source.read_bytes()
+        has_home = source.suffix == ".plist" and b"__HOME__" in content
+        if has_home:
+            content = content.replace(b"__HOME__", bytes(HOME))
+        if not dest.exists() or dest.read_bytes() != content:
             is_changed = True
-            yield f"install {show(dest)}", [
+            commands = [
                 [*sudo, "mkdir", "-p", dest.parent],
                 [*sudo, "install", *owner, "-m", mode, source, dest],
             ]
+            if has_home:
+                commands.append([*sudo, "sed", "-i", "", f"s|__HOME__|{HOME}|g", dest])
+            yield f"install {show(dest)}", commands
     load = [*sudo, "launchctl", "bootstrap", domain, plist]
     if subprocess.run(["launchctl", "print", target], capture_output=True).returncode:
         yield f"load {plist.stem}", [load]
