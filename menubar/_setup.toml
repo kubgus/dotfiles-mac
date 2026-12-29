@@ -1,0 +1,12 @@
+# Replaces AltTab, Caffeine and KeyboardCleanTool, which all ask for Accessibility: control of
+# the whole Mac. This asks for the camera only, for nosleep.
+optional = true
+run = "build"
+launch_agent = "com.kubgus.menubar.plist"
+manual = [
+    'Quit AltTab, or both answer to cmd+tab',
+]
+
+[needs]
+# Lid Shut runs it.
+scopes = ["nosleep"]

@@ -1,0 +1,20 @@
+#!/bin/bash
+# Compiles the menu bar app when a source is newer, and restarts a job that already runs.
+#
+# Info.plist goes into the binary: macOS refuses the camera to a program that gives no reason,
+# and nosleep, started from here, takes its photos under this app's permission.
+set -euo pipefail
+
+binary="$HOME/.local/libexec/dotfiles-menubar"
+job="gui/$UID/com.kubgus.menubar"
+
+if [[ -e $binary && -z $(find . \( -name '*.swift' -o -name Info.plist \) -newer "$binary") ]]; then
+    exit 0
+fi
+mkdir -p "${binary%/*}"
+swiftc -O ./*.swift -o "$binary" \
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Info.plist
+echo "menubar: built $binary"
+if launchctl print "$job" &>/dev/null; then
+    launchctl kickstart -k "$job"
+fi

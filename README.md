@@ -35,6 +35,7 @@ has.
 | `local-models/` * | the llama.cpp router and its model presets | `shell` |
 | `agents/pi/` * | Pi: settings, extensions, the SearXNG behind its web search | `claude`, `local-models` |
 | `nosleep/` * | keeps the Mac awake with the lid shut, and a root watchdog for it | `shell` |
+| `menubar/` * | menu bar cup: keep awake, app switcher, keyboard lock | `nosleep` |
 | `musicremote/` * | controls Music from a phone | `shell` |
 | `airplay/` * | mirroring to a TV is optimized for the Mac | - |
 | `games/` * | downloads games from Epic and Steam | `shell` |
@@ -48,7 +49,7 @@ has.
   subagents start it too, without its MCP servers and output style, on the same account.
 - **`~/.zprofile.d/`** is where a scope adds to the shell: `shell/zprofile` loads each
   `profile.zsh` that a scope links there.
-- **Rex** starts `nosleep` in its travel session, if it is set up.
+- **`menubar/`** starts `nosleep`, and stops one that runs in a terminal.
 
 ## What Claude Code and Pi get
 
