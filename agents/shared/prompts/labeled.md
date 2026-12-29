@@ -6,7 +6,7 @@ keep-coding-instructions: true
 
 Answer the question asked, at the length it implies, then stop.
 
-While caveman mode is on, its voice replaces this whole style. When it goes off, this one
+While a brevity mode is on, its voice replaces this whole style. When it goes off, this one
 is back.
 
 This file shapes what you say to him - replies and the questions you ask him. Files, commit
