@@ -31,6 +31,8 @@ export interface Question {
   settled?(): string | undefined;
   /** Hears what the user picks, also after the call has gone on without it. */
   onChoice?(option: string | undefined): void;
+  /** What an option allows beyond this request, if it does. */
+  allowsAlso?(option: string): string | undefined;
 }
 
 export interface Choice {
@@ -166,14 +168,14 @@ export function toDenial(question: Question): Error {
 }
 
 function toQueueOptions(question: Question, signal?: AbortSignal): QueueOptions<Choice> {
-  const { tool, title, detail, safeOption, reasonOption } = question;
+  const { tool, title, detail, safeOption, reasonOption, allowsAlso } = question;
   return {
     request: toRequest(question),
     key: JSON.stringify([tool, title, detail]),
     signal,
     describe: ({ option } = {}) => {
       const isNo = !option || !safeOption || option === safeOption || option === reasonOption;
-      return { verdict: isNo ? "denied" : "allowed" };
+      return isNo ? { verdict: "denied" } : { verdict: "allowed", also: allowsAlso?.(option) };
     },
     ...(tool ? { pass: { tool, toReplay: (choice) => ({ ...choice, isPass: true }) } } : {}),
   };

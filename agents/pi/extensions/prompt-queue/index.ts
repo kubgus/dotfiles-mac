@@ -8,8 +8,8 @@
 //
 // Trust boundary: a prompt can guard an action that a planted text wants. Time never approves:
 // the clock, an abort and a failed prompt all end in an error for the call that asked. A late yes
-// opens the way for the same request once, compared by its whole text. Only dialogs that describe
-// themselves get that. What a prompt of another extension answers is told to the model and runs
+// opens the way for the same request once, compared by its whole text, and for more only if the
+// chosen option names it. Only dialogs that describe themselves get that. What a prompt of another extension answers is told to the model and runs
 // nothing. Nothing of this outlives the session.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";

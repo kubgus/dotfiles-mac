@@ -1,6 +1,7 @@
 // Answers that came after their tool call went on. The model gets them in one message, once no
 // prompt is left that it was sent away from: the first answer alone would set it to work while the
 // user still answers the rest. A late yes also leaves a pass, which answers the same request once.
+// An option that allows more than the request says so itself, and whoever asked remembers it.
 import { formatDenied, type Verdict } from "../../shared/queued-prompt.ts";
 import type { Prompt } from "./queue.ts";
 
@@ -9,9 +10,13 @@ interface LateAnswer {
   request: string;
   text: string;
   hasPass: boolean;
+  also?: string;
 }
 
-function formatAllowed({ request, hasPass }: LateAnswer): string {
+function formatAllowed({ request, hasPass, also }: LateAnswer): string {
+  if (also) {
+    return `The user now allows this:\n${request}\nand also ${also}.\nIt has NOT run. If you still need it, make the call again.`;
+  }
   if (!hasPass) {
     return (
       `The user now allows this:\n${request}\n` +
@@ -66,10 +71,10 @@ export class LateAnswers {
   private readonly passes = new Map<string, unknown>();
 
   add<T>(prompt: Prompt<T>, result: T | undefined): void {
-    const { verdict, text } = prompt.describe(result);
+    const { verdict, text, also } = prompt.describe(result);
     const hasPass = verdict === "allowed" && result !== undefined && prompt.pass !== undefined;
     if (hasPass) this.passes.set(prompt.key, prompt.pass?.toReplay(result));
-    this.answers.push({ verdict, request: prompt.request, text: text ?? prompt.request, hasPass });
+    this.answers.push({ verdict, request: prompt.request, text: text ?? prompt.request, hasPass, also });
   }
 
   /** The result of a late yes. The next prompt with the same key asks again. */

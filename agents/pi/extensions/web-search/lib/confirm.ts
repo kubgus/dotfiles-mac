@@ -29,6 +29,7 @@ export async function confirmFetch(
     onChoice: (option: string | undefined) => {
       if (option === hostOption) allowedHosts.add(hostname);
     },
+    allowsAlso: (option: string) => (option === hostOption ? `every URL on ${hostname} this session` : undefined),
   };
   const { option, isPass } = await askInDialog(ctx, question, signal);
   // A call that was cancelled meanwhile must not leave an approval behind.
