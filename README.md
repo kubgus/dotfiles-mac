@@ -41,7 +41,7 @@ has.
 | `games/` * | downloads games from Epic and Steam | `shell` |
 | `agents/shared/` | what Claude Code and Pi both get; linked by them, not a scope | |
 | `agents/vendor/` | other people's repos as submodules: `caveman`, `playwright-mcp`; not a scope | |
-| `.archive/` | retired files at their old path, loaded by nothing: `claudeswitch`, `clauderestore`, the `speak` skill, notification hooks | |
+| `.archive/` | retired files at their old path, loaded by nothing: `claudeswitch`, `clauderestore`, the `speak` skill, notification hooks, Rex's travel session | |
 
 \* optional: left out until you name it once.
 
