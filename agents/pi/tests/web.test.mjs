@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { load } from "./setup.mjs";
 
@@ -104,4 +105,16 @@ test("calls made at once for one host ask only until the host is allowed", async
   );
   assert.deepEqual(done.map(({ status }) => status), ["fulfilled", "fulfilled", "fulfilled", "rejected", "rejected"]);
   assert.deepEqual(asked.sort(), ["https://a.example/1", "https://b.example/", "https://b.example/"]);
+});
+
+test("a known URL does not wait for the question about another one on its host", async () => {
+  let answer;
+  const select = () => new Promise((resolve) => (answer = resolve));
+  const approve = createApproval(new Set(["https://a.example/known"]));
+  const ask = (href) => approve(href, { hasUI: true, mode: "rpc", ui: { select } });
+  const open = ask("https://a.example/unknown");
+  const isDone = await Promise.race([ask("https://a.example/known").then(() => true), sleep(50).then(() => false)]);
+  answer("Yes");
+  await open;
+  assert.equal(isDone, true);
 });
