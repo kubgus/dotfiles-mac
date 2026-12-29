@@ -1,0 +1,12 @@
+#!/bin/bash
+# Compiles the lock when its source is newer. A new binary loses its Accessibility permission.
+set -euo pipefail
+
+binary="$HOME/.local/libexec/dotfiles-keyboard-lock"
+
+if [[ $binary -nt keyboard-lock.swift ]]; then
+    exit 0
+fi
+mkdir -p "${binary%/*}"
+swiftc -O keyboard-lock.swift -o "$binary"
+echo "keyboardlock: built $binary"

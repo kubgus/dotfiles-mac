@@ -35,7 +35,8 @@ has.
 | `local-models/` * | the llama.cpp router and its model presets | `shell` |
 | `agents/pi/` * | Pi: settings, extensions, the SearXNG behind its web search | `claude`, `local-models` |
 | `nosleep/` * | keeps the Mac awake with the lid shut, and a root watchdog for it | `shell` |
-| `menubar/` * | menu bar cup: keep awake, app switcher, keyboard lock | `nosleep` |
+| `keyboardlock/` * | blocks the keyboard and the trackpad for cleaning; the only one with Accessibility | - |
+| `menubar/` * | menu bar cup: keep awake, app switcher, starts the keyboard lock | `nosleep`, `keyboardlock` |
 | `musicremote/` * | controls Music from a phone | `shell` |
 | `airplay/` * | mirroring to a TV is optimized for the Mac | - |
 | `games/` * | downloads games from Epic and Steam | `shell` |

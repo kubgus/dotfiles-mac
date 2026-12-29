@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.kubgus.keyboard-lock</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>__HOME__/.local/libexec/dotfiles-keyboard-lock</string>
+    </array>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/Library/Logs/keyboard-lock.log</string>
+    <key>LimitLoadToSessionType</key>
+    <string>Aqua</string>
+</dict>
+</plist>

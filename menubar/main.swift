@@ -1,8 +1,8 @@
-// A menu bar cup that keeps the Mac awake, an app switcher on cmd+tab, and a keyboard lock
-// for cleaning.
+// A menu bar cup that keeps the Mac awake, an app switcher on cmd+tab, and the menu item that
+// starts keyboardlock/.
 //
-// None of it may need a permission, but for the camera, which nosleep uses. That rules out event taps, reading or moving the windows
-// of other apps, and window titles.
+// None of it may need a permission, but for the camera, which nosleep uses. That rules out
+// event taps, reading or moving the windows of other apps, and window titles.
 
 import AppKit
 
@@ -13,7 +13,6 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var slider = ModeSlider()
     private var shownCup: AwakeMode?
     private let awake = AwakeControl()
-    private let keyboardLock = KeyboardLock()
     private let switcher = AppSwitcher()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -42,7 +41,6 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         awake.stopOwnNosleep()
         switcher.stop()
-        keyboardLock.unlock()
     }
 
     /// Every opening gets a new slider, so that none keeps the state of an interrupted drag.
@@ -80,7 +78,15 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func lockKeyboard() {
-        keyboardLock.lock()
+        // A program of its own, as blocking keys takes Accessibility. See keyboardlock/.
+        let launchctl = Process()
+        launchctl.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        launchctl.arguments = ["kickstart", "gui/\(getuid())/com.kubgus.keyboard-lock"]
+        do {
+            try launchctl.run()
+        } catch {
+            NSLog("cannot start the keyboard lock: %@", error.localizedDescription)
+        }
     }
 }
 
