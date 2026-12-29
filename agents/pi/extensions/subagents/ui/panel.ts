@@ -1,12 +1,12 @@
 // The team panel under the prompt: a title, then one line per member. With every icon on:
 //
-// <s> <name>  <role>  <h>∩✎⌂ <model>  <effort>  <state> ⇱⇠⋯  ⎇ <activity>  ctx <N>%  <age>
+// <s> <name>  <role>  <h>✎∩⌂ <model>  <effort>  <state> ⇱⇠⋯  ⎇ <activity>  ctx <N>%  <age>
 //
 //   <s>  state  ◌ starting  ● working  ? asks you  ○ idle  ◉ with you (/team)
 //               - stopped   x failed
 //   <h>  harness  π pi  ✻ Claude Code
-//   ∩    talks like a caveman
 //   ✎    may write; without it, the member only reads
+//   ∩    talks like a caveman
 //   ⌂    works outside the directory of the lead
 //   ⇱    runs in a terminal of the user, and pi only writes to it
 //   ⇠    owes the lead a report
@@ -55,12 +55,12 @@ function isOutside({ cwd, worktree }: MemberSpec, leadCwd: string): boolean {
   return !isInside(worktree.repo, leadCwd) && !isInside(leadCwd, worktree.repo);
 }
 
-// Harness, caveman, write access, outside the directory of the lead.
+// Harness, write access, caveman, outside the directory of the lead.
 function formatSetup({ spec }: Member, leadCwd: string): string {
   return (
     (spec.provider === "pi" ? "π" : "✻") +
-    flag(spec.caveman, "∩") +
     flag(spec.access === "write", "✎") +
+    flag(spec.caveman, "∩") +
     flag(isOutside(spec, leadCwd), "⌂")
   );
 }

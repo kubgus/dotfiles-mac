@@ -251,7 +251,7 @@ test("the panel marks what is special about a member", () => {
     { isAttached: true, notices: ["news"] },
     { provider: "pi", caveman: true, access: "write", cwd: "/other", owesReport: true },
   );
-  assert.match(all, /π∩✎⌂ .*working +⇱⇠⋯/);
+  assert.match(all, /π✎∩⌂ .*working +⇱⇠⋯/);
   const worktree = { repo: "/repo", path: "/trees/a", branch: "a" };
   assert.match(row({}, { cwd: "/trees/a", worktree }, "/repo/sub"), /✻ +- .*⎇ Bash/);
   assert.doesNotMatch(row({}, { cwd: "/trees/a", worktree }, "/repo/sub"), /⌂/);
