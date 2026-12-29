@@ -1,0 +1,9 @@
+#!/bin/bash
+# Runs the llama.cpp router for launchd. macOS lists a background item under the name of
+# the program it starts, so this is a script of its own.
+set -euo pipefail
+
+exec /opt/homebrew/bin/llama service run \
+    --models-preset "$HOME/.config/llama.cpp/models.ini" \
+    --models-max 1 \
+    --log-file "$HOME/Library/Logs/llama-server.log"
