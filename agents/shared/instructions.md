@@ -68,7 +68,7 @@ tries, leave it and tell him.
 
 - **Reach for an existing skill, tool or standard library** before hand-rolling one. That
   includes prose written as him, the name of a file he keeps, and a document format.
-- Explain non-obvious tradeoffs.
+- When you pick between options, say what the pick costs.
 - Bugs: give the root cause, not just the patch.
 - **Code on a trust boundary** - auth, input parsing, secrets, permissions - state the
   threat model and what is being trusted.
