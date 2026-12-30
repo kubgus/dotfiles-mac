@@ -100,6 +100,9 @@ interface Later {
   act(): void;
 }
 
+// Words for more than one session.
+const ASKS_FOR_SEVERAL = /\b(both|all|every|each|everyone|everybody)\b|obom|oboch|obidv|všetk|každ/iu;
+
 // What the user has to say so that something is kept for good. Not up to the model: see mind.ts.
 const ASKS_TO_REMEMBER = /remember|note|keep in mind|don't forget|write down|pamät|poznač|nezabud/i;
 
@@ -171,6 +174,17 @@ export class Leader {
   private answered = new Set<string>();
   /** The sessions whose open question she was reminded of in this turn. */
   private hinted = new Set<string>();
+  /** Session and message of what went out in this turn. */
+  private sent = new Set<string>();
+  /** The answer that would have gone to several sessions, and was sent back to her once. */
+  private split: ToolCall[] | undefined;
+  private splitNames: string[] = [];
+  /** The answer that a session got its message from. */
+  private messaged = new Map<string, ToolCall[]>();
+  /** Sessions that got a request by way of take_back in this turn. */
+  private moved = new Set<string>();
+  /** The answer whose calls she runs. */
+  private calls: ToolCall[] = [];
 
   constructor(host: Host, saved: Conversation | undefined, parts: Parts = REAL) {
     this.host = host;
@@ -194,7 +208,7 @@ export class Leader {
           this.seen = this.listSessions();
           return describeNow(this.seen, this.outputs, this.terminals);
         },
-        act: (call) => this.act(call),
+        act: (call, calls) => this.act(call, calls),
         say: (sentence) => {
           this.saying += ` ${sentence}`;
           this.speaker.say(toSpeakable(sentence));
@@ -407,6 +421,10 @@ export class Leader {
         this.saying = "";
         this.reached.clear();
         this.hinted.clear();
+        this.sent.clear();
+        this.split = undefined;
+        this.messaged.clear();
+        this.moved.clear();
         this.answered.clear();
       } else {
         this.resume(turn);
@@ -423,6 +441,10 @@ export class Leader {
       this.host.warn(error.message);
       if (!(await isReady)) return;
       this.tell(done.length > 0 ? "I lost my model in the middle. What I said I pass on is sent." : "My model does not answer. Nothing was sent, so please say it again.");
+    }
+    // Held back from two sessions, and then not asked about.
+    if (this.busy === stop && !error && this.split && !done.includes("send") && !this.saying.includes("?")) {
+      this.tell(`Nothing is sent yet. Which one do you mean, ${this.splitNames.join(" or ")}?`);
     }
     // Not left to the model: the user has to hear that something happened, and where.
     const silent = [...this.reached].filter((name) => this.sessions.size > 1 && !said.toLowerCase().includes(name.toLowerCase()));
@@ -690,7 +712,7 @@ export class Leader {
     this.goOn();
   }
 
-  private async act({ name, arguments: given }: ToolCall): Promise<{ text: string; isError?: boolean; again?: boolean }> {
+  private async act({ name, arguments: given }: ToolCall, calls: ToolCall[]): Promise<{ text: string; isError?: boolean; again?: boolean }> {
     const text = (key: string) => (typeof given[key] === "string" ? (given[key] as string).trim() : "");
     const fail = (reason: string) => ({ text: reason, isError: true });
     switch (name) {
@@ -720,9 +742,43 @@ export class Leader {
       case "turn_off":
         this.later.push({ what: "turning off", act: () => this.host.turnOff() });
         return { text: "You go to sleep after this sentence." };
+      case "send":
+        this.calls = calls;
+        return this.holdBack(calls) ?? this.actInSession(name, given, text);
+      case "take_back":
+        return this.moveRequest(given, text);
       default:
         return this.actInSession(name, given, text);
     }
+  }
+
+  /** One sentence is mostly meant for one session, so more than one is sent only on a second thought. */
+  private holdBack(calls: ToolCall[]): { text: string; isError: boolean } | undefined {
+    const sends = calls.filter(({ name }) => name === "send").map((call) => String(call.arguments.session));
+    // A name that no session has is refused anyway.
+    const names = new Set(sends.filter((name) => this.findSession(name)).map((name) => name.toLowerCase()));
+    if (names.size < 2 || ASKS_FOR_SEVERAL.test(this.said)) return undefined;
+    this.split ??= calls;
+    if (this.split !== calls) return undefined;
+    this.splitNames = [...names];
+    return { text: `Not sent: this would go to ${[...names].join(" and ")}. If they asked for each of them, send it again. If you do not know which one they meant, send nothing and ask them.`, isError: true };
+  }
+
+  /** Takes back, and sends it where it belongs in one go, so that no half of a correction is left out. */
+  private moveRequest(given: ToolCall["arguments"], text: (key: string) => string): { text: string; isError?: boolean; again?: boolean } {
+    const to = text("belongs_to");
+    const target = to.toLowerCase() === "none" ? undefined : this.findSession(to);
+    if (to.toLowerCase() !== "none" && (!target || !text("request"))) {
+      return { text: 'Nothing done. Name the session that it belongs to and the request for it, or "none".', isError: true };
+    }
+    const taken = this.actInSession("take_back", given, text);
+    if (taken.isError || !target) return taken;
+    if (this.reached.has(target.name)) return { text: `${taken.text} ${target.name} has the request already.` };
+    const moved = this.actInSession("send", { session: target.name, message: text("request"), when: "after_this_step" }, (key) =>
+      key === "session" ? target.name : key === "message" ? text("request") : "",
+    );
+    if (!moved.isError) this.moved.add(target.member);
+    return { text: `${taken.text} ${target.name}: ${moved.text}`, isError: moved.isError };
   }
 
   private findSession(name: string): (typeof this.seen)[number] | undefined {
@@ -752,7 +808,8 @@ export class Leader {
     // Only reading, so it is not told as a message that went somewhere.
     if (name === "look") return { text: this.look(target.member), again: true };
     const result = this.actOn(target, name, given, text);
-    if (!result.isError) this.reached.add(target.name);
+    // What was taken back did not go there.
+    if (!result.isError && name !== "take_back") this.reached.add(target.name);
     return result;
   }
 
@@ -768,7 +825,7 @@ export class Leader {
     name: string,
     given: ToolCall["arguments"],
     text: (key: string) => string,
-  ): { text: string; isError?: boolean } {
+  ): { text: string; isError?: boolean; again?: boolean } {
     const { member, state } = target;
     const { said } = this;
     // What follows without a name of a session is about this one.
@@ -787,13 +844,19 @@ export class Leader {
           this.hinted.add(member);
           return { text: `Not sent: this would stop ${target.name} too. Send it again only if their words were also about ${target.name}.`, isError: true };
         }
+        const sending = `${member}\n${normalizeWords(text("message"))}`;
+        if (this.moved.has(member)) return { text: "Not sent: it got the request when you took it back from the other one." };
+        if (this.messaged.get(member) === this.calls) return { text: "Not sent: it has your message from this answer already. One for each session, with all of it." };
+        this.messaged.set(member, this.calls);
+        if (this.sent.has(sending)) return { text: "Not sent again: it has exactly this already." };
+        this.sent.add(sending);
         this.host.down(member, { message: text("message"), said, ...(given.when === "now" ? { isNow: true } : {}) });
         if (!state.isBusy) return { text: "Passed on. It starts now." };
         if (given.when === "now") return { text: "Stopped, and passed on. It reads this now." };
         return { text: `Passed on. It reads this after its step${state.tool ? ` with ${state.tool.name}, which has run for ${secondsSince(state.tool.since)} s` : ""}.` };
       case "take_back":
         this.host.down(member, { takeBack: text("message"), said });
-        return { text: "Taken back. Nothing was stopped." };
+        return { text: "Taken back, nothing was stopped." };
       case "stop":
         this.host.down(member, { stop: true });
         return { text: state.isBusy ? "Stopped." : "It was not working." };

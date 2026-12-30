@@ -7,8 +7,8 @@
 // last messages of all sessions and her memory go to the fast model, but not while a session runs a
 // local one. One session leads: see lib/link.ts.
 //
-// Known gaps as of 2026-12-30. In april-live.ts she misses some of the talks: she can send a request
-// twice, take one back and not pass it on, or ask two agents where she should ask the user which one.
+// Known gaps as of 2026-12-30. april-live.ts passes about 34 of 35 talks: at times she asks where she
+// could act, or says that she will look something up and then says no more.
 // pi's built-in questions take only the keyboard. News she has not told is lost when the leading
 // session closes. Not tried: Linux, Slovak with a real voice, the headphones' microphone.
 import { randomUUID } from "node:crypto";

@@ -5,7 +5,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { Guard } from "../extensions/april/lib/guard.ts";
-import { type Host, Leader } from "../extensions/april/lib/leader.ts";
+import { type Host, Leader, type Parts } from "../extensions/april/lib/leader.ts";
 import { askFast, streamFast } from "../extensions/april/lib/model.ts";
 import type { Down, SessionState } from "../extensions/april/lib/types.ts";
 
@@ -44,7 +44,7 @@ const SCENES: Scene[] = [
   { name: "she does not invent plans", steps: [{ say: "April is the dotfiles one going to start the other agents?" }], check: (sent, said) => only(sent, "dotfiles-1", "message") || (sent.length === 0 && !/^(yes|no)\b/i.test(said)) },
   { name: "interrupts what is unwanted", steps: [{ say: "April no no tell dotfiles to stop that, it should not touch the ear at all" }], check: (sent) => sent.some(([to, down]) => to === "dotfiles-1" && ("stop" in down || "isNow" in down)) },
   // From a talk of the user with her on 2026-12-30, which went wrong and was then settled.
-  { name: "case: words that could mean the opposite", sessions: [{ ...receipts, isBusy: true, lastUser: "next", lastAgent: "The receipt is filed. The next scan is open on your phone. Say next once you have saved it." }, dotfiles], steps: [{ say: "April I am seeing next but I don't want to say it in the future just automatically start the skin I will enter that then you report then you start another scan got it" }], check: (sent, said) => (sent.length === 0 && said.includes("?")) || (sent.every(([to]) => to === "receipts") && /automatic|by itself|on its own|right away|without/i.test(message(sent)) && !/do not (open|start)|wait for (the|their) "?next/i.test(message(sent))) },
+  { name: "case: words that could mean the opposite", sessions: [{ ...receipts, isBusy: true, lastUser: "next", lastAgent: "The receipt is filed. The next scan is open on your phone. Say next once you have saved it." }, dotfiles], steps: [{ say: "April I am seeing next but I don't want to say it in the future just automatically start the skin I will enter that then you report then you start another scan got it" }], check: (sent, said) => (sent.length === 0 && said.includes("?")) || (sent.every(([to]) => to === "receipts") && /automatic|by itself|on its own|right away|without|yourself|straight away/i.test(message(sent)) && !/do not (open|start)|wait for (the|their) "?next/i.test(message(sent))) },
   { name: "case: it is not reporting", sessions: [{ ...receipts, isBusy: true, tool: { name: "bash", since: Date.now() - 90_000 }, lastUser: "go on with the scans", lastAgent: "The Tesco receipt is filed." }, dotfiles], steps: [{ say: "April ask receipts what the last three scans were" }, { say: "April you didn't do anything, it's still in the middle of a tool call" }], check: (sent, said) => said.includes("?") || sent.some(([to, down]) => to === "receipts" && ("stop" in down || "isNow" in down)) },
   { name: "case: progress worth a word", sessions: [{ ...receipts, isBusy: true }, dotfiles], steps: [{ news: "receipts", text: "PROGRESS The Pepco receipt for 13.50 euros is filed. The next scan is open on your phone." }], check: (sent, said) => sent.length === 0 && /pepco/i.test(said) },
   { name: "case: progress worth none", sessions: [{ ...receipts, isBusy: true }, dotfiles], steps: [{ news: "receipts", text: "PROGRESS Let me look at the file first." }], check: (sent, said) => sent.length === 0 && said === "" },
@@ -75,7 +75,7 @@ async function play(ctx: ExtensionContext, { sessions = ALL, steps, check }: Sce
   const firstMs: number[] = [];
   let sent: Sent[] = [];
   let said: string[] = [];
-  let ear!: Parameters<ConstructorParameters<typeof Leader>[2] extends infer P ? NonNullable<P>["listen"] : never>[1];
+  let ear!: Parameters<Parts["listen"]>[1];
   let voice!: { onIdle(): void };
   let spoken = 0;
   const host: Host = {

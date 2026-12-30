@@ -44,7 +44,7 @@ export const TOOLS: Tool[] = [
   tool("look", "See the latest steps of a session: what it was asked, what it said, and the tools it ran and runs. Costs the agent nothing, so use it before you ask one how far it is.", { session }, ["session"]),
   tool(
     "send",
-    "Give the agent of a session a task, a question or information.",
+    "Give the agent of a session a task, a question or information. One message for each session, with all of it.",
     {
       session,
       message: { type: "string", description: "What the agent reads. Without a greeting or who it is from, which is added" },
@@ -60,8 +60,13 @@ export const TOOLS: Tool[] = [
   tool(
     "take_back",
     "Withdraw a request that you passed on and that the user does not want there, for example because it was meant for another session. It never stops the agent, which finishes its step first. Use this and not send or stop for that.",
-    { session, message: { type: "string", description: "What the agent reads if it has the request already: what to drop" } },
-    ["session", "message"],
+    {
+      session,
+      message: { type: "string", description: "What the agent reads if it has the request already: what to drop" },
+      belongs_to: { type: "string", description: 'The session that should have got it, or "none" if it is just dropped' },
+      request: { type: "string", description: "The request for that session, complete. It is sent for you" },
+    },
+    ["session", "message", "belongs_to"],
   ),
   tool("stop", "Stop the agent of a session, with nothing new to do.", { session }, ["session"]),
   tool(

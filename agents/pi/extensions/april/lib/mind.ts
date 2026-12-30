@@ -21,7 +21,8 @@ export interface MindHost {
   /** What is going on in the sessions now. Not remembered, because it is new each time. */
   describeNow(): string;
   /** Returns what the model reads. "again" lets it go on with that. */
-  act(call: ToolCall): Promise<{ text: string; isError?: boolean; again?: boolean }>;
+  /** calls: all of the same answer, with this one among them. */
+  act(call: ToolCall, calls: ToolCall[]): Promise<{ text: string; isError?: boolean; again?: boolean }>;
   say(sentence: string): void;
   remember(messages: Message[]): void;
 }
@@ -161,7 +162,7 @@ export class Mind {
     // Remembered in one go: nothing may come between a call and its result.
     const results: Message[] = [];
     for (const call of calls) {
-      const result = await this.run(call, canAct, signal);
+      const result = await this.run(call, calls, canAct, signal);
       if (!result.isError) outcome.done.push(call.name);
       mustGoOn ||= result.again === true || result.isError === true;
       results.push(toResult(call, result));
@@ -170,10 +171,10 @@ export class Mind {
     return mustGoOn && !signal.aborted;
   }
 
-  private async run(call: ToolCall, canAct: boolean, signal: AbortSignal): Promise<Result> {
+  private async run(call: ToolCall, calls: ToolCall[], canAct: boolean, signal: AbortSignal): Promise<Result> {
     if (signal.aborted) return { text: "Not done: the user cut you off before.", isError: true };
     if (!canAct) return { text: "Not done: this is news, and only the user can ask for something. Just tell them.", isError: true };
-    return this.host.act(call);
+    return this.host.act(call, calls);
   }
 
   /** Speaks while the answer comes. Undefined if it is not wanted, or was stopped before a word of it. */

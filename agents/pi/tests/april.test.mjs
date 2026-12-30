@@ -534,12 +534,12 @@ test("she opens only the session whose name the user has heard", async (t) => {
 
 test("what a local session says never reaches her memory", async (t) => {
   const april = wake(t, [session("web"), session("secret", { isLocal: true })], ["Hello."]);
-  april.leader.hearMember("secret", { done: { text: "The code is 4711.", hasFailed: false } });
+  april.leader.hearMember("secret", { done: { text: "The code is zebrafinch.", hasFailed: false } });
   april.finish();
   april.leader.hearMember("secret", undefined);
   april.hear("April hi");
   await settle();
-  assert.doesNotMatch(JSON.stringify(april.contexts), /4711/);
+  assert.doesNotMatch(JSON.stringify(april.contexts), /zebrafinch/);
 });
 
 test("what was refused is not said to have gone anywhere", async (t) => {
@@ -704,14 +704,15 @@ test("of what an agent says on its way she hears the latest, and can keep it to 
 test("a second session is not stopped on the side", async (t) => {
   const send = (name, when) => call("send", { session: name, message: "x", when });
   const sessions = [session("web"), session("api", { isBusy: true })];
-  const april = wake(t, sessions, [{ text: "On it.", calls: [send("web", "after_this_step"), send("api", "now")] }, "Only web."]);
+  const both = () => ({ calls: [send("web", "after_this_step"), send("api", "now")] });
+  const april = wake(t, sessions, [both(), both(), "Only web."]);
   april.hear("April do it in web");
   await settle();
   assert.deepEqual(april.sent().map(([to]) => to), ["web"]);
 });
 
 test("taking a request back stops nobody, and an unread one is just gone", async (t) => {
-  const april = wake(t, [session("web", { isBusy: true })], [{ text: "Web drops it.", calls: [call("take_back", { session: "web", message: "Drop the test." })] }]);
+  const april = wake(t, [session("web", { isBusy: true })], [{ text: "Web drops it.", calls: [call("take_back", { session: "web", message: "Drop the test.", belongs_to: "none" })] }]);
   april.hear("April no not in web");
   await settle();
   assert.deepEqual(april.sent(), [["web", { takeBack: "Drop the test.", said: "April no not in web" }]]);
@@ -728,6 +729,52 @@ test("taking a request back stops nobody, and an unread one is just gone", async
   await member.hear({ takeBack: "Drop the test.", said: "no" });
   assert.match(member.takeForTurn().content, /Drop the test/);
   assert.equal(aborted, 0);
+});
+
+test("the same message is not sent twice", async (t) => {
+  const send = () => call("send", { session: "web", message: "Move it.", when: "after_this_step" });
+  const april = wake(t, [session("web")], [{ text: "Web moves it.", calls: [send(), send()] }]);
+  april.hear("April move it");
+  await settle();
+  assert.equal(april.sent().length, 1);
+});
+
+test("one sentence goes to two sessions only on a second thought, unless it names both", async (t) => {
+  const send = (name) => call("send", { session: name, message: "Deploy?", when: "after_this_step" });
+  const two = () => ({ calls: [send("web"), send("api")] });
+  const sessions = [session("web"), session("api")];
+  const april = wake(t, sessions, [two(), "Which one, web or api?"]);
+  april.hear("April is the login deployed");
+  await settle();
+  assert.deepEqual(april.sent(), []);
+  const again = wake(t, sessions, [two(), two(), "Web and api."]);
+  again.hear("April ask web and api");
+  await settle();
+  assert.equal(again.sent().length, 2);
+  const named = wake(t, sessions, [{ text: "Web and api.", ...two() }]);
+  named.hear("April ask both");
+  await settle();
+  assert.equal(named.sent().length, 2);
+});
+
+test("a request taken back goes where it belongs in the same act", async (t) => {
+  const moved = { session: "web", message: "Drop it.", belongs_to: "api", request: "Add a test." };
+  const again = call("send", { session: "api", message: "Add the test now.", when: "now" });
+  const april = wake(t, [session("web"), session("api")], [{ text: "Api gets the test.", calls: [call("take_back", moved), again] }]);
+  april.hear("April no I meant in api");
+  await settle();
+  assert.deepEqual(april.sent(), [
+    ["web", { takeBack: "Drop it.", said: "April no I meant in api" }],
+    ["api", { message: "Add a test.", said: "April no I meant in api" }],
+  ]);
+});
+
+test("if she is held back from two sessions and does not ask, code asks", async (t) => {
+  const send = (name) => call("send", { session: name, message: "Deploy?", when: "after_this_step" });
+  const april = wake(t, [session("web"), session("api")], [{ text: "I will ask them.", calls: [send("web"), send("api")] }, "."]);
+  april.hear("April is the login deployed");
+  await settle();
+  assert.match(april.said().at(-1), /Which one do you mean, web or api\?/);
 });
 
 test("she looks into a busy session without asking its agent", async (t) => {

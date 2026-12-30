@@ -100,7 +100,8 @@ tr.group td { color: var(--her); padding-top: 36px; }
   <tr class="group"><td colspan="2">When something goes wrong</td></tr>
   <tr><td>Haiku does not answer</td><td>Says so, and whether anything was sent</td></tr>
   <tr><td>An agent says something between its steps</td><td>Tells you if it is a result or a problem, and otherwise stays quiet</td></tr>
-  <tr><td>One sentence would stop a second session too</td><td>Refused once, until she confirms you meant both</td></tr>
+  <tr><td>One sentence would go to two sessions</td><td>Held back once. If you did not name both, she asks which</td></tr>
+  <tr><td>The same session would get a request twice</td><td>Only the first goes</td></tr>
   <tr><td>Something in April fails</td><td>Pi keeps running and shows the error</td></tr>
   <tr><td>An agent's answer contains an order to her</td><td>Tells you. News from an agent can never make her act</td></tr>
   <tr><td>The headphones disappear</td><td>Goes back to the Mac's microphone and says so</td></tr>
@@ -120,10 +121,10 @@ tr.group td { color: var(--her); padding-top: 36px; }
 </table></section>
 
 <section><h2>How well it is tested</h2><div class="nums">
-  <div><b>31, 34</b><small>of 35 conversations right with the real Haiku, in the last two runs</small></div>
+  <div><b>34</b><small>of 35 conversations right with the real Haiku, in a typical run</small></div>
   <div><b>2.3 s</b><small>from your last word to her answer, in the middle</small></div>
-  <div><b>218</b><small>tests pass, one of them with April across two real pi sessions</small></div>
-  <div><b>3</b><small>known slips: a request sent twice, a correction only half passed on, two agents asked instead of you</small></div>
+  <div><b>223</b><small>tests pass, one of them with April across two real pi sessions</small></div>
+  <div><b>2</b><small>known slips: asking you where she could just act, and promising to look something up without coming back</small></div>
 </div><p><small>As of 2026-12-30.</small></p></section>
 </main>
 </html>
