@@ -137,7 +137,8 @@ export class Member {
     if (this.isStopping || this.isCompacting) return;
     for (const { words, note } of this.outbox.splice(0)) {
       const delivery = this.ctx.isIdle() ? {} : { deliverAs: "steer" as const };
-      if (note) this.pi.sendMessage({ customType: "april", content: note, display: true }, delivery);
+      // Not steered: pi hands over one such message per step, and the agent would answer the note alone.
+      if (note) this.pi.sendMessage({ customType: "april", content: note, display: true }, { triggerTurn: false });
       this.pi.sendUserMessage(words, delivery);
     }
   }
