@@ -5,24 +5,28 @@
 // words as soon as the user seems to have finished, and what it says counts only if no more words
 // came meanwhile. April does not begin to speak during a turn, and falls silent when one begins.
 //
-// Trust boundary: the ear gives only words with the name, or while an answer is expected. It is
-// off while a permission is read out, so April's own voice cannot approve one.
-import { ECHO_MS, EXPECT_MS, type Language, LOCALES, SETTLE_ANSWER_MS, SETTLE_MS } from "../config.ts";
+// Trust boundary: the ear gives only words with the name, or while an answer is expected, and then
+// from a new recognizer that has not heard April. While she speaks it needs the name, and that
+// does not count around a sentence of hers that has it. So her own voice cannot approve anything.
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { ECHO_MS, EXPECT_MS, FINISHED_MS, type Language, LOCALES, SETTLE_MS } from "../config.ts";
 import { Listener, type ListenerEvents, type ListenerOptions, type Microphone } from "./listener.ts";
-import { findFixed, type Fixed, isCalled, stripName, toSpeakable } from "./phrases.ts";
-import { type Decision, NoRoute } from "./router.ts";
+import { dropEcho, findFixed, type Fixed, isCalled, stripName, toSpeakable } from "./phrases.ts";
+import { type Abilities, type Decision, NoRoute } from "./router.ts";
 import { Speaker, type SpeakerEvents } from "./speaker.ts";
 import type { Down, Output, SessionState, Up } from "./types.ts";
 import { normalizeWords } from "./words.ts";
 
 export interface Host {
   down(member: string, message: Down): void;
-  decide(words: string, sessions: SessionState[], last: number, outputs: Output[], signal: AbortSignal): Promise<Decision>;
+  decide(words: string, sessions: SessionState[], last: number, abilities: Abilities, signal: AbortSignal): Promise<Decision>;
   /** The fast model is needed soon. */
   warmUp(): void;
   listOutputs(): Promise<Output[]>;
   useOutput(name: string): Promise<void>;
   listWords(): string[];
+  listCommands(): string[];
   turnOff(): void;
   showStatus(text: string): void;
   warn(message: string): void;
@@ -30,13 +34,18 @@ export interface Host {
 
 export interface Parts {
   listen(options: ListenerOptions, events: ListenerEvents): Pick<Listener, "send" | "close">;
-  speak(events: SpeakerEvents): Pick<Speaker, "say" | "chime" | "stop" | "dispose" | "isBusy" | "current">;
+  speak(events: SpeakerEvents): Pick<Speaker, "say" | "chime" | "stop" | "dispose" | "isBusy" | "lately">;
 }
 
 const REAL: Parts = {
   listen: (options, events) => new Listener(options, events),
   speak: (events) => new Speaker(events),
 };
+
+/** These cannot wait for the end of a sentence. */
+const URGENT = new Set<Fixed>(["stop", "quiet", "deny"]);
+// The ear answers a flush at once. If it does not, she must not stay deaf.
+const SKIP_MS = 2_000;
 
 interface Prompt {
   member: string;
@@ -47,10 +56,14 @@ interface Turn {
   /** With the name, for the fast model: "in April" is not said to her. */
   heard: string;
   text: string;
+  /** When the last new word came. */
+  changedAt: number;
   /** What she did not get to say, for a turn that is not for her. */
   unsaid: string[];
   /** Said with the name, and not as an answer that was expected. */
   isNamed: boolean;
+  /** Commands that waited for the end of her sentence. */
+  postponed: (() => void)[];
   /** April was speaking, so her voice can be in front of the name. */
   hasEcho: boolean;
   /** The ear has heard the end of it. */
@@ -79,14 +92,17 @@ export class Leader {
   private settling: NodeJS.Timeout | undefined;
   /** What the ear still says about a turn that has been dealt with. */
   private isSkipping = false;
+  private skipping: NodeJS.Timeout | undefined;
   private held: { member?: string; text: string }[] = [];
   /** The question that was read out and has no answer yet. */
   private asked: Prompt | undefined;
+  private isReading = false;
   /** An answer without the name is welcome once April is silent. */
   private willExpect = false;
   private isExpecting = false;
   private expecting: NodeJS.Timeout | undefined;
-  private isMuted = false;
+  /** For when she has finished: a command can end the session that she speaks from. */
+  private later: (() => void)[] = [];
   /** For the agent of each session: what April did and said there since its last words. */
   private readonly notes = new Map<string, string[]>();
   /** What can play sound, asked anew at each wake: headphones come and go. */
@@ -101,6 +117,7 @@ export class Leader {
 
   close(): void {
     clearTimeout(this.settling);
+    clearTimeout(this.skipping);
     clearTimeout(this.expecting);
     this.turn?.deciding?.abort();
     this.listener.close();
@@ -110,6 +127,8 @@ export class Leader {
   hearMember(member: string, message: Up | undefined): void {
     if (!message) {
       this.sessions.delete(member);
+    } else if ("learned" in message) {
+      this.listenAgain(`I will listen for ${message.learned}.`);
     } else if ("say" in message) {
       this.say(message.say, member);
     } else {
@@ -144,10 +163,13 @@ export class Leader {
   private listenAgain(say: string): void {
     this.listener.close();
     this.isSkipping = false;
-    this.isMuted = false;
+    this.isExpecting = false;
+    clearTimeout(this.settling);
+    this.turn?.deciding?.abort();
     this.turn = undefined;
     this.listener = this.listen();
     this.say(say);
+    this.goOn();
   }
 
   private useMicrophone(microphone: Microphone): void {
@@ -157,7 +179,8 @@ export class Leader {
 
   private onWake(): void {
     // Her own sentence has the name in it.
-    if (this.isSkipping || normalizeWords(this.speaker.current).split(" ").includes("april")) {
+    const own = normalizeWords(this.speaker.lately).split(" ");
+    if (this.isSkipping || own.some((word) => word === "april" || word === "apríl")) {
       this.isSkipping = true;
       return;
     }
@@ -169,9 +192,14 @@ export class Leader {
 
   private begin(isNamed: boolean): Turn {
     const hasEcho = this.speaker.isBusy;
-    const turn: Turn = { heard: "", text: "", unsaid: this.speaker.stop(), isNamed, hasEcho, isOver: false };
+    // Before the stop, which would run them.
+    const postponed = this.later.splice(0);
+    const unsaid = this.speaker.stop();
+    const turn: Turn = { heard: "", text: "", changedAt: Date.now(), unsaid, postponed, isNamed, hasEcho, isOver: false };
     this.turn = turn;
-    this.stopExpecting();
+    // Without a "close": it would cut these words. The ear closes by itself after them.
+    clearTimeout(this.expecting);
+    this.isExpecting = false;
     this.host.showStatus("April: listening");
     return turn;
   }
@@ -185,13 +213,17 @@ export class Leader {
     const turn = this.turn ?? (isAnswer ? this.begin(false) : undefined);
     if (!turn) return;
     turn.isOver = isOver;
-    turn.heard = heard;
+    // An answer without the name was said to her as well.
+    if (!turn.isNamed) turn.heard = heard && `April, ${heard}`;
+    else turn.heard = turn.hasEcho ? dropEcho(heard, turn.unsaid[0] ?? "") : heard;
+    const before = normalizeWords(turn.text);
     turn.text = stripName(heard, turn.hasEcho);
+    if (normalizeWords(turn.text) !== before) turn.changedAt = Date.now();
     this.host.showStatus(`April: ${turn.text.slice(-80)}`);
     clearTimeout(this.settling);
     if (normalizeWords(turn.text) !== normalizeWords(turn.considered ?? "")) turn.deciding?.abort();
     if (isOver) void this.consider(turn);
-    else this.settling = setTimeout(() => void this.consider(turn), turn.isNamed ? SETTLE_MS : SETTLE_ANSWER_MS);
+    else this.settling = setTimeout(() => void this.consider(turn), SETTLE_MS);
   }
 
   // --- a turn ---
@@ -206,20 +238,24 @@ export class Leader {
       }
       // The recognizer took the name back.
       this.end(turn);
-      turn.unsaid.forEach((line) => this.speaker.say(line));
+      this.resume(turn);
       this.goOn();
       return;
     }
     const fixed = findFixed(text);
-    if (fixed) {
+    if (fixed && (URGENT.has(fixed) || (await this.hasFinished(turn, text)))) {
       this.end(turn);
       this.obey(fixed, turn);
       this.goOn();
       return;
     }
+    if (fixed) return;
     if (!turn.isNamed && this.asked) {
+      const { asked } = this;
+      if (!(await this.hasFinished(turn, text))) return;
       this.end(turn);
-      this.answer(this.asked, text);
+      this.answer(asked, text);
+      this.goOn();
       return;
     }
     // The end came while the fast model still works on the same words.
@@ -228,13 +264,30 @@ export class Leader {
     turn.considered = text;
     turn.deciding = new AbortController();
     const decision = await this.route(turn, turn.deciding.signal);
-    if (this.turn !== turn || turn.considered !== text || !decision) return;
-    turn.deciding = undefined;
-    if (decision.route === "wait" && !turn.isOver) return;
+    if (!decision || !(await this.hasFinished(turn, text))) return;
+    if (decision.route === "wait" && !turn.isOver) {
+      turn.deciding = undefined;
+      return;
+    }
     this.end(turn);
-    if (decision.route === "ignore") turn.unsaid.forEach((line) => this.speaker.say(line));
+    if (decision.route === "ignore") this.resume(turn);
     else this.act(decision, turn);
     this.goOn();
+  }
+
+  /** It was not for her, so what it interrupted goes on. */
+  private resume({ unsaid, postponed }: Turn): void {
+    unsaid.forEach((line) => this.speaker.say(line));
+    if (this.speaker.isBusy) this.later.push(...postponed);
+    else postponed.forEach((act) => act());
+  }
+
+  /** Waits for the end of the silence. False if there were more words, or the turn is over. */
+  private async hasFinished(turn: Turn, text: string): Promise<boolean> {
+    const isSame = () => this.turn === turn && normalizeWords(turn.text) === normalizeWords(text);
+    const left = turn.changedAt + FINISHED_MS - Date.now();
+    if (isSame() && !turn.isOver && left > 0) await sleep(left);
+    return isSame();
   }
 
   /** The turn is dealt with. More words belong to the next one. */
@@ -245,6 +298,8 @@ export class Leader {
     if (!turn.isOver) {
       this.isSkipping = true;
       this.listener.send("flush");
+      clearTimeout(this.skipping);
+      this.skipping = setTimeout(() => (this.isSkipping = false), SKIP_MS);
     }
     this.host.showStatus("April");
   }
@@ -263,14 +318,14 @@ export class Leader {
   }
 
   /** Undefined if the turn has gone on. */
-  private async route({ heard, hasEcho, unsaid }: Turn, signal: AbortSignal): Promise<Decision | undefined> {
+  private async route({ heard }: Turn, signal: AbortSignal): Promise<Decision | undefined> {
     const ids = [...this.sessions.keys()];
     const last = Math.max(0, ids.indexOf(this.last ?? ""));
     const states = [...this.sessions.values()].map(({ state }) => state);
-    const plain: Decision = { route: hasEcho || isCalled(heard) ? "send" : "ignore", session: last, say: "" };
+    const plain: Decision = { route: isCalled(heard) ? "send" : "ignore", session: last, say: "" };
     if (this.isLocal) return plain;
     try {
-      const decision = await this.host.decide(hasEcho ? `${heard}\n(You were saying "${unsaid[0]}", so the beginning can be your own voice.)` : heard, states, last, await this.outputs, signal);
+      const decision = await this.host.decide(heard, states, last, { outputs: await this.outputs, commands: this.host.listCommands() }, signal);
       return signal.aborted ? undefined : decision;
     } catch (error) {
       if (signal.aborted) return undefined;
@@ -293,16 +348,24 @@ export class Leader {
     );
   }
 
+  private command(member: string, command: string, words: string, say: string): void {
+    this.touch(member);
+    this.say(say);
+    const run = () => this.host.down(member, { command, words });
+    if (this.speaker.isBusy) this.later.push(run);
+    else run();
+  }
+
   private note(member: string, text: string): void {
     this.notes.set(member, [...(this.notes.get(member) ?? []), text]);
   }
 
-  private act({ route, session, say, output }: Decision, turn: Turn): void {
+  private act({ route, session, say, output, command }: Decision, turn: Turn): void {
     // With the name, because "April" can also be the month in it.
-    const words = turn.hasEcho ? `April, ${turn.text}` : turn.heard;
+    const words = turn.heard;
     const member = [...this.sessions.keys()][session];
-    if (route === "headphones" || route === "mac") {
-      this.useMicrophone(route);
+    if (route === "listen_headphones" || route === "listen_mac") {
+      this.useMicrophone(route === "listen_mac" ? "mac" : "headphones");
       return;
     }
     if (route === "output") {
@@ -314,6 +377,10 @@ export class Leader {
       return;
     }
     if (!member) return;
+    if (route === "command" && command) {
+      this.command(member, command, words, say);
+      return;
+    }
     if (route === "answer") {
       this.note(member, `The user said "${words}", and you answered "${say}".`);
       this.say(say);
@@ -356,6 +423,10 @@ export class Leader {
         if (this.asked) this.answer(this.asked, fixed);
         else this.say("There is nothing to approve.");
         break;
+      case "new":
+      case "compact":
+        if (this.last) this.command(this.last, `/${fixed}`, turn.text, fixed === "new" ? "A new session." : "Compacting.");
+        break;
       case "headphones":
       case "mac":
         this.useMicrophone(fixed);
@@ -397,18 +468,17 @@ export class Leader {
       this.asked = undefined;
       this.willExpect = false;
       this.stopExpecting();
-      this.unmute();
+      // Answered at the keyboard while she still reads it.
+      if (this.isReading) this.speaker.stop();
+      this.isReading = false;
     }
     if (this.asked || this.turn) return;
     const found = [...this.sessions].find(([, { state }]) => state.prompt);
     const prompt = found?.[1].state.prompt;
     if (!found || !prompt) return;
     this.asked = { member: found[0], id: prompt.id };
-    if (prompt.isPermission) {
-      this.isMuted = true;
-      this.listener.send("mute");
-    }
     this.say(prompt.say, found[0]);
+    this.isReading = this.speaker.isBusy;
     this.expect();
   }
 
@@ -421,6 +491,11 @@ export class Leader {
     }
     const spoken = toSpeakable(text);
     if (!spoken) return;
+    // Her voice must not be taken for the answer, so the ear opens again after it.
+    if (this.isExpecting) {
+      this.stopExpecting();
+      this.willExpect = true;
+    }
     const name = member && member !== this.last && this.sessions.size > 1 ? this.sessions.get(member)?.state.name : undefined;
     this.speaker.say(name ? `From ${name}: ${spoken}` : spoken);
   }
@@ -431,11 +506,11 @@ export class Leader {
   }
 
   private onSilence(): void {
-    if (this.turn || !(this.willExpect || this.isMuted)) return;
+    this.later.splice(0).forEach((act) => act());
+    this.isReading = false;
+    if (this.turn || !this.willExpect) return;
     clearTimeout(this.expecting);
     this.expecting = setTimeout(() => {
-      this.unmute();
-      if (!this.willExpect) return;
       this.willExpect = false;
       this.isExpecting = true;
       this.listener.send("open");
@@ -448,11 +523,5 @@ export class Leader {
     if (!this.isExpecting) return;
     this.isExpecting = false;
     this.listener.send("close");
-  }
-
-  private unmute(): void {
-    if (!this.isMuted) return;
-    this.isMuted = false;
-    this.listener.send("unmute");
   }
 }

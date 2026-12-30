@@ -7,9 +7,11 @@ import { LISTENER } from "../config.ts";
 import type { Output } from "./types.ts";
 
 const run = promisify(execFile);
+const TIMEOUT_MS = 1_000;
 
 export async function listOutputs(): Promise<Output[]> {
-  const { stdout } = await run(LISTENER, ["--outputs"]);
+  // Every decision waits for this.
+  const { stdout } = await run(LISTENER, ["--outputs"], { timeout: TIMEOUT_MS });
   const { outputs } = JSON.parse(stdout) as { outputs: Output[] };
   // What could look like more than a name to the fast model stays out.
   return outputs.filter(({ name }) => name === toLine(name) && !name.includes("|"));

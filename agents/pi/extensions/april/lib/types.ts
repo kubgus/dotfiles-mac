@@ -21,10 +21,13 @@ export interface Output {
   kind: string;
 }
 
-export type Up = { state: SessionState } | { say: string };
+/** learned: words that the ear has to be told about. */
+export type Up = { state: SessionState } | { say: string } | { learned: string };
 
 export type Down =
   | { stop: true }
+  /** One of pi, such as "/new", and the sentence that asked for it. */
+  | { command: string; words: string }
   /** The exact words of the user, and what April did and said since the last ones. */
   | { words: string; note?: string }
   /** Counts only while that question is still open. isLocal: no hosted model may read it. */

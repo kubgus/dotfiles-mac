@@ -48,7 +48,7 @@ export class Listener {
   }
 
   /** open: also takes words without the name, until close. flush: the user has finished. */
-  send(command: "mute" | "unmute" | "flush" | "open" | "close"): void {
+  send(command: "flush" | "open" | "close"): void {
     this.process.stdin?.write(`${command}\n`);
   }
 

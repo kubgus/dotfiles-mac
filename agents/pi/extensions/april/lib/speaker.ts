@@ -9,6 +9,8 @@ import { createInterface } from "node:readline";
 import { CHIME, PLAYER, SPEAKER } from "../config.ts";
 import { splitSentences } from "./phrases.ts";
 
+const LATE_MS = 1_500;
+
 export interface SpeakerEvents {
   onIdle(): void;
   onError(message: string): void;
@@ -31,6 +33,7 @@ export class Speaker {
   isBusy = false;
   /** The sentence that plays now. */
   current = "";
+  private said: { text: string; endedAt: number }[] = [];
 
   constructor(events: SpeakerEvents) {
     this.events = events;
@@ -43,6 +46,12 @@ export class Speaker {
     if (this.isBusy || this.lines.length === 0) return;
     this.isBusy = true;
     void this.run();
+  }
+
+  /** What the ear can have heard of her: it is late, and the room rings. */
+  get lately(): string {
+    const recent = this.said.filter(({ endedAt }) => Date.now() - endedAt < LATE_MS).map(({ text }) => text);
+    return [...recent, this.current].join(" ");
   }
 
   chime(): void {
@@ -72,6 +81,7 @@ export class Speaker {
         this.lines.shift();
         this.current = line.text;
         await this.play(path);
+        this.said = [...this.said.slice(-3), { text: line.text, endedAt: Date.now() }];
         rmSync(path, { force: true });
       } catch (error) {
         this.lines = [];

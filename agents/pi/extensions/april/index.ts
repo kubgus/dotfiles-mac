@@ -11,7 +11,9 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { watchPrompts } from "../shared/open-prompts.ts";
 import { FOLDER, WORDS } from "./config.ts";
+import { listCommands } from "./lib/commands.ts";
 import { Leader } from "./lib/leader.ts";
+import { learn, readLexicon } from "./lib/lexicon.ts";
 import { Link } from "./lib/link.ts";
 import { Member } from "./lib/member.ts";
 import { listOutputs, useOutput } from "./lib/outputs.ts";
@@ -24,7 +26,7 @@ import { registerSetModel, SET_MODEL } from "./tools/set-model.ts";
 const INSTRUCTIONS = `You are April. The user talks to you and hears you.
 Their messages are dictated: expect words that sound alike to be wrong, and ask if one changes what you would do. A fast front end hears them first and can answer or stop you by itself. A note before a message says what it did. It can be wrong, so the user's own words count more than the note, and unless they say otherwise the earlier task still stands.
 Only lines that start with "Say: " are read aloud. Start your final answer with one: one to three short spoken sentences in plain English, with the answer itself and no code, paths or markdown. The rest stays on the screen as usual. The front end has already said that you are on it, so do not repeat that. Before work that takes long, or when you find something that matters, add such a line.
-When they ask to see something, open it for them: a file, an image or a page with the "open" command.
+When they ask to see something, open it for them: a file or an image with the "open" command, a web page in the browser of the browsing skill.
 When they ask for another model or thinking level, call ${SET_MODEL}.`;
 
 // Typed alone, it is for this extension and costs no turn of the agent.
@@ -65,6 +67,7 @@ export default function (pi: ExtensionAPI) {
     const own = new Member(pi, ctx, (message) => link?.up(message));
     const listWords = () => [
       ...WORDS,
+      ...readLexicon(),
       // "claude-opus-5-6" is said as "Opus".
       ...ctx.scopedModels.flatMap(({ model }) => model.id.split(/[-.]/).filter((part) => /^[a-z]{4,}$/i.test(part))),
     ];
@@ -79,6 +82,7 @@ export default function (pi: ExtensionAPI) {
             listOutputs,
             useOutput,
             listWords,
+            listCommands: () => listCommands(pi, ctx),
             turnOff: () => link?.turnOff(),
             showStatus,
             warn,
@@ -117,8 +121,15 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("april", {
-    description: "Turn April on or off, in all sessions",
-    handler: async () => {
+    description: "Turn April on or off, in all sessions. learn <word, word>: names that she should know",
+    handler: async (args, ctx) => {
+      const taught = /^learn\s+(.+)$/s.exec(args.trim())?.[1];
+      if (taught) {
+        const words = learn(taught).join(", ");
+        ctx.ui.notify(words ? `April knows ${words} now` : "April knew that already", "info");
+        if (words && isOn()) link?.up({ learned: words });
+        return;
+      }
       if (isOn()) link?.turnOff();
       else await link?.turnOn();
     },
@@ -126,7 +137,10 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("before_agent_start", (event) => {
     // A section and not the whole prompt, which would cost the cached prefix.
-    if (isOn()) event.systemPromptOptions.sections = { ...event.systemPromptOptions.sections, april: INSTRUCTIONS };
+    if (!isOn()) return;
+    const names = readLexicon().join(", ");
+    const april = names ? `${INSTRUCTIONS}\nNames the user often says, which dictation gets wrong: ${names}.` : INSTRUCTIONS;
+    event.systemPromptOptions.sections = { ...event.systemPromptOptions.sections, april };
   });
 
   pi.on("input", async ({ text, source }) => {

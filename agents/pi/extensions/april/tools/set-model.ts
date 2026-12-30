@@ -9,16 +9,20 @@ import { Type } from "typebox";
 
 export const SET_MODEL = "set_model";
 
-const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+export function isLevel(text: string): text is (typeof LEVELS)[number] {
+  return (LEVELS as readonly string[]).includes(text);
+}
 
 /** The ones the user has picked for this session, as in pi's own picker. */
-function listModels(ctx: ExtensionContext) {
+export function listModels(ctx: ExtensionContext) {
   const scoped = ctx.scopedModels.map(({ model }) => model);
   return (scoped.length > 0 ? scoped : ctx.modelRegistry.getAvailable()).map((model) => ({ model, id: `${model.provider}/${model.id}` }));
 }
 
 /** The one whose id holds every word, so "opus" is enough if only one has it. */
-function findModel(ctx: ExtensionContext, wanted: string) {
+export function findModel(ctx: ExtensionContext, wanted: string) {
   const all = listModels(ctx);
   const exact = all.find(({ id }) => id === wanted);
   if (exact) return exact;

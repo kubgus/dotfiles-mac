@@ -7,6 +7,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 
 import { findPrompt, type OpenPrompt } from "../../shared/open-prompts.ts";
 import { LOCAL_PROVIDER } from "../config.ts";
+import { runCommand } from "./commands.ts";
 import { answerPrompt, describePrompt } from "./dialog.ts";
 import { readAnswer, type Reading } from "./router.ts";
 import type { Down, SessionState, Up } from "./types.ts";
@@ -76,6 +77,11 @@ export class Member {
     }
     // The user is there, although no key was pressed: for the prompt queue.
     this.pi.events.emit("user-input", undefined);
+    if ("command" in message) {
+      const say = await runCommand(this.pi, this.ctx, message.command, message.words).catch(() => "That did not work.");
+      if (say) this.up({ say });
+      return;
+    }
     if ("answer" in message) {
       await this.answer(message);
       return;

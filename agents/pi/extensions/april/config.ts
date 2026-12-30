@@ -14,9 +14,11 @@ export const CHIME: string[] | undefined = ["-v", "0.3", "/System/Library/Sounds
 export const FAST_MODELS = { provider: "anthropic", id: /^claude-haiku-(\d+)-(\d{1,2})$/ };
 export const LOCAL_PROVIDER = "llama.cpp";
 export const FAST_TIMEOUT_MS = 3_000;
-// The user has probably finished after this. An answer to a question gets more time to think.
+// After this much silence the fast model gets the words, and "stop" counts.
 export const SETTLE_MS = 500;
-export const SETTLE_ANSWER_MS = 900;
+// After this much the user has finished. Until then more words undo what was decided. The words
+// come about 0.35 s after they are said, so for the user it is that much longer.
+export const FINISHED_MS = 1_700;
 // How long an answer to April needs no name.
 export const EXPECT_MS = 12_000;
 // The room still rings when the player ends.

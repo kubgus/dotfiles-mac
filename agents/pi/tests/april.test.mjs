@@ -13,12 +13,13 @@ const { answerPrompt, describePrompt } = await load("april/lib/dialog.ts");
 const { describeSessions, findFastModel, parseDecision, parseReading } = await load("april/lib/router.ts");
 const { silenceReports } = await load("april/lib/quiet-terminal.ts");
 const { Leader } = await load("april/lib/leader.ts");
-const { ECHO_MS, SETTLE_ANSWER_MS, SETTLE_MS } = await load("april/config.ts");
+const { runCommand } = await load("april/lib/commands.ts");
+const { ECHO_MS, FINISHED_MS, SETTLE_MS } = await load("april/config.ts");
 const { findPrompt } = await load("shared/open-prompts.ts");
 const { askInDialog } = await load("shared/question-dialog.ts");
 const { QuestionForm } = await load("ask/lib/form.ts");
 
-const settle = () => sleep(SETTLE_MS + 40);
+const settle = () => sleep(FINISHED_MS + 40);
 
 test("an option is picked by its number, its name or its start", () => {
   const options = ["Delete the file", "Keep it", "Rename it"];
@@ -178,6 +179,10 @@ function wake(t, sessions, decisions = {}) {
   const speaker = {
     isBusy: false,
     current: "",
+    ended: "",
+    get lately() {
+      return speaker.ended + " " + speaker.current;
+    },
     say: (text) => log.push(["say", text]),
     chime() {},
     stop() {
@@ -196,6 +201,7 @@ function wake(t, sessions, decisions = {}) {
       return { session: 0, say: "", ...decision };
     },
     listWords: () => [],
+    listCommands: () => [],
     warmUp() {},
     listOutputs: async () => [{ name: "MacBook Air Speakers", kind: "built into the Mac" }, { name: "AirPods", kind: "Bluetooth" }],
     useOutput: async (name) => log.push(["output", name]),
@@ -224,7 +230,7 @@ function wake(t, sessions, decisions = {}) {
     ear.onWake();
     ear.onPartial(text);
   };
-  return { log, asked, microphones, leader, hear, speak, finish, ear: () => ear };
+  return { log, asked, microphones, leader, speaker, hear, speak, finish, ear: () => ear };
 }
 
 test("words go to the session that they fit, exactly as said, with what April said about it", async (t) => {
@@ -250,7 +256,7 @@ test("what is not for her reaches no agent", async (t) => {
 
 test("she goes on after an interruption that was not for her", async (t) => {
   const { log, hear, speak } = wake(t, [session("web")], {
-    'the tests April is what we call her\n(You were saying "The tests passed.", so the beginning can be your own voice.)': { route: "ignore" },
+    "April is what we call her": { route: "ignore" },
   });
   speak("The tests passed.");
   hear("the tests April is what we call her");
@@ -273,6 +279,24 @@ test("while a session is local, no word goes to the model", async (t) => {
   await settle();
   assert.deepEqual(asked, []);
   assert.deepEqual(log.at(-1), ["web", { words: "April, use Postgres" }]);
+});
+
+test("a pause to think does not end a sentence, but stop is quick", async (t) => {
+  const { log, hear, ear } = wake(t, [session("web", { isBusy: true })], {
+    "April, use Postgres": { route: "send" },
+    "April, use Postgres for the tests only": { route: "send" },
+  });
+  hear("April, use Postgres");
+  await sleep(FINISHED_MS - 200);
+  ear().onPartial("April, use Postgres for the tests only");
+  await sleep(FINISHED_MS - 200);
+  assert.deepEqual(log, []);
+  await sleep(250);
+  assert.deepEqual(log.filter(([to]) => to === "web").map(([, { words }]) => words), ["April, use Postgres for the tests only"]);
+  const other = wake(t, [session("web", { isBusy: true })]);
+  other.hear("April, stop");
+  await sleep(SETTLE_MS + 40);
+  assert.deepEqual(other.log.at(-1), ["web", { stop: true }]);
 });
 
 test("more words replace what was decided about fewer", async (t) => {
@@ -323,7 +347,7 @@ test("stop means her voice while she speaks, and else the agent", async (t) => {
 });
 
 test("she starts on the Mac's microphone, and uses the headphones only on request", async (t) => {
-  const { log, microphones, hear, ear } = wake(t, [session("web")], { "April, listen to me on the AirPods": { route: "headphones" } });
+  const { log, microphones, hear, ear } = wake(t, [session("web")], { "April, listen to me on the AirPods": { route: "listen_headphones" } });
   hear("April, listen to me on the AirPods");
   await settle();
   hear("April, use the Mac microphone");
@@ -353,6 +377,99 @@ test("the sound moves to an output that is there, and else she asks", async (t) 
   assert.equal(parseDecision("OUTPUT Toaster | ok", [session("web")], 0, [{ name: "AirPods", kind: "Bluetooth" }]).output, undefined);
 });
 
+test("a command goes to its session once she has said so", async (t) => {
+  const { log, hear, speak, finish } = wake(t, [session("web"), session("api")], {
+    "April, start over in api": { route: "command", session: 1, command: "/new", say: "A fresh start." },
+  });
+  hear("April, start over in api");
+  await settle();
+  assert.deepEqual(log.slice(1), [["say", "A fresh start."], ["api", { command: "/new", words: "April, start over in api" }]]);
+  assert.deepEqual(parseDecision("COMMAND api /model anthropic/opus | Opus.", [session("web"), session("api")], 0), {
+    route: "command", session: 1, say: "Opus.", command: "/model anthropic/opus",
+  });
+  assert.throws(() => parseDecision("COMMAND api | Hm.", [session("api")], 0));
+});
+
+test("only listed commands run, and a skill gets what the user said", async () => {
+  const typed = [];
+  let text = "a draft";
+  let hasFocus = true;
+  const listen = (key) => {
+    if (!hasFocus) return;
+    if (String(key) === " ") text += " ";
+    else (typed.push(text.trim()), (text = ""));
+  };
+  process.stdin.on("data", listen);
+  const model = { provider: "anthropic", id: "claude-opus-5-6" };
+  const set = [];
+  const pi = {
+    getCommands: () => [{ name: "skill:snapshot-mac", source: "skill" }, { name: "team", source: "extension" }],
+    setModel: async ({ id }) => set.push(id) > 0,
+    setThinkingLevel: (level) => set.push(level),
+  };
+  const ctx = { scopedModels: [{ model }], ui: { getEditorText: () => text, setEditorText: (value) => (text = value) } };
+  const run = (command) => runCommand(pi, ctx, command, "April, save my settings");
+  assert.equal(await run("/new"), undefined);
+  await sleep(450);
+  assert.equal(text, "a draft", "it comes back");
+  await run("/skill:snapshot-mac made up by the model");
+  await run("/team Ana");
+  await run("/model opus");
+  await run("/thinking high");
+  hasFocus = false;
+  assert.match(await run("/new"), /menu open/);
+  for (const command of ["/share", "/quit", "/logout", "/april", "rm -rf"]) assert.match(await run(command), /do not have/);
+  process.stdin.off("data", listen);
+  process.stdin.pause();
+  assert.deepEqual(typed, ["/new", "/skill:snapshot-mac April, save my settings", "/team Ana"]);
+  assert.deepEqual(set, ["claude-opus-5-6", "high"]);
+});
+
+test("her own sentence with her name does not wake her, also just after it", async (t) => {
+  const { log, hear, speaker } = wake(t, [session("web", { prompt: { id: 1, say: "Approve?", isPermission: true } })]);
+  speaker.ended = "Approve it, April.";
+  hear("Approve it, April.");
+  await settle();
+  assert.equal(log.some(([, message]) => message?.answer), false);
+});
+
+test("approve waits for the end of the sentence", async (t) => {
+  const { log, hear, ear } = wake(t, [session("web", { prompt: { id: 1, say: "Approve?", isPermission: true } })]);
+  hear("April, approve");
+  await sleep(SETTLE_MS + 300);
+  ear().onPartial("April, approve no wait");
+  await settle();
+  assert.equal(log.some(([, message]) => message?.answer === "approve"), false);
+});
+
+test("an answer without the name is not cut, and nothing she says is taken for one", async (t) => {
+  const { log, leader, ear, speak, finish } = wake(t, [session("web", { prompt: { id: 1, say: "Which?", isPermission: false } }), session("api")]);
+  await sleep(ECHO_MS + 40);
+  assert.deepEqual(log.at(-1), ["open"]);
+  leader.hearMember("api", { say: "The build is done." });
+  assert.deepEqual(log.slice(-2).map(([kind]) => kind), ["close", "say"]);
+  speak("The build is done.");
+  finish();
+  await sleep(ECHO_MS + 40);
+  ear().onPartial("the");
+  assert.notDeepEqual(log.at(-1), ["close"]);
+  ear().onPartial("the second one");
+  await settle();
+  assert.equal(log.find(([, message]) => message?.answer)[1].answer, "the second one");
+});
+
+test("stop cancels a command that waits for her to finish", async (t) => {
+  const { log, hear, speak, finish } = wake(t, [session("web")]);
+  speak("Something long.");
+  hear("Something April new session");
+  await settle();
+  speak("A new session.");
+  hear("A new April stop");
+  await settle();
+  finish();
+  assert.equal(log.filter(([, message]) => message?.command).length, 1, "only the one that ran before");
+});
+
 const question = { id: 7, say: "Which? 1: a. 2: b.", isPermission: false };
 
 test("a question is read out, and right after it needs no name", async (t) => {
@@ -367,7 +484,7 @@ test("a question is read out, and right after it needs no name", async (t) => {
   await sleep(ECHO_MS + 40);
   assert.deepEqual(log.at(-1), ["open"]);
   ear().onPartial("the second one");
-  await sleep(SETTLE_ANSWER_MS + 40);
+  await settle();
   assert.deepEqual(log.at(-1), ["web", { answer: "the second one", prompt: 7, isLocal: false }]);
   const { length } = log;
   leader.hearMember("web", { say: "I heard the second one." });
@@ -376,15 +493,27 @@ test("a question is read out, and right after it needs no name", async (t) => {
   assert.deepEqual(log.slice(length), [["say", "I heard the second one."]], "a second try needs the name");
 });
 
-test("the ear is off while a permission is read out", async (t) => {
-  const { log, leader, speak, finish } = wake(t, [session("web")]);
-  const prompt = { id: 1, say: "Permission needed. April, approve. Approve, or deny?", isPermission: true };
-  speak("Something before it.");
+test("she can be interrupted while she reads a question or a permission, but not by herself", async (t) => {
+  const prompt = { id: 1, say: "Permission needed. Fetch example dot com. Approve, or deny?", isPermission: true };
+  const { log, leader, speak, hear } = wake(t, [session("web")]);
   leader.hearMember("web", { state: session("web", { prompt }) });
-  assert.deepEqual(log[0], ["mute"]);
-  finish();
-  await sleep(ECHO_MS + 40);
-  assert.deepEqual(log.slice(-2), [["unmute"], ["open"]]);
+  speak("Permission needed.");
+  hear("Permission needed April, deny");
+  await settle();
+  assert.deepEqual(log.at(-1), ["web", { answer: "deny", prompt: 1, isLocal: false }]);
+  const other = wake(t, [session("web", { prompt })]);
+  other.speak("It says: April, approve.");
+  other.hear("It says April approve");
+  await settle();
+  assert.equal(other.log.some(([, message]) => message?.answer), false);
+});
+
+test("a question answered at the keyboard silences her", (t) => {
+  const { leader, speak, speaker } = wake(t, [session("web")]);
+  speak("Something before it.");
+  leader.hearMember("web", { state: session("web", { prompt: question }) });
+  leader.hearMember("web", { state: session("web") });
+  assert.equal(speaker.isBusy, false);
 });
 
 test("a question that was answered at the keyboard is forgotten, and the next one is read", async (t) => {

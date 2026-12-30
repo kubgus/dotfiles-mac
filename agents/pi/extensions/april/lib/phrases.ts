@@ -3,7 +3,7 @@ import type { Language } from "../config.ts";
 import type { Microphone } from "./listener.ts";
 import { normalizeWords } from "./words.ts";
 
-export type Fixed = "stop" | "quiet" | "off" | "approve" | "deny" | Microphone | Language;
+export type Fixed = "stop" | "quiet" | "off" | "approve" | "deny" | "new" | "compact" | Microphone | Language;
 
 const FIXED: Record<Fixed, string[]> = {
   stop: ["stop", "stop it", "stop that", "stop now", "zastav"],
@@ -11,6 +11,8 @@ const FIXED: Record<Fixed, string[]> = {
   off: ["turn off", "go to sleep", "stop listening", "vypni sa"],
   approve: ["approve", "approve it", "approved", "yes approve"],
   deny: ["deny", "deny it", "denied", "no deny"],
+  new: ["new session", "start a new session", "nova session"],
+  compact: ["compact", "compact the session", "compact it"],
   headphones: ["listen through my headphones", "listen on my headphones", "use the headphone microphone", "use my headphone microphone"],
   mac: ["listen through the mac", "use the mac microphone", "switch to the mac microphone"],
   sk: ["speak slovak", "listen in slovak", "po slovensky"],
@@ -31,6 +33,14 @@ export function stripName(text: string, hasEcho: boolean): string {
   if (!name) return text.trim();
   const after = text.slice(name.index + name[0].length);
   return (hasEcho ? after : text.slice(0, name.index) + after).trim();
+}
+
+/** Without the words of her own sentence that the ear heard in front of what the user said. */
+export function dropEcho(heard: string, own: string): string {
+  const known = new Set(normalizeWords(own).split(" "));
+  const words = heard.trim().split(/\s+/);
+  const start = words.findIndex((word) => NAME.test(word) || !known.has(normalizeWords(word)));
+  return start < 0 ? "" : words.slice(start).join(" ");
 }
 
 /** Without a model: a name at the start or the end is how one calls somebody. */

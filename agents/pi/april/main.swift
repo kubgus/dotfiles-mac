@@ -5,7 +5,7 @@
 // Prints one JSON object per line: {"ready":true}, {"status":"..."}, {"error":"..."}, and only for
 // words that are meant for April: {"wake":true} at the name, {"partial":"..."} while the user goes
 // on, and {"utterance":"..."} after a pause or a "flush". Reads from stdin: "open" takes words
-// without the name too, "close" ends that, "mute" and "unmute", "flush". Ends when stdin closes.
+// without the name too, until the next utterance or "close". "flush" always gets an utterance. Ends when stdin closes.
 // With --outputs it only prints {"outputs":[{"name":"...","kind":"..."}]}, and with --output "name" it moves the sound of
 // the Mac there. --file plays a recording into it instead of the microphone, at the speed of speech.
 //
@@ -81,9 +81,7 @@ func run() async throws {
         switch line {
         case "open": try await ear.setOpen(true)
         case "close": try await ear.setOpen(false)
-        case "mute": try await ear.setMuted(true)
-        case "unmute": try await ear.setMuted(false)
-        case "flush": try await ear.flush()
+        case "flush": try await ear.flush(isAsked: true)
         default: emit("error", "unknown command \(line)")
         }
     }

@@ -1,7 +1,8 @@
 // An open dialog as it is read out, and what the words of the user do to it.
 //
 // Trust boundary: a permission is never up to a model. It takes "approve", said alone, right after
-// the whole request was read out with the microphone off, or later with April's name. What sounds the
+// the whole request was read out, or with April's name. A request with that name in it is not
+// approved by voice, because her own voice says it. What sounds the
 // same as something else is not approved by voice: dots and dashes are read, and a text with
 // other signs or letters needs the keyboard.
 import type { OpenPermission, OpenPrompt, OpenQuestion } from "../../shared/open-prompts.ts";
@@ -15,8 +16,8 @@ const SPOKEN_SIGNS: Record<string, string> = { ".": " dot ", "-": " dash ", "/":
 
 export type Read = (words: string, title: string, options: string[]) => Promise<Reading>;
 
-function canApprove({ approve, detail }: OpenPermission): boolean {
-  return approve !== undefined && detail.length <= MAX_SPOKEN_CHARS && /^[A-Za-z0-9 ,.\-/_:?=&@]*$/.test(detail);
+function canApprove({ approve, title, detail }: OpenPermission): boolean {
+  return approve !== undefined && detail.length <= MAX_SPOKEN_CHARS && !/apr[ií]l/i.test(`${title} ${detail}`) && /^[A-Za-z0-9 ,.\-/_:?=&@]*$/.test(detail);
 }
 
 /** A sign between two letters is a part of a name. At the end of a word it is only a pause. */

@@ -3,6 +3,8 @@ import AVFoundation
 import Speech
 
 let pauseSeconds = 1.6
+// In a sentence for April, which ends it for good. She has mostly acted before.
+let longPauseSeconds = 4.0
 // The next recognizer starts first and overlaps, so that the name is not cut in two.
 let nextStartsAt = 10.0
 let replacedAt = 13.0
@@ -15,9 +17,6 @@ let longestTurn = 45.0
 final class Feed: @unchecked Sendable {
     private let lock = NSLock()
     private var inputs: [ObjectIdentifier: AsyncStream<AnalyzerInput>.Continuation] = [:]
-    private var isMuted = false
-
-    func setMuted(_ muted: Bool) { lock.withLock { isMuted = muted } }
 
     func add(_ id: ObjectIdentifier, _ input: AsyncStream<AnalyzerInput>.Continuation) {
         lock.withLock { inputs[id] = input }
@@ -29,7 +28,7 @@ final class Feed: @unchecked Sendable {
 
     func send(_ buffer: AVAudioPCMBuffer) {
         lock.withLock {
-            if !isMuted { inputs.values.forEach { $0.yield(AnalyzerInput(buffer: buffer)) } }
+            inputs.values.forEach { $0.yield(AnalyzerInput(buffer: buffer)) }
         }
     }
 }
@@ -51,7 +50,8 @@ actor Recognizer {
 
     var age: TimeInterval { Date().timeIntervalSince(bornAt) }
     var text: String { (finished + pending).trimmingCharacters(in: .whitespaces) }
-    var isPaused: Bool { !text.isEmpty && Date().timeIntervalSince(changedAt) > pauseSeconds }
+    /// How long nothing new was said, if anything was said before.
+    var silence: TimeInterval { text.isEmpty ? 0 : Date().timeIntervalSince(changedAt) }
 
     func start(words: [String], feed: Feed, onChange: @escaping @Sendable () async -> Void) async throws {
         let context = AnalysisContext()
@@ -109,7 +109,6 @@ actor Ear {
     private var isOpen = false
     private var isAwake = false
     private var turnBeganAt = Date()
-    private var isMuted = false
     private var isFlushing = false
     private var shown = ""
 
@@ -143,7 +142,7 @@ actor Ear {
     }
 
     private func look(at recognizer: Recognizer) async {
-        guard recognizer === current, !isFlushing, !isMuted else { return }
+        guard recognizer === current, !isFlushing else { return }
         let heard = await recognizer.text
         let text = isOpen ? heard : Self.cut(heard)
         if !isAwake && Self.hasName(text) {
@@ -160,9 +159,10 @@ actor Ear {
 
     /// Called a few times per second.
     func tick() async throws {
-        if isFlushing || isMuted { return }
+        if isFlushing { return }
         let age = await current.age
-        let isPaused = await current.isPaused
+        let isForApril = isAwake || (isOpen && !shown.isEmpty)
+        let isPaused = await current.silence > (isForApril ? longPauseSeconds : pauseSeconds)
         let isTooLong = !shown.isEmpty && Date().timeIntervalSince(turnBeganAt) > longestTurn
         if isPaused || isTooLong {
             try await flush()
@@ -179,7 +179,8 @@ actor Ear {
         }
     }
 
-    func flush() async throws {
+    /// isAsked: whoever asked waits for an utterance, even an empty one.
+    func flush(isAsked: Bool = false) async throws {
         if isFlushing { return }
         isFlushing = true
         defer { isFlushing = false }
@@ -191,6 +192,9 @@ actor Ear {
             await old.finalize()
             let text = await old.text
             emit("utterance", isOpen ? text : Self.cut(text))
+            isOpen = false
+        } else if isAsked {
+            emit("utterance", "")
         }
         isAwake = false
         shown = ""
@@ -208,22 +212,6 @@ actor Ear {
         let fresh = Recognizer(locale: locale)
         try await start(fresh)
         await replace(with: fresh)
-    }
-
-    /// What was said before a mute must not come out after it, so it ends with the recognizer.
-    func setMuted(_ muted: Bool) async throws {
-        feed.setMuted(muted)
-        isMuted = true
-        isAwake = false
-        shown = ""
-        if muted {
-            await current.end(feed: feed)
-            await next?.end(feed: feed)
-            next = nil
-            return
-        }
-        try await renew()
-        isMuted = false
     }
 
     private func replace(with fresh: Recognizer) async {
