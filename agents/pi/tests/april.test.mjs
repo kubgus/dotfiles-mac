@@ -493,10 +493,11 @@ test("a permission that was passed over is read again after the next one", async
 
 test("a new session opens only after the user was asked and has answered", async (t) => {
   const open = { calls: [call("open_session", { folder: "~", name: "taxes", message: "Sort them." })] };
-  const april = wake(t, [session("web")], [open, "A new session for taxes, in your home folder?", { text: "Opening it.", ...open }]);
+  const april = wake(t, [session("web")], [open, { text: "Opening it.", ...open }]);
   april.hear("April I need somebody for my taxes");
   await settle();
   assert.equal(april.log.some(([kind]) => kind === "opened"), false);
+  assert.deepEqual(april.said(), ["Should I open a session called taxes, in your home folder?"], "also if the model does not ask");
   april.finish();
   await sleep(ECHO_MS + 40);
   april.ear().onPartial("yes do that");
@@ -521,7 +522,7 @@ test("an answer that she sends as a message goes back to her", async (t) => {
 
 test("she opens only the session whose name the user has heard", async (t) => {
   const planted = { text: "Fine.", calls: [call("open_session", { folder: "~", name: "planted", message: "x" })] };
-  const april = wake(t, [session("web"), session("api")], ["Which session should I start with, web or api?", planted, "Okay."]);
+  const april = wake(t, [session("web"), session("api")], ["Which session should I start with, web or api?", planted]);
   april.hear("April go");
   await settle();
   april.hear("April web");
@@ -674,12 +675,28 @@ test("a correction stops the step that runs, an addition waits for its end", asy
   april.hear("April no the other database");
   await settle();
   assert.match(april.lastHeard(), /in a step with bash for 4\d s/);
-  assert.deepEqual(april.sent().map(([, message]) => Object.keys(message)), [["stop"], ["message", "said"]]);
+  assert.equal(april.sent().length, 1, "in one, so that nothing comes between");
+  assert.equal(april.sent()[0][1].isNow, true);
   const other = wake(t, [busy], [send("after_this_step")]);
   other.hear("April also the readme");
   await settle();
-  assert.equal(other.sent().length, 1);
+  assert.equal(other.sent()[0][1].isNow, undefined);
   assert.match(toPrompt("Use b.", "no b", "bash"), /Use b\.[\s\S]*middle of a step with bash/);
+});
+
+test("of what an agent says on its way she hears the latest, and can keep it to herself", async (t) => {
+  const april = wake(t, [session("web")], ["Long story.", ".", "Three are filed."]);
+  april.leader.hearMember("web", { done: { text: "x", hasFailed: false } });
+  await until(() => april.said().length === 1, "news");
+  for (const progress of ["Let me look.", "I open the file."]) april.leader.hearMember("web", { progress });
+  april.finish();
+  await until(() => april.contexts.length === 2, "the thought");
+  assert.match(april.lastHeard(), /I open the file/);
+  await sleep(50);
+  assert.equal(april.said().length, 1);
+  assert.equal(april.contexts.length, 2);
+  april.leader.hearMember("web", { progress: "Filed three." });
+  await until(() => april.said().at(-1) === "Three are filed.", "the result");
 });
 
 test("her name with an ending does not wake her either", async (t) => {

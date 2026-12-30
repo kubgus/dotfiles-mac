@@ -88,6 +88,12 @@ export class Member {
     this.publish();
   }
 
+  noteProgress(text: string): void {
+    this.lastAgent = cut(text);
+    this.publish();
+    this.up({ progress: cut(text) });
+  }
+
   /** text: the answer, or the error. None if the user has stopped it. */
   noteEnd(text: string | undefined, hasFailed: boolean): void {
     this.isRunning = false;
@@ -114,10 +120,10 @@ export class Member {
 
   async hear(message: Exclude<Down, { status: unknown }>): Promise<void> {
     if ("stop" in message) {
-      if (!this.isRunning) return;
-      this.isStopping = true;
-      this.cutTool = [...this.tools.values()].at(-1)?.name;
-      this.ctx.abort();
+      // They would start the agent again.
+      const dropped = this.outbox.splice(0).map(({ message: text }) => text);
+      if (dropped.length > 0) this.up({ event: `It was stopped before it had read this, which is dropped: ${dropped.join(" ")}` });
+      this.stop();
       return;
     }
     // The user is there, although no key was pressed: for the prompt queue.
@@ -127,10 +133,18 @@ export class Member {
       if (problem) this.up({ event: `${message.command} did not work: ${problem}` });
     } else if ("message" in message) {
       this.outbox.push(message);
+      if (message.isNow) this.stop();
       this.deliver();
     } else {
       this.answer(message);
     }
+  }
+
+  private stop(): void {
+    if (!this.isRunning) return;
+    this.isStopping = true;
+    this.cutTool = [...this.tools.values()].at(-1)?.name;
+    this.ctx.abort();
   }
 
   private answer(message: Extract<Down, { prompt: number }>): void {
@@ -189,13 +203,23 @@ export class Member {
     return { id: this.promptId, ...described };
   }
 
-  private deliver(): void {
-    // Without a message the note about the cut step has to wait: the run can end before one comes.
-    if (this.isStopping || this.isCompacting || this.outbox.length === 0) return;
+  /** Goes into the session at the end of a step. pi's own queue would put it into the prompt if the agent is stopped. */
+  takeForTurn(): { customType: string; content: string; display: boolean } | undefined {
+    if (this.isStopping || this.isCompacting || this.outbox.length === 0) return undefined;
+    return { customType: "april", content: this.takeOutbox(), display: true };
+  }
+
+  private takeOutbox(): string {
     const { cutTool } = this;
     this.cutTool = undefined;
-    for (const { message, said } of this.outbox.splice(0)) {
-      this.pi.sendUserMessage(toPrompt(message, said, cutTool), this.ctx.isIdle() ? {} : { deliverAs: "steer" });
-    }
+    const text = this.outbox.splice(0).map(({ message, said }) => toPrompt(message, said, cutTool)).join("\n\n");
+    this.lastUser = cut(text);
+    return text;
+  }
+
+  private deliver(): void {
+    // During a run it waits for the end of a step, and at the latest for that of the run.
+    if (this.isStopping || this.isCompacting || this.outbox.length === 0 || !this.ctx.isIdle()) return;
+    this.pi.sendUserMessage(this.takeOutbox());
   }
 }

@@ -26,6 +26,7 @@ Object.assign(process.env, {
     { on: "fresh start", say: "Work starts again.", call: ["command", { session: "work", command: "/new" }] },
     { on: "what did I ask", say: "To count files." },
     { on: "the other base", say: "Work 2 switches.", call: ["send", { session: "work 2", message: "Use the other base.", when: "now" }] },
+    { on: "also the readme", say: "Work 2 gets that later.", call: ["send", { session: "work 2", message: "Also the readme.", when: "after_this_step" }] },
     { on: "tell me slowly", say: "Slowly I begin." },
     { on: "still there", say: "Still here." },
   ]),
@@ -90,9 +91,14 @@ test("April across two sessions", { skip: missing }, async (t) => {
     await type(b, "migrate it");
     await b.call(2);
     await sleep(1_500);
+    hear("April it can do also the readme");
+    await spoken("Work 2 gets that later.");
+    await sleep(500);
     const start = Date.now();
     hear("April no work 2 has to take the other base");
     const messages = await b.call(3, 10_000);
+    assert.match(messages.at(-1).text, /Also the readme\./, "what still waited comes along, and not into the prompt");
+    assert.doesNotMatch(b.screen().split("\n").slice(-6).join(), /readme/);
     assert.ok(Date.now() - start < 9_000, "and not after the 30 s of the call");
     assert.match(messages.at(-1).text, /Use the other base\.[\s\S]*middle of a step with bash/);
   });

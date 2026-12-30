@@ -35,6 +35,8 @@ export type Up =
   | { state: SessionState }
   /** A run has ended. */
   | { done: { text: string; hasFailed: boolean } }
+  /** What an agent says between its steps. */
+  | { progress: string }
   /** What pi or a dialog says to something that April did. */
   | { event: string }
   /** Said word for word. */
@@ -58,8 +60,8 @@ export interface Status {
 export type Down =
   | { status: Status }
   | { stop: true }
-  /** What April made of it, and the user's own words. */
-  | { message: string; said: string }
+  /** What April made of it, and the user's own words. isNow: the agent is stopped for it. */
+  | { message: string; said: string; isNow?: boolean }
   /** One of pi, such as "/new", and the sentence that asked for it. */
   | { command: string; said: string }
   /** Both count only while that question is still open. */

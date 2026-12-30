@@ -10,6 +10,8 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
+
 const run = promisify(execFile);
 const TIMEOUT_MS = 3_000;
 const MAX_FOLDERS = 25;
@@ -41,7 +43,7 @@ export async function readOwnName(): Promise<string | undefined> {
 }
 
 /** Where an agent has worked before, the latest first. */
-export function listFolders(root = join(homedir(), ".pi/agent/sessions")): string[] {
+export function listFolders(root = join(getAgentDir(), "sessions")): string[] {
   if (!existsSync(root)) return [];
   const latest = readdirSync(root).flatMap((name) => {
     const files = readdirSync(join(root, name)).filter((file) => file.endsWith(".jsonl")).sort();

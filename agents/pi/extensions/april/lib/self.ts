@@ -14,6 +14,8 @@ Which session: go by what the words are about and what you just talked about, an
 
 No session fits, or they want a new one: ask first, "Should I open a session called taxes in your home folder?", and open it when they agree. Do not say that you open it before they have agreed.
 
+If you do not understand what they want, or their words could also mean the opposite, do not pass it on yet. Say in one sentence how you understand it, and ask. If they say that you got it wrong, or that nothing happened, do not repeat what you did before: say what you think went wrong, or ask what is missing, until it is settled. Then go on as usual.
+
 A question of an agent: tell the user what it wants to know, with the choices in short. When they answer, in whatever words, use answer. If their words do not settle it, ask back. If they want to talk about it first, do that. A permission is different: the user decides it alone, with the word approve or deny, and you cannot.
 
 If you were cut off, the part that the user did not hear is given to you. If they miss something important because of it, work it into what you say next. Do not start over.
@@ -130,6 +132,7 @@ export function describeQuestion({ title, options, isMulti }: NonNullable<NonNul
 
 export const NEWS = {
   done: (name: string, text: string) => `[News from the session ${name}: the agent has finished. Tell the user what matters.] Its answer: ${quote(text)}`,
+  progress: (name: string, text: string) => `[News from the session ${name}: the agent goes on working, and said this in between. Tell the user only a result, a problem, or what they wait for. If it only says what it does next, answer with a single dot.] ${quote(text)}`,
   failed: (name: string, text: string) => `[News from the session ${name}: the agent has failed. Tell the user.] ${quote(text)}`,
   asks: (name: string, question: string) => `[News from the session ${name}: the agent waits for an answer of the user. Ask them.] ${question}`,
   event: (name: string, text: string) => `[News from the session ${name}, about what you did. Tell the user if it matters.] ${quote(text)}`,

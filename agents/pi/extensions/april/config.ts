@@ -3,7 +3,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const FOLDER = process.env.APRIL_FOLDER ?? join(homedir(), ".pi/agent/april");
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
+
+// In the folder of this pi, so that one with another folder, as in a test, has another April.
+export const FOLDER = process.env.APRIL_FOLDER ?? join(getAgentDir(), "april");
 export const LISTENER = process.env.APRIL_LISTENER ?? join(homedir(), ".local/libexec/dotfiles-april");
 export const SPEAKER = process.env.APRIL_SPEAKER
   ? [process.env.APRIL_SPEAKER]

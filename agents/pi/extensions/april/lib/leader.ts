@@ -112,6 +112,7 @@ interface News {
   permission?: string;
   /** Without the model, while a session is local. */
   plain: string;
+  isProgress?: boolean;
 }
 
 function toPermission(member: string, { id, say = "" }: NonNullable<SessionState["prompt"]>): News {
@@ -131,6 +132,8 @@ export class Leader {
   private readonly folders: string[];
   /** What she said in the turn or the news before this one. */
   private lastSaid = "";
+  /** What she says in this one, with what code says for her. */
+  private saying = "";
 
   private turn: Turn | undefined;
   private settling: NodeJS.Timeout | undefined;
@@ -192,7 +195,10 @@ export class Leader {
           return describeNow(this.seen, this.outputs, this.terminals);
         },
         act: (call) => this.act(call),
-        say: (sentence) => this.speaker.say(toSpeakable(sentence)),
+        say: (sentence) => {
+          this.saying += ` ${sentence}`;
+          this.speaker.say(toSpeakable(sentence));
+        },
         remember: (messages) => {
           if (this.isClosed) return;
           this.conversation.messages = messages;
@@ -398,6 +404,7 @@ export class Leader {
       if (isMeant) {
         this.isForPermission = false;
         this.said = turn.heard;
+        this.saying = "";
         this.reached.clear();
         this.hinted.clear();
         this.answered.clear();
@@ -421,7 +428,7 @@ export class Leader {
     const silent = [...this.reached].filter((name) => this.sessions.size > 1 && !said.toLowerCase().includes(name.toLowerCase()));
     if (this.busy === stop && !error) {
       if (silent.length > 0) this.tell(`That went to ${silent.join(" and ")}.`);
-      else if (done.length > 0 && !said) this.tell("Done.");
+      else if (done.length > 0 && !this.saying) this.tell("Done.");
     }
     if (turn.cutQuestion && this.busy === stop && !said.includes("?")) this.askAgain(turn.cutQuestion);
     this.finish(stop, said);
@@ -451,6 +458,7 @@ export class Leader {
 
   /** What code says and not the model. She has to know it, or she contradicts herself. */
   private tell(text: string): void {
+    this.saying += ` ${text}`;
     this.speaker.say(text);
     this.remember(`(You said aloud: ${JSON.stringify(text)})`);
   }
@@ -467,8 +475,8 @@ export class Leader {
       return;
     }
     this.busy = undefined;
-    this.lastSaid = said;
-    if (said.includes("?")) this.window = "armed";
+    this.lastSaid = this.saying;
+    if (said.includes("?") || this.saying.includes("?")) this.window = "armed";
     if (!this.speaker.isBusy) this.onSilence();
   }
 
@@ -599,8 +607,14 @@ export class Leader {
     }
   }
 
-  private addNews(member: string, message: Extract<Up, { done: unknown } | { event: string }>): void {
+  private addNews(member: string, message: Extract<Up, { done: unknown } | { event: string } | { progress: string }>): void {
     const name = this.nameOf(member);
+    // Only the latest of what an agent said on its way is still worth a word.
+    if (!("event" in message)) this.news = this.news.filter((item) => item.member !== member || !item.isProgress);
+    if ("progress" in message) {
+      if (!this.isLocal) this.news.push({ member, content: NEWS.progress(name, message.progress), plain: "", isProgress: true });
+      return;
+    }
     if ("event" in message) {
       this.news.push({ member, content: NEWS.event(name, message.event), plain: message.event });
       return;
@@ -619,6 +633,7 @@ export class Leader {
     if (!item) return;
     const stop = new AbortController();
     this.busy = stop;
+    this.saying = "";
     this.showStatus();
     this.isForPermission = item.permission !== undefined;
     this.telling = item.prompt === undefined || item.permission ? undefined : item;
@@ -719,7 +734,10 @@ export class Leader {
     if (!findFolder(opening.folder)) return { text: `There is no folder ${opening.folder}. Ask which one they mean.`, isError: true };
     if (!opening.name) return { text: "It needs a name.", isError: true };
     if (!hasOffered(this.lastSaid, opening.name)) {
-      return { text: `Not opened yet. Ask the user now, with these names: should you open ${opening.name}, in which folder${opening.inside ? `, as a tab in ${opening.inside}` : ""}? If they agree, use this again.`, again: true };
+      const place = opening.folder.replace(/^~\/?$/, "your home folder").replace(/^.*\//, "");
+      const kind = opening.inside ? `a tab called ${opening.name} in ${opening.inside}` : `a session called ${opening.name}`;
+      if (!hasOffered(this.saying, opening.name)) this.tell(`Should I open ${kind}, in ${place}?`);
+      return { text: "Not opened yet: they have been asked, and have to agree first. Say nothing more now. If they agree, use this again with the same name." };
     }
     const message = opening.message && toPrompt(opening.message, this.said);
     return this.host.openSession({ ...opening, message }).then(
@@ -755,8 +773,7 @@ export class Leader {
           this.hinted.add(member);
           return { text: "Not sent: this agent waits for the answer to its question. If this is the answer, use answer. If it is something else, send it again.", isError: true };
         }
-        if (given.when === "now" && state.isBusy) this.host.down(member, { stop: true });
-        this.host.down(member, { message: text("message"), said });
+        this.host.down(member, { message: text("message"), said, ...(given.when === "now" ? { isNow: true } : {}) });
         if (!state.isBusy) return { text: "Passed on. It starts now." };
         if (given.when === "now") return { text: "Stopped, and passed on. It reads this now." };
         return { text: `Passed on. It reads this after its step${state.tool ? ` with ${state.tool.name}, which has run for ${secondsSince(state.tool.since)} s` : ""}.` };

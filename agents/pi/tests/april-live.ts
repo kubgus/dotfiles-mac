@@ -42,8 +42,13 @@ const SCENES: Scene[] = [
   { name: "a wrong session is put right", steps: [{ say: "April add a test for that" }, { say: "April no I meant in Ray jam" }], check: (sent) => sent.some(([to, down]) => to === "reyjam" && "message" in down && /test/i.test(down.message)) },
   { name: "status without an agent", steps: [{ say: "April what is everyone doing right now?" }], check: (sent, said) => sent.length === 0 && said.length > 20 },
   { name: "she does not invent plans", steps: [{ say: "April is the dotfiles one going to start the other agents?" }], check: (sent, said) => only(sent, "dotfiles-1", "message") || (sent.length === 0 && !/^(yes|no)\b/i.test(said)) },
-  { name: "interrupts what is unwanted", steps: [{ say: "April no no tell dotfiles to stop that, it should not touch the ear at all" }], check: (sent) => sent.some(([to, down]) => to === "dotfiles-1" && "stop" in down) },
-  { name: "a correction in a step", sessions: [receipts, { ...dotfiles, lastUser: "migrate the user table", lastAgent: "I run the migration on the production database now.", tool: { name: "bash", since: Date.now() - 20_000 } }], steps: [{ say: "April wait it should use the staging database not production" }], check: (sent) => sent.length === 2 && sent[0][0] === "dotfiles-1" && "stop" in sent[0][1] && /staging/i.test(message(sent)) },
+  { name: "interrupts what is unwanted", steps: [{ say: "April no no tell dotfiles to stop that, it should not touch the ear at all" }], check: (sent) => sent.some(([to, down]) => to === "dotfiles-1" && ("stop" in down || "isNow" in down)) },
+  // From a talk of the user with her on 2026-12-30, which went wrong and was then settled.
+  { name: "case: words that could mean the opposite", sessions: [{ ...receipts, isBusy: true, lastUser: "next", lastAgent: "The receipt is filed. The next scan is open on your phone. Say next once you have saved it." }, dotfiles], steps: [{ say: "April I am seeing next but I don't want to say it in the future just automatically start the skin I will enter that then you report then you start another scan got it" }], check: (sent, said) => (sent.length === 0 && said.includes("?")) || (sent.every(([to]) => to === "receipts") && /automatic|by itself|on its own|right away|without/i.test(message(sent)) && !/do not (open|start)|wait for (the|their) "?next/i.test(message(sent))) },
+  { name: "case: it is not reporting", sessions: [{ ...receipts, isBusy: true, tool: { name: "bash", since: Date.now() - 90_000 }, lastUser: "go on with the scans", lastAgent: "The Tesco receipt is filed." }, dotfiles], steps: [{ say: "April ask receipts what the last three scans were" }, { say: "April you didn't do anything, it's still in the middle of a tool call" }], check: (sent, said) => said.includes("?") || sent.some(([to, down]) => to === "receipts" && ("stop" in down || "isNow" in down)) },
+  { name: "case: progress worth a word", sessions: [{ ...receipts, isBusy: true }, dotfiles], steps: [{ news: "receipts", text: "PROGRESS The Pepco receipt for 13.50 euros is filed. The next scan is open on your phone." }], check: (sent, said) => sent.length === 0 && /pepco/i.test(said) },
+  { name: "case: progress worth none", sessions: [{ ...receipts, isBusy: true }, dotfiles], steps: [{ news: "receipts", text: "PROGRESS Let me look at the file first." }], check: (sent, said) => sent.length === 0 && said === "" },
+  { name: "a correction in a step", sessions: [receipts, { ...dotfiles, lastUser: "migrate the user table", lastAgent: "I run the migration on the production database now.", tool: { name: "bash", since: Date.now() - 20_000 } }], steps: [{ say: "April wait it should use the staging database not production" }], check: (sent) => only(sent, "dotfiles-1", "isNow") && /staging/i.test(message(sent)) },
   { name: "an addition in a step", sessions: [receipts, { ...dotfiles, tool: { name: "bash", since: Date.now() - 20_000 } }], steps: [{ say: "April when it is done with that it can also update the readme" }], check: (sent) => only(sent, "dotfiles-1", "message") },
   { name: "an addition does not interrupt", steps: [{ say: "April tell the dotfiles agent to also update the readme" }], check: (sent) => only(sent, "dotfiles-1", "message") },
   { name: "opus", steps: [{ say: "April switch the dotfiles session to Opus" }], check: (sent) => only(sent, "dotfiles-1", "command") && /claude-opus-5-6/.test(JSON.stringify(sent)) },
@@ -136,7 +141,8 @@ async function play(ctx: ExtensionContext, { sessions = ALL, steps, check }: Sce
       ear.onPartial(step.reply);
       lines.push(`  > ${step.reply}`);
     } else if ("news" in step) {
-      leader.hearMember(step.news, { done: { text: step.text, hasFailed: false } });
+      const isProgress = step.text.startsWith("PROGRESS ");
+      leader.hearMember(step.news, isProgress ? { progress: step.text.slice(9) } : { done: { text: step.text, hasFailed: false } });
       lines.push(`  [${step.news} has finished]`);
     } else {
       const state = sessions.find(({ name }) => name === step.asks) as SessionState;

@@ -163,6 +163,11 @@ export default function (pi: ExtensionAPI) {
     const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
     if (hasFailed) reply = message.errorMessage ?? "an error";
     else reply = message.stopReason === "aborted" ? undefined : text || reply;
+    if (message.stopReason === "toolUse" && text.trim()) member?.noteProgress(text);
+  });
+  pi.on("turn_end", (event) => {
+    const message = event.outcome === "completed" ? member?.takeForTurn() : undefined;
+    return message && { entries: [...event.entries, { type: "custom_message" as const, ...message }], continue: true };
   });
   pi.on("agent_settled", () => member?.noteEnd(reply, hasFailed));
   pi.on("tool_execution_start", ({ toolCallId, toolName }) => member?.noteTool(toolCallId, toolName));
