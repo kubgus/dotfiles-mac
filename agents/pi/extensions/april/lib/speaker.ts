@@ -31,6 +31,7 @@ export class Speaker {
   private waiting: { path: string; resolve(path: string): void; reject(error: Error): void }[] = [];
   private lines: Line[] = [];
   private count = 0;
+  private isDisposed = false;
   isBusy = false;
   /** The sentence that plays now. */
   current = "";
@@ -43,6 +44,7 @@ export class Speaker {
   }
 
   say(text: string): void {
+    if (this.isDisposed) return;
     this.lines.push(...splitSentences(text).map((sentence) => ({ text: sentence, wav: this.synthesize(sentence) })));
     if (this.isBusy || this.lines.length === 0) return;
     this.isBusy = true;
@@ -68,6 +70,7 @@ export class Speaker {
   }
 
   dispose(): void {
+    this.isDisposed = true;
     this.stop();
     this.synth?.kill();
     rmSync(this.folder, { recursive: true, force: true });
@@ -87,12 +90,13 @@ export class Speaker {
         rmSync(path, { force: true });
       } catch (error) {
         this.lines = [];
-        this.events.onError((error as Error).message);
+        // What was on its way when she was turned off fails, and that is no news.
+        if (!this.isDisposed) this.events.onError((error as Error).message);
       }
     }
     this.current = "";
     this.isBusy = false;
-    this.events.onIdle();
+    if (!this.isDisposed) this.events.onIdle();
   }
 
   private start(): ChildProcess {
@@ -101,6 +105,8 @@ export class Speaker {
     let errors = "";
     synth.stderr.on("data", (chunk) => (errors = (errors + chunk).slice(-500)));
     createInterface({ input: synth.stdout }).on("line", (line) => {
+      // A library can print something of its own.
+      if (!line.startsWith("{")) return;
       const { error } = JSON.parse(line) as { error?: string };
       const job = this.waiting.shift();
       if (error) job?.reject(new Error(error));

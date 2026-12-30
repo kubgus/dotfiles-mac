@@ -14,6 +14,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { watchPrompts } from "../shared/open-prompts.ts";
 import { FOLDER, WORDS } from "./config.ts";
 import { listCommands } from "./lib/commands.ts";
+import { Guard } from "./lib/guard.ts";
 import { Leader } from "./lib/leader.ts";
 import { learn, readLexicon } from "./lib/lexicon.ts";
 import { Link } from "./lib/link.ts";
@@ -37,6 +38,7 @@ export default function (pi: ExtensionAPI) {
   let link: Link<Up, Down> | undefined;
   let leader: Leader | undefined;
   let member: Member | undefined;
+  let guard: Guard | undefined;
   let unquiet = () => {};
   /** Of the last message of the model. */
   let reply: string | undefined;
@@ -46,9 +48,11 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_start", (_event, ctx) => {
     if (ctx.mode !== "tui") return;
     const id = randomUUID();
+    const safe = new Guard((error) => warn(error.message));
+    guard = safe;
     const warn = (message: string) => ctx.ui.notify(`April: ${message}`, "error");
     const showStatus = (text: string | undefined) => ctx.ui.setStatus("april", text);
-    const own = new Member(pi, ctx, (message) => link?.up(message));
+    const own = new Member(pi, ctx, safe, (message) => link?.up(message));
     const listWords = () => [
       ...WORDS,
       ...readLexicon(),
@@ -57,9 +61,10 @@ export default function (pi: ExtensionAPI) {
     ];
     member = own;
     link = new Link<Up, Down>(FOLDER, id, {
-      onJoin: (isLeader, isAgain) => {
+      onJoin: safe.wrap((isLeader: boolean, isAgain: boolean) => {
         if (isLeader) {
           const host = {
+            guard: safe,
             down: (to: string, message: Down) => link?.down(to, message),
             stream: (context: Context, signal: AbortSignal) => streamFast(ctx, context, signal),
             ask: (system: string, content: string, signal: AbortSignal) => askFast(ctx, system, content, signal),
@@ -85,29 +90,30 @@ export default function (pi: ExtensionAPI) {
         unquiet();
         unquiet = quietTerminal();
         own.publish();
-      },
-      onOff: () => {
+      }),
+      onOff: safe.wrap(() => {
         leader?.close();
         // After it, because what she still thinks about would be saved again.
         if (leader) forgetConversation();
         leader = undefined;
         unquiet();
         showStatus(undefined);
-      },
-      onDown: (message) => {
-        if ("status" in message) showStatus(renderStatus(message.status, ctx.ui.theme));
-        else void own.hear(message);
-      },
-      onUp: (from, message) => leader?.hearMember(from, message),
-      onError: warn,
+      }),
+      onDown: safe.wrap((message: Down) => {
+        if (!("status" in message)) return own.hear(message);
+        showStatus(renderStatus(message.status, ctx.ui.theme));
+      }),
+      onUp: safe.wrap((from: string, message: Up | undefined) => leader?.hearMember(from, message)),
+      onError: safe.wrap(warn),
     });
-    watchPrompts(() => own.publish());
+    watchPrompts(safe.wrap(() => own.publish()));
     if (kept[WAS_ON]) void link.turnOn(true);
     kept[WAS_ON] = false;
   });
 
   pi.on("session_shutdown", ({ reason }) => {
     kept[WAS_ON] = isOn() && reason !== "quit";
+    guard?.end();
     watchPrompts(undefined);
     unquiet();
     const isLast = reason === "quit" && link?.isAlone === true;

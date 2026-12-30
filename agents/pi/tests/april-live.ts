@@ -4,6 +4,7 @@
 // A check is on what she did, and only loosely on what she said. One miss in a run can be chance.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
+import { Guard } from "../extensions/april/lib/guard.ts";
 import { type Host, Leader } from "../extensions/april/lib/leader.ts";
 import { askFast, streamFast } from "../extensions/april/lib/model.ts";
 import type { Down, SessionState } from "../extensions/april/lib/types.ts";
@@ -70,6 +71,7 @@ async function play(ctx: ExtensionContext, { sessions = ALL, steps, check }: Sce
   let voice!: { onIdle(): void };
   let spoken = 0;
   const host: Host = {
+    guard: new Guard((error) => void lines.push(`  ! ${error.message}`)),
     down: (to, down) => void sent.push([to, down]),
     stream: (context, signal) => streamFast(ctx, context, signal),
     ask: (system, content, signal) => askFast(ctx, system, content, signal),

@@ -25,6 +25,8 @@ Object.assign(process.env, {
     { on: "chose", say: "Work took blue." },
     { on: "fresh start", say: "Work starts again.", call: ["command", { session: "work", command: "/new" }] },
     { on: "what did I ask", say: "To count files." },
+    { on: "tell me slowly", say: "Slowly I begin." },
+    { on: "still there", say: "Still here." },
   ]),
 });
 const { KEY, missing, startPi } = await import("./tui/pi.mjs");
@@ -91,6 +93,21 @@ test("April across two sessions", { skip: missing }, async (t) => {
     hear("April what did I ask first");
     await spoken("To count files.");
     assert.match(read("thoughts").trim().split("\n").at(-1), /how many are there/);
+  });
+
+  await t.test("a reload while she is about to speak ends neither pi nor her", async () => {
+    const starts = () => read("ears").match(/start/g).length;
+    for (const pi of [a, b]) {
+      const before = starts();
+      hear("April tell me slowly");
+      await sleep(3_500);
+      await type(pi, "/reload");
+      await sleep(2_500);
+      assert.equal(pi.isAlive(), true, "pi has ended");
+      if (starts() === before) continue;
+      hear("April are you still there");
+      await spoken("Still here.");
+    }
   });
 
   await t.test("off in one is off in both, and the conversation is gone", async () => {

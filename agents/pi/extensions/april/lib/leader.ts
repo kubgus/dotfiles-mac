@@ -14,6 +14,7 @@ import type { AssistantMessageEvent, Context, ToolCall } from "@earendil-works/p
 
 import { DONE_MS, ECHO_MS, EXPECT_MS, FAST_TIMEOUT_MS, LOCALES, MORE_MS, SETTLE_MS } from "../config.ts";
 import { findFault } from "./dialog.ts";
+import type { Guard } from "./guard.ts";
 import { END_PROMPT, GATE_PROMPT, parseVerdict, type Verdict } from "./gate.ts";
 import { Listener, type ListenerEvents, type ListenerOptions, type Microphone } from "./listener.ts";
 import type { Conversation } from "./memory.ts";
@@ -26,6 +27,7 @@ import type { Answer, Down, Output, SessionState, Status, Up } from "./types.ts"
 import { matchOptions, normalizeWords } from "./words.ts";
 
 export interface Host {
+  guard: Guard;
   down(member: string, message: Down): void;
   stream(context: Context, signal: AbortSignal): AsyncIterable<AssistantMessageEvent>;
   ask(systemPrompt: string, content: string, signal: AbortSignal): Promise<string>;
@@ -175,7 +177,11 @@ export class Leader {
       this.sentence = sentence;
       this.showStatus();
     };
-    this.speaker = parts.speak({ onSay, onIdle: () => this.onSilence(), onError: (message) => host.warn(message) });
+    this.speaker = parts.speak({
+      onSay: host.guard.wrap(onSay),
+      onIdle: host.guard.wrap(() => this.onSilence()),
+      onError: host.guard.wrap((message: string) => host.warn(message)),
+    });
     this.mind = new Mind(
       {
         stream: (context, signal) => host.stream(context, signal),
@@ -233,26 +239,31 @@ export class Leader {
     this.goOn();
   }
 
+  private after(ms: number, act: () => void): NodeJS.Timeout {
+    return setTimeout(this.host.guard.wrap(act), ms);
+  }
+
   // --- the ear ---
 
   private listen(): ReturnType<Parts["listen"]> {
     this.isStarting = true;
     this.showStatus();
+    const { guard } = this.host;
     const { language, microphone } = this.conversation;
     return this.parts.listen({ locale: LOCALES[language], words: this.host.listWords(), microphone }, {
-      onReady: () => {
+      onReady: guard.wrap(() => {
         this.isStarting = false;
         this.showStatus();
-      },
-      onStatus: (text) => this.host.show({ mode: "starting", text }),
-      onWake: () => this.onWake(),
-      onPartial: (text) => this.onWords(text, false),
-      onUtterance: (text) => this.onWords(text, true),
-      onError: (message) => {
+      }),
+      onStatus: guard.wrap((text: string) => this.host.show({ mode: "starting", text })),
+      onWake: guard.wrap(() => this.onWake()),
+      onPartial: guard.wrap((text: string) => this.onWords(text, false)),
+      onUtterance: guard.wrap((text: string) => this.onWords(text, true)),
+      onError: guard.wrap((message: string) => {
         this.host.warn(message);
         if (microphone === "mac") this.goDeaf();
         else this.useMicrophone("mac", "I cannot reach your headphones, so I am on the Mac's microphone.");
-      },
+      }),
     });
   }
 
@@ -341,7 +352,7 @@ export class Leader {
     this.showStatus();
     clearTimeout(this.settling);
     if (isOver) this.consider(turn);
-    else this.settling = setTimeout(() => this.consider(turn), SETTLE_MS);
+    else this.settling = this.after(SETTLE_MS, () => this.consider(turn));
   }
 
   // --- a turn ---
@@ -360,7 +371,7 @@ export class Leader {
     this.showStatus();
     const fixed = this.findCommand(turn);
     const task = fixed ? this.followFixed(turn, fixed) : this.isLocal ? this.passOn(turn) : this.think(turn, stop);
-    task.catch((error: Error) => this.host.warn(error.message));
+    this.host.guard.run(() => task);
   }
 
   private findCommand(turn: Turn): Fixed | undefined {
@@ -486,7 +497,7 @@ export class Leader {
     this.isSkipping = true;
     this.listener.send("flush");
     clearTimeout(this.skipping);
-    this.skipping = setTimeout(() => this.stopSkipping(), SKIP_MS);
+    this.skipping = this.after(SKIP_MS, () => this.stopSkipping());
   }
 
   private stopSkipping(): void {
@@ -623,7 +634,7 @@ export class Leader {
       this.finish(stop, item.prompt === undefined ? "" : "?");
       return;
     }
-    void this.report(item, stop);
+    this.host.guard.run(() => this.report(item, stop));
   }
 
   private async report(item: News, stop: AbortController): Promise<void> {
@@ -811,17 +822,17 @@ export class Leader {
       return;
     }
     clearTimeout(this.closing);
-    this.closing = setTimeout(() => {
+    this.closing = this.after(ECHO_MS, () => {
       // Her next silence comes back here.
       if (this.speaker.isBusy) return;
       this.window = "open";
       this.listener.send("open");
       this.showStatus();
-      this.closing = setTimeout(() => {
+      this.closing = this.after(EXPECT_MS, () => {
         this.shut();
         this.goOn();
-      }, EXPECT_MS);
-    }, ECHO_MS);
+      });
+    });
   }
 
   private runLater(): void {

@@ -7,6 +7,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 
 import { findPrompt, type OpenPrompt } from "../../shared/open-prompts.ts";
 import { LOCAL_PROVIDER } from "../config.ts";
+import type { Guard } from "./guard.ts";
 import { runCommand } from "./commands.ts";
 import { decidePermission, describePrompt } from "./dialog.ts";
 import { readOwnName } from "./rex.ts";
@@ -37,6 +38,7 @@ export class Member {
   private readonly pi: ExtensionAPI;
   private readonly ctx: ExtensionContext;
   private readonly up: (message: Up) => void;
+  private readonly guard: Guard;
   private outbox: string[] = [];
   private usedAt = Date.now();
   private lastUser: string | undefined;
@@ -49,7 +51,8 @@ export class Member {
   private promptId = 0;
   private shown: { prompt: OpenPrompt; text: string } | undefined;
 
-  constructor(pi: ExtensionAPI, ctx: ExtensionContext, up: (message: Up) => void) {
+  constructor(pi: ExtensionAPI, ctx: ExtensionContext, guard: Guard, up: (message: Up) => void) {
+    this.guard = guard;
     this.pi = pi;
     this.ctx = ctx;
     this.up = up;
@@ -90,10 +93,11 @@ export class Member {
       this.isCompacting = true;
       return;
     }
-    setTimeout(() => {
+    const release = () => {
       this.isCompacting = false;
       this.deliver();
-    }, 0);
+    };
+    setTimeout(this.guard.wrap(release), 0);
   }
 
   async hear(message: Exclude<Down, { status: unknown }>): Promise<void> {
@@ -134,11 +138,12 @@ export class Member {
   }
 
   private lookForName(): void {
-    void readOwnName().then((name) => {
+    const keep = (name: string | undefined) => {
       if (name === this.terminalName) return;
       this.terminalName = name;
       this.publish();
-    });
+    };
+    void readOwnName().then(this.guard.wrap(keep));
   }
 
   private describe(): SessionState {

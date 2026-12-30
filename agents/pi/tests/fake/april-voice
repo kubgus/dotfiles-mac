@@ -5,6 +5,11 @@ import { createInterface } from "node:readline";
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   const { text, path } = JSON.parse(line);
-  writeFileSync(path, text);
-  console.log(JSON.stringify({ path }));
+  const answer = () => {
+    writeFileSync(path, text);
+    console.log(JSON.stringify({ path }));
+  };
+  // Time for a test to do something before she speaks.
+  if (text.startsWith("Slowly")) setTimeout(answer, 5_000);
+  else answer();
 });

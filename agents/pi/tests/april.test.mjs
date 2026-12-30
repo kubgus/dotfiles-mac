@@ -14,6 +14,7 @@ const { parseVerdict } = await load("april/lib/gate.ts");
 const { findFastModel } = await load("april/lib/model.ts");
 const { trim } = await load("april/lib/mind.ts");
 const { silenceReports } = await load("april/lib/quiet-terminal.ts");
+const { Guard } = await load("april/lib/guard.ts");
 const { renderStatus } = await load("april/lib/status.ts");
 const { runCommand } = await load("april/lib/commands.ts");
 const { Leader } = await load("april/lib/leader.ts");
@@ -215,6 +216,7 @@ function wake(t, sessions, script = [], { verdict = "TO DONE", saved } = {}) {
     if (command === "flush") ear.onUtterance("the whole sentence");
   };
   const host = {
+    guard: new Guard((error) => log.push(["warn", error.message])),
     down: (to, message) => log.push([to, message]),
     stream,
     ask: async (_system, _content, signal) => {
@@ -638,6 +640,30 @@ test("the line is never idle between the user's words and the end of hers", asyn
   april.leader.hearMember("api", { state: session("api") });
   assert.deepEqual([...new Set(april.shown.map(({ mode }) => mode))], ["thinking", "speaking"]);
   assert.equal(april.shown.at(-1).text, "First.", "and it keeps her words when something else changes");
+});
+
+test("a failure of April is told, and never leaves her", async () => {
+  const told = [];
+  const guard = new Guard((error) => told.push(error.message));
+  guard.run(() => {
+    throw new Error("now");
+  });
+  guard.wrap(async () => Promise.reject(new Error("later")))();
+  await sleep(10);
+  assert.deepEqual(told, ["now", "later"]);
+  guard.run(async () => {
+    await sleep(5);
+    throw new Error("after the end");
+  });
+  guard.end();
+  guard.run(() => assert.fail("nothing runs after the end"));
+  await sleep(20);
+  assert.equal(told.length, 2);
+  const stale = new Guard(() => {
+    throw new Error("stale ctx");
+  });
+  stale.run(() => Promise.reject(new Error("x")));
+  await sleep(10);
 });
 
 test("her name with an ending does not wake her either", async (t) => {

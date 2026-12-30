@@ -172,7 +172,7 @@ export class Link<Up, Down> {
       // The others have to be here to hear it, or one of them would lead next.
       if (this.server) await sleep(GATHER_MS);
       this.turnOff();
-    });
+    }).catch((error: Error) => this.events.onError(error.message));
     return this.joining;
   }
 

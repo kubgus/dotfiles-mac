@@ -98,7 +98,10 @@ export async function startPi(answers, { clockMs, args = [], say = "go" } = {}) 
 
   const screen = () => (existsSync(join(dir, "screen")) ? readFileSync(join(dir, "screen"), "utf8") : "");
   const calls = () => readCalls(dir);
+  let isAlive = true;
+  void closed.then(() => (isAlive = false));
   const pi = {
+    isAlive: () => isAlive,
     dir,
     screen,
     calls,
