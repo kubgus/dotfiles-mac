@@ -1,4 +1,4 @@
-// Locks the keyboard and the trackpad for cleaning, under a black window. Holding the trackpad
+// Locks the keyboard and the trackpad for cleaning, under a dimmed window. Holding the trackpad
 // pressed for 5 seconds unlocks. This is the one program with Accessibility, so it is short: it
 // reads the type of an event and nothing else, stores nothing, and uses no network.
 //
@@ -71,6 +71,9 @@ addTap(at: .cgAnnotatedSessionEventTap, .tailAppendEventTap, .listenOnly) { _, t
     return Unmanaged.passUnretained(event)
 }
 
+// Below 1 the desktop shows through, to bystanders too. Near 0, clicks would pass through it.
+let backgroundOpacity = 0.85
+
 struct LockView: View {
     @State private var isHeld = false
 
@@ -101,7 +104,7 @@ struct LockView: View {
         }
         .font(.system(size: 15, weight: .medium).monospacedDigit())
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black)
+        .background(.black.opacity(backgroundOpacity))
         .environment(\.colorScheme, .dark)
         .onLongPressGesture(minimumDuration: 5) {
             exit(0)
@@ -117,6 +120,8 @@ let windows = NSScreen.screens.map { screen in
     let window = NSWindow(
         contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
     window.contentView = NSHostingView(rootView: LockView())
+    window.isOpaque = false
+    window.backgroundColor = .clear
     window.level = .screenSaver
     window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     window.orderFrontRegardless()
