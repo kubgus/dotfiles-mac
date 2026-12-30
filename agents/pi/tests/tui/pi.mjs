@@ -102,6 +102,8 @@ export async function startPi(answers, { clockMs, args = [], say = "go" } = {}) 
     dir,
     screen,
     calls,
+    /** Resolves when pi has ended. */
+    closed,
     ran: () => readLines(join(dir, "ran.jsonl")),
     type: (keys) => bridge.stdin.write(keys),
     /** Waits until the dialog takes keys. */
