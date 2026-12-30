@@ -1,4 +1,4 @@
-// The ear: one run of dotfiles-april, see agents/pi/april/listen.swift. It gives only words that
+// The ear: one run of dotfiles-april, see agents/pi/april/main.swift. It gives only words that
 // are for April.
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";

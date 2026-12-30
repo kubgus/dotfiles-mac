@@ -12,12 +12,14 @@ import { Listener, type ListenerEvents, type ListenerOptions, type Microphone } 
 import { findFixed, type Fixed, isCalled, stripName, toSpeakable } from "./phrases.ts";
 import type { Decision } from "./router.ts";
 import { Speaker, type SpeakerEvents } from "./speaker.ts";
-import type { Down, SessionState, Up } from "./types.ts";
+import type { Down, Output, SessionState, Up } from "./types.ts";
 import { normalizeWords } from "./words.ts";
 
 export interface Host {
   down(member: string, message: Down): void;
-  decide(words: string, sessions: SessionState[], last: number, signal: AbortSignal): Promise<Decision>;
+  decide(words: string, sessions: SessionState[], last: number, outputs: Output[], signal: AbortSignal): Promise<Decision>;
+  listOutputs(): Promise<Output[]>;
+  useOutput(name: string): Promise<void>;
   listWords(): string[];
   turnOff(): void;
   showStatus(text: string): void;
@@ -84,6 +86,8 @@ export class Leader {
   private expecting: NodeJS.Timeout | undefined;
   private isMuted = false;
   private notes: string[] = [];
+  /** What can play sound, asked anew at each wake: headphones come and go. */
+  private outputs: Promise<Output[]> = Promise.resolve([]);
 
   constructor(host: Host, parts: Parts = REAL) {
     this.host = host;
@@ -156,6 +160,7 @@ export class Leader {
     }
     this.begin(true);
     this.speaker.chime();
+    this.outputs = this.host.listOutputs().catch(() => []);
   }
 
   private begin(isNamed: boolean): Turn {
@@ -261,7 +266,7 @@ export class Leader {
     const plain: Decision = { route: hasEcho || isCalled(heard) ? "send" : "ignore", session: last, say: "" };
     if (states.some(({ isLocal }) => isLocal)) return plain;
     try {
-      const decision = await this.host.decide(hasEcho ? `April, ${text}` : heard, states, last, signal);
+      const decision = await this.host.decide(hasEcho ? `April, ${text}` : heard, states, last, await this.outputs, signal);
       return signal.aborted ? undefined : decision;
     } catch {
       // Too slow or not reachable: the main agent can still make sense of it.
@@ -269,10 +274,28 @@ export class Leader {
     }
   }
 
-  private act({ route, session, say }: Decision, words: string): void {
+  private async moveSound(output: string | undefined): Promise<void> {
+    if (!output) {
+      const names = (await this.outputs).map(({ name }) => name).join(", ");
+      this.say(`I cannot find that one. There is: ${names}. Which one?`);
+      this.expect();
+      return;
+    }
+    // Said there, so that the user hears that it worked.
+    await this.host.useOutput(output).then(
+      () => this.say(`The sound is on ${output} now.`),
+      () => this.say(`I could not switch to ${output}.`),
+    );
+  }
+
+  private act({ route, session, say, output }: Decision, words: string): void {
     const member = [...this.sessions.keys()][session];
     if (route === "headphones" || route === "mac") {
       this.useMicrophone(route);
+      return;
+    }
+    if (route === "output") {
+      void this.moveSound(output);
       return;
     }
     if (!member) return;

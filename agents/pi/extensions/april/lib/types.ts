@@ -15,6 +15,12 @@ export interface SessionState {
   prompt?: { id: number; say: string; isPermission: boolean };
 }
 
+/** Something that plays sound. The kind says how it is connected. */
+export interface Output {
+  name: string;
+  kind: string;
+}
+
 export type Up = { state: SessionState } | { say: string };
 
 export type Down =

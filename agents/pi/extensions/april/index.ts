@@ -1,7 +1,7 @@
 // April, the voice of pi. "start april" or /april turns her on in all sessions, and "stop april" or
 // /april off again. Then she listens all the time: "April, ..." gives her a task, a question or an answer, and interrupts her or the agent.
 //
-// What she hears stays in the ear (agents/pi/april/listen.swift) unless her name is in it, and
+// What she hears stays in the ear (agents/pi/april/main.swift) unless her name is in it, and
 // speech is recognized and made on this Mac. A sentence with her name goes to the fast model, but
 // not while a session runs a local one: see lib/router.ts. One session leads: see lib/link.ts.
 import { randomUUID } from "node:crypto";
@@ -13,6 +13,7 @@ import { FOLDER, WORDS } from "./config.ts";
 import { Leader } from "./lib/leader.ts";
 import { Link } from "./lib/link.ts";
 import { Member } from "./lib/member.ts";
+import { listOutputs, useOutput } from "./lib/outputs.ts";
 import { SayLines, summarize } from "./lib/phrases.ts";
 import { quietTerminal } from "./lib/quiet-terminal.ts";
 import { decide } from "./lib/router.ts";
@@ -72,7 +73,9 @@ export default function (pi: ExtensionAPI) {
         if (isLeader) {
           leader = new Leader({
             down: (to, message) => link?.down(to, message),
-            decide: (words, sessions, last, signal) => decide(ctx, words, sessions, last, signal),
+            decide: (...given) => decide(ctx, ...given),
+            listOutputs,
+            useOutput,
             listWords,
             turnOff: () => link?.turnOff(),
             showStatus,

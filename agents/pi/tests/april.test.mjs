@@ -196,12 +196,19 @@ function wake(t, sessions, decisions = {}) {
       return { session: 0, say: "", ...decision };
     },
     listWords: () => [],
+    listOutputs: async () => [{ name: "MacBook Air Speakers", kind: "built into the Mac" }, { name: "AirPods", kind: "Bluetooth" }],
+    useOutput: async (name) => log.push(["output", name]),
     turnOff: () => log.push(["off"]),
     showStatus() {},
     warn() {},
   };
+  // The ear answers a flush with the whole sentence.
+  const send = (command) => {
+    log.push([command]);
+    if (command === "flush") ear.onUtterance("the whole sentence");
+  };
   const parts = {
-    listen: ({ microphone }, events) => (microphones.push(microphone), (ear = events), { send: (command) => log.push([command]), close() {} }),
+    listen: ({ microphone }, events) => (microphones.push(microphone), (ear = events), { send, close() {} }),
     speak: (events) => ((voice = events), speaker),
   };
   const leader = new Leader(host, parts);
@@ -303,11 +310,25 @@ test("she starts on the Mac's microphone, and uses the headphones only on reques
   await settle();
   hear("April, use the Mac microphone");
   await settle();
-  hear("April, use my headphones.");
+  hear("April, listen through my headphones.");
   await settle();
   ear().onError("the microphone was disconnected");
   assert.deepEqual(microphones, ["mac", "headphones", "mac", "headphones", "mac"]);
   assert.match(log.at(-1)[1], /cannot reach your headphones/);
+});
+
+test("the sound moves to an output that is there, and else she asks", async (t) => {
+  const { log, hear } = wake(t, [session("web")], {
+    "April, use my headphones": { route: "output", output: "AirPods" },
+    "April, use the kitchen": { route: "output" },
+  });
+  hear("April, use my headphones");
+  await settle();
+  assert.deepEqual(log.slice(1), [["output", "AirPods"], ["say", "The sound is on AirPods now."]]);
+  hear("April, use the kitchen");
+  await settle();
+  assert.match(log.findLast(([kind]) => kind === "say")[1], /There is: MacBook Air Speakers, AirPods/);
+  assert.equal(parseDecision("OUTPUT Toaster | ok", [session("web")], 0, [{ name: "AirPods", kind: "Bluetooth" }]).output, undefined);
 });
 
 const question = { id: 7, say: "Which? 1: a. 2: b.", isPermission: false };

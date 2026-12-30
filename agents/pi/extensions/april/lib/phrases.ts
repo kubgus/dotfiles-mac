@@ -11,8 +11,8 @@ const FIXED: Record<Fixed, string[]> = {
   off: ["turn off", "go to sleep", "stop listening", "vypni sa"],
   approve: ["approve", "approve it", "approved", "yes approve"],
   deny: ["deny", "deny it", "denied", "no deny"],
-  headphones: ["use my headphones", "use the headphones", "switch to my headphones", "listen through my headphones"],
-  mac: ["use the mac", "use the mac microphone", "use my mac", "switch back to the mac", "switch to the mac microphone"],
+  headphones: ["listen through my headphones", "listen on my headphones", "use the headphone microphone", "use my headphone microphone"],
+  mac: ["listen through the mac", "use the mac microphone", "switch to the mac microphone"],
   sk: ["speak slovak", "listen in slovak", "po slovensky"],
   en: ["speak english", "listen in english", "po anglicky"],
 };

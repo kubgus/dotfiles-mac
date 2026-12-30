@@ -5,15 +5,17 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { toLine } from "../../peers/lib/text.ts";
 import { FAST_MODELS, FAST_TIMEOUT_MS } from "../config.ts";
-import type { SessionState } from "./types.ts";
+import type { Output, SessionState } from "./types.ts";
 
-const ROUTES = ["ignore", "wait", "answer", "reply", "interrupt", "headphones", "mac", "send"] as const;
+const ROUTES = ["ignore", "wait", "answer", "reply", "interrupt", "headphones", "mac", "output", "send"] as const;
 
 export interface Decision {
   route: (typeof ROUTES)[number];
   /** Index in the list of sessions. */
   session: number;
   say: string;
+  /** For "output": one of the names it was given. */
+  output?: string;
 }
 
 /** picked: indexes of options. hasNote: the words say more than the options do. */
@@ -36,8 +38,9 @@ IGNORE - not said to you.
 WAIT - said to you, but the sentence is clearly not finished.
 INTERRUPT - the session is busy and the user rejects what it does right now: "no, not that one", "don't touch that", "leave it, we do it differently". It is stopped at once and then gets the words. An addition or a wish for later is no reason to stop.
 ANSWER - thanks, small talk, or a question that the list of sessions fully answers. Also to ask which session is meant, if you really cannot tell.
-HEADPHONES - you should listen through the microphone of the headphones from now on.
-MAC - you should listen through the microphone of the Mac again.
+HEADPHONES - you should listen through the microphone of the headphones from now on. Only if they speak of listening, the microphone or the input.
+MAC - you should listen through the microphone of the Mac again. Only then, too.
+OUTPUT - the sound should play somewhere else, for example "use my headphones" or "put it on the speakers". In place of the session, write the name of the audio output from the list, exactly. Headphones and earbuds are nearly always the Bluetooth one, whatever its name.
 SEND - everything else: tasks, questions, opinions, additions, another model or setting. The main agent can do all of that and knows what was talked about. If it is busy, it gets the words before its next step. When in doubt between SEND and ANSWER, use SEND.
 The session is a name from the list. The user means the last used one, unless the words are about the work or the name of another one: then take that.
 The sentence is what you say aloud, short and natural, in English even if the user speaks Slovak. For SEND and INTERRUPT at most six words, like "On it." or "Okay, stopping that." Never claim that work is done, never say that something is impossible. Empty for WAIT and IGNORE.`;
@@ -77,11 +80,12 @@ export function describeSessions(sessions: SessionState[], last: number): string
     .join("\n");
 }
 
-export function parseDecision(reply: string, sessions: SessionState[], last: number): Decision {
+export function parseDecision(reply: string, sessions: SessionState[], last: number, outputs: Output[] = []): Decision {
   const [target, say = ""] = reply.trim().split("\n")[0].split("|");
   const [, word = "", name = ""] = /^\W*([A-Z]+)\b\s*(.*)$/.exec(target.trim()) ?? [];
   const route = ROUTES.find((known) => known === word.toLowerCase());
   if (!route) throw new Error(`the fast model gave no route: ${reply.slice(0, 80)}`);
+  if (route === "output") return { route, session: last, say: say.trim(), output: outputs.find((known) => name.trim().startsWith(known.name))?.name };
   const session = listNames(sessions).findIndex((known) => known.toLowerCase() === name.trim().toLowerCase());
   return { route, session: session < 0 ? last : session, say: say.trim() };
 }
@@ -134,12 +138,13 @@ export async function decide(
   words: string,
   sessions: SessionState[],
   last: number,
+  outputs: Output[],
   signal: AbortSignal,
 ): Promise<Decision> {
   const hasQuestion = sessions.some(({ prompt }) => prompt);
   const system = hasQuestion ? ROUTER.replace("\nINTERRUPT", `${REPLY}\nINTERRUPT`) : ROUTER;
-  const reply = await ask(ctx, system, `Sessions:\n${describeSessions(sessions, last)}\n\nThe user said: ${words}`, signal);
-  return parseDecision(reply, sessions, last);
+  const reply = await ask(ctx, system, `Sessions:\n${describeSessions(sessions, last)}\n\nAudio outputs: ${outputs.map(({ name, kind }) => `${name} (${kind})`).join(", ") || "none"}\n\nThe user said: ${words}`, signal);
+  return parseDecision(reply, sessions, last, outputs);
 }
 
 export async function readAnswer(ctx: ExtensionContext, words: string, title: string, options: string[]): Promise<Reading> {
