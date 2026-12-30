@@ -1,0 +1,127 @@
+# Get/set bluetooth power and discoverable state
+brew "blueutil"
+# Incredibly fast JavaScript runtime, bundler, test runner, and package manager
+brew "bun"
+# Console-based Audio Visualizer for ALSA
+brew "cava"
+# Cloudflare Tunnel client (formerly Argo Tunnel)
+brew "cloudflared"
+# Cross-platform make
+brew "cmake"
+# Secure runtime for JavaScript and TypeScript
+brew "deno"
+# .NET Core
+brew "dotnet"
+# Play, record, convert, and stream select audio and video codecs
+brew "ffmpeg"
+# LLM inference in C/C++
+brew "llama.cpp"
+# Play, record, convert, and stream many audio and video codecs
+brew "ffmpeg-full"
+# Command-line fuzzy finder written in Go
+brew "fzf"
+# Open source programming language to build simple/reliable/efficient software
+brew "go"
+# Python generator for the console
+brew "lorem"
+# Feature-rich command-line audio/video downloader
+brew "yt-dlp", args: ["HEAD"]
+# Media player based on MPlayer and mplayer2
+brew "mpv"
+# Ambitious Vim-fork focused on extensibility and agility
+brew "neovim"
+# Small build system for use with gyp or CMake
+brew "ninja"
+# Port scanning utility for large networks
+brew "nmap"
+# Open-source, cross-platform JavaScript runtime environment
+brew "node"
+# Search tool like grep and The Silver Searcher
+brew "ripgrep"
+# AI coding agent, built for the terminal
+brew "opencode"
+# Swiss-army knife of markup format conversion
+brew "pandoc"
+# AI agent toolkit
+brew "pi-coding-agent"
+# Fast, disk space efficient package manager
+brew "pnpm"
+# Utility for encoding or decoding QR code
+brew "qrtool"
+# Rsync for cloud storage
+brew "rclone"
+# Static analysis and lint tool, for (ba)sh scripts
+brew "shellcheck"
+# Generate type safe Go from SQL
+brew "sqlc"
+# Simplified and community-driven man pages
+brew "tldr"
+# Program that allows you to count code, quickly
+brew "tokei"
+# Parser generator tool
+brew "tree-sitter-cli"
+# Cozy typing speed tester in terminal
+brew "typioca"
+# Extremely fast Python package installer and resolver, written in Rust
+brew "uv"
+# Simple terminal image viewer written in Rust
+brew "viu"
+# Multi-track audio editor and recorder
+cask "audacity"
+# Cross platform SQL editor and database management app
+cask "beekeeper-studio"
+# 3D creation suite
+cask "blender"
+# Terminal-based AI coding assistant
+cask "claude-code@latest"
+# Voice and text chat software
+cask "discord"
+# App to build and share containerised applications and microservices
+cask "docker-desktop"
+# Developer platform
+cask "dotnet-sdk"
+# Collaborative team software
+cask "figma"
+# Web browser
+cask "firefox@developer-edition"
+# Free and open-source image editor
+cask "gimp"
+# 2D and 3D game engine
+cask "godot"
+# Testing client for REST, GraphQL, and HTTP APIs
+cask "httpie-desktop"
+# Menu bar app for running local LLMs
+cask "llama-app"
+# Markdown previewer with bundled Quick Look extension
+cask "markdown-preview"
+# Sandbox construction video game
+cask "minecraft"
+# Interactive tool for analyzing MongoDB data
+cask "mongodb-compass"
+# VPN client
+cask "mullvad-vpn"
+# Reverse proxy, secure introspectable tunnels to localhost
+cask "ngrok"
+# Colour picker for colours onscreen
+cask "pika"
+# Imaging utility to install operating systems to a microSD card
+cask "raspberry-pi-imager"
+# Digital audio production application
+cask "reaper"
+# Video editor
+cask "shotcut"
+# Instant messaging application focusing on security
+cask "signal"
+# Command-line client for Steam
+cask "steamcmd"
+# Kart racing game
+cask "supertuxkart"
+# 3D printer and slicing GUI
+cask "ultimaker-cura"
+# Google Chromium, sans integration with Google
+cask "ungoogled-chromium"
+# Virtual machines UI using QEMU
+cask "utm"
+uv "legendary-gl"
+uv "mlx-speech"
+npm "@socketsecurity/cli"

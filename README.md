@@ -14,8 +14,9 @@ lives in `$HOME` links back to it, so an edit in the repo is live. Each scope ha
    Playwright MCP server expect that folder.
 3. Run `./_setup.py`. It links the core scopes and prints one `brew install` line for
    the packages they miss. Run that line and open a new shell.
-4. Add the optional scopes you want by name, such as `./_setup.py pi`. Each brings the
-   scopes it needs. `--all` takes every one.
+4. Run `./_setup.py macos` for the preferences, and `brew bundle --file=apps/Brewfile` for
+   the apps. Then add the optional scopes you want by name, such as `./_setup.py pi`. Each
+   brings the scopes it needs. `--all` takes every one.
 5. Run `./_setup.py check`. It changes nothing, and lists what is missing and the steps
    only you can do: logins, clones, model weights, app settings.
 6. Run `./_setup.py` once more. It starts the background jobs that waited for something
@@ -29,6 +30,8 @@ has.
 | Folder | What it is | Needs |
 |---|---|---|
 | `shell/` | zsh profile, settings of git and uv, general commands in `~/Bin` | - |
+| `apps/` * | the apps and command line tools of this Mac, as a Brewfile | - |
+| `macos/` * | macOS preferences and system shortcuts; run by name, never on its own | - |
 | `rex/` | the Rex terminal: keys, sessions, theme | - |
 | `agents/claude/` | Claude Code: what only it gets, and the links to what it shares | `shell` |
 | `nvim/` | Neovim | `claude` |

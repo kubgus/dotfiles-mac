@@ -1,0 +1,8 @@
+# After installing or removing something: brew bundle dump --force --file=apps/Brewfile
+# It lists what was asked for, not what came along as a dependency.
+optional = true
+manual = [
+    'brew bundle --file=apps/Brewfile',
+    'App Store: CleanMyMac, Dropover, Endel, GarageBand, Keynote, Numbers, Pages, Slack, uBlock Origin Lite, WhatsApp, Xcode',
+    'From their own sites: Annotate, Time Out',
+]
