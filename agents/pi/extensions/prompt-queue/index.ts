@@ -37,6 +37,10 @@ export default function (pi: ExtensionAPI) {
   const origin = new Origin();
   const notices = new Notices();
   let stop = () => {};
+  let noteInput = () => {};
+
+  // From an extension that takes input of the user in another way than by keys.
+  pi.events.on("user-input", () => noteInput());
 
   pi.on("tool_execution_start", (event) => origin.onStart(event));
   pi.on("tool_execution_end", (event) => origin.onEnd(event.toolCallId));
@@ -85,6 +89,7 @@ export default function (pi: ExtensionAPI) {
       },
       refresh: () => refresh(),
     });
+    noteInput = () => queue.noteInput();
     hookPrompts(ui, queue, { context, origin, late });
 
     // Mounted once: pi puts a widget that is set again behind the others.

@@ -27,6 +27,7 @@ import {
   truncateToWidth,
 } from "@earendil-works/pi-tui";
 
+import { offerPrompt } from "../../shared/open-prompts.ts";
 import { DECLINED_ANSWER, type QueueOptions } from "../../shared/queued-prompt.ts";
 import { TypingGuard } from "../../shared/typing-guard.ts";
 import {
@@ -151,6 +152,26 @@ export class QuestionForm implements Component, Focusable {
       "",
       ...this.border.render(width),
     ];
+  }
+
+  /** The question that waits, for an answer that does not come from keys: see shared/open-prompts.ts. */
+  read(): { title: string; options: string[]; isMulti: boolean } {
+    const { title, options, isMulti } = this.state;
+    return { title, options: options.map(toLine), isMulti };
+  }
+
+  answer(picked: number[], note?: string): boolean {
+    const { state } = this;
+    const isSkip = picked.length === 0 && note === undefined;
+    // What the user typed next to an option stays, as with keys.
+    if (isSkip || note !== undefined) state.note.setValue(note ?? "");
+    state.picked = new Set(picked);
+    if (state.isMulti && noteText(state)) state.picked.add(state.options.length);
+    // A single select takes its pick from the row, and a skip is the note with nothing in it.
+    state.row = picked[0] ?? state.options.length;
+    const isLast = this.index === this.states.length - 1;
+    this.submit(true);
+    return isLast;
   }
 
   private get state(): QuestionState {
@@ -363,10 +384,26 @@ export async function askInForm(
   const blocked = { kind: "question" as const, message: toLine(questions[0].question) };
   try {
     const answers = await ctx.ui.custom<Answer[] | undefined>(
-      (_tui, theme, _keybindings, done) => {
-        close = () => done(undefined);
+      (tui, theme, _keybindings, done) => {
+        let withdraw = () => {};
+        const finish = (answers: Answer[] | undefined) => {
+          withdraw();
+          done(answers);
+        };
+        close = () => finish(undefined);
         if (isCallOpen) signal?.addEventListener("abort", close, { once: true });
-        return new QuestionForm(questions, theme, done);
+        const form = new QuestionForm(questions, theme, finish);
+        withdraw = offerPrompt({
+          kind: "question",
+          read: () => form.read(),
+          answer: (picked, note) => {
+            const isLast = form.answer(picked, note);
+            tui.requestRender();
+            return isLast;
+          },
+          cancel: () => finish(undefined),
+        });
+        return form;
       },
       { blocked, queue } as { blocked: typeof blocked },
     );

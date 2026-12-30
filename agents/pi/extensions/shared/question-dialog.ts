@@ -11,6 +11,7 @@ import {
 import { type Component, type Focusable, Input, SelectList, truncateToWidth, type TUI, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 import { cleanText, toLine } from "../peers/lib/text.ts";
+import { type OpenPermission, offerPrompt } from "./open-prompts.ts";
 import { formatDenied, type QueueOptions } from "./queued-prompt.ts";
 import { TypingGuard } from "./typing-guard.ts";
 
@@ -158,6 +159,24 @@ class QuestionDialog implements Component, Focusable {
   }
 }
 
+/**
+ * Its yes is the preselected option, or the only one there is. With several, as in a dialog that a
+ * team member passes on, the first can allow far more than the request, so there is none.
+ */
+function toOpenPermission(question: Question, choose: (option: string) => void): OpenPermission {
+  const { title, detail, options, preselected, safeOption, reasonOption, allowsAlso } = question;
+  const others = options.filter((option) => option !== safeOption && option !== reasonOption);
+  const yes = preselected ?? (others.length === 1 ? others[0] : undefined);
+  const canApprove = safeOption !== undefined && yes !== undefined && yes !== safeOption && !allowsAlso?.(yes);
+  return {
+    kind: "permission",
+    title: toLine(title),
+    detail: toLine(detail),
+    ...(canApprove ? { approve: () => choose(yes) } : {}),
+    ...(safeOption !== undefined ? { deny: () => choose(safeOption) } : {}),
+  };
+}
+
 function toRequest({ tool, title, detail }: Question): string {
   return cleanText(`${tool ?? title}: ${detail}`);
 }
@@ -211,16 +230,22 @@ export async function askInDialog(
   try {
     const choice = await ui.custom<Choice | undefined>(
       (tui, theme, keybindings, done) => {
-        close = () => done({});
+        let withdraw = () => {};
+        const finish = (choice: Choice) => {
+          withdraw();
+          done(choice);
+        };
+        close = () => finish({});
         if (isCallOpen) signal?.addEventListener("abort", close, { once: true });
         const answer = (choice: Choice) => {
           question.onChoice?.(choice.option);
-          done(choice);
+          finish(choice);
         };
         dialog = new QuestionDialog(tui, theme, keybindings, question, answer);
         if (isLate) dialog.selectSafeOption();
         const settled = question.settled?.();
         if (settled) answer({ option: settled });
+        else withdraw = offerPrompt(toOpenPermission(question, (option) => answer({ option })));
         return dialog;
       },
       { blocked, queue } as { blocked: typeof blocked },
