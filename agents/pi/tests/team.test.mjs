@@ -127,7 +127,7 @@ test("the answer of a pi member survives what arrives while its run ends", async
   const { team, log } = makeTeam();
   await add(team, "Eva", "x NEWS", PI);
   await until(() => log.reports.length === 1, "the report");
-  assert.match(log.reports[0], /the answer$/);
+  assert.match(log.reports[0], /\n\nthe answer\n\n\[end /);
   assert.doesNotMatch(log.reports[0], /let me look|NOTHING/);
 });
 
