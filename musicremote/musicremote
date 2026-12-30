@@ -11,7 +11,8 @@ to the Home Screen to use it as an app. Ctrl-C stops it; nothing listens
 otherwise.
 
 Music is driven with osascript, so the first run asks on the Mac to let the
-terminal control Music, and the macOS firewall asks to accept incoming
+terminal control Music. macOS never asks again after a no, so then this opens
+the setting and waits for the switch. The macOS firewall asks to accept incoming
 connections. Until someone answers there, every request waits and times out.
 
 Play from a track keeps playing what follows only through a playlist: Music
@@ -76,6 +77,7 @@ from urllib.request import Request, urlopen
 
 PORT = 7380
 TIMEOUT = 5  # seconds; a pending consent prompt on the Mac blocks osascript
+CONSENT_TIMEOUT = 120  # seconds to answer the consent prompt at the start
 SLOW_TIMEOUT = 30  # a full library read, or a queue of QUEUE_LIMIT copies
 MAX_BODY = 8192
 QUEUE_LIMIT = 100  # tracks copied into the helper playlist, about 20 ms each
@@ -248,6 +250,9 @@ on run argv
 end run
 """
 
+NOT_AUTHORIZED = "(-1743)"  # how osascript ends when macOS refuses the terminal
+AUTOMATION_SETTINGS = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Automation"
+
 HELPER_FOLDER = "Tools"
 HELPER_PLAYLIST = "Music Remote"
 
@@ -273,6 +278,26 @@ def run_command(argv, timeout):
 
 def run_osascript(language, script, *args, timeout=TIMEOUT):
     return run_command(["osascript", "-l", language, "-e", script, *args], timeout)
+
+
+def can_control_music():
+    try:
+        run_osascript("AppleScript", 'tell application "Music" to get player state', timeout=CONSENT_TIMEOUT)
+    except UpstreamError as e:
+        if NOT_AUTHORIZED in str(e):
+            return False
+        raise
+    return True
+
+
+def wait_for_music():
+    if can_control_music():
+        return
+    print("macOS does not let this terminal control Music. In the settings that open now,")
+    print("turn on Music under the terminal's name. This goes on by itself; Ctrl-C stops it.")
+    subprocess.run(["open", AUTOMATION_SETTINGS], check=True)
+    while not can_control_music():
+        time.sleep(1)
 
 
 def xdg_dir(variable, default):
@@ -678,6 +703,11 @@ def main(args):
         usage()
         return 0 if args[0] in ("-h", "--help") else 2
     setup_log()
+    try:
+        wait_for_music()
+    except UpstreamError as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return 1
     Handler.token = load_token()
     try:
         server = Server(("::", PORT), Handler)
