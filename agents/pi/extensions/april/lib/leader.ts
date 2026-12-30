@@ -154,6 +154,8 @@ export class Leader {
   private later: Later[] = [];
   private isClosed = false;
   private isStarting = true;
+  /** What she says now. */
+  private sentence = "";
   /** The sessions as she has last seen them, because meanwhile one can leave or ask something else. */
   private seen: ReturnType<Leader["listSessions"]> = [];
   /** Where something went in this turn. */
@@ -169,7 +171,11 @@ export class Leader {
     this.host = host;
     this.parts = parts;
     this.conversation = saved ?? { messages: [], language: "en", microphone: "mac" };
-    this.speaker = parts.speak({ onSay: (text) => this.showStatus(text), onIdle: () => this.onSilence(), onError: (message) => host.warn(message) });
+    const onSay = (sentence: string) => {
+      this.sentence = sentence;
+      this.showStatus();
+    };
+    this.speaker = parts.speak({ onSay, onIdle: () => this.onSilence(), onError: (message) => host.warn(message) });
     this.mind = new Mind(
       {
         stream: (context, signal) => host.stream(context, signal),
@@ -375,9 +381,10 @@ export class Leader {
     const isReady = verdict.then(async ({ isForHer, isDone }) => {
       const isMeant = isForHer || !turn.isNamed;
       if (!(await this.hasFinished(turn, isDone ? DONE_MS : MORE_MS))) return false;
+      // First, or the line would look idle until she speaks.
+      if (isMeant) this.busy = stop;
       this.end(turn);
       if (isMeant) {
-        this.busy = stop;
         this.isForPermission = false;
         this.said = turn.heard;
         this.reached.clear();
@@ -773,18 +780,16 @@ export class Leader {
 
   // --- the voice ---
 
-  /** sentence: what she says now. */
-  private showStatus(sentence?: string): void {
-    if (this.isClosed) return;
-    this.host.show(this.describeStatus(sentence));
+  private showStatus(): void {
+    if (!this.isClosed) this.host.show(this.describeStatus());
   }
 
-  private describeStatus(sentence?: string): Status {
+  private describeStatus(): Status {
     if (this.isStarting) return { mode: "starting" };
     if (this.turn) return { mode: this.isDeciding(this.turn) ? "thinking" : "listening", text: this.turn.text };
-    if (sentence) return { mode: "speaking", text: sentence };
-    if (this.speaker.isBusy) return { mode: "speaking" };
-    if (this.busy) return { mode: "thinking" };
+    // Until the sound of her first sentence is made, there is nothing to hear yet.
+    if (this.speaker.isBusy && this.sentence) return { mode: "speaking", text: this.sentence };
+    if (this.busy || this.speaker.isBusy) return { mode: "thinking" };
     return { mode: this.window === "open" ? "waiting" : "idle" };
   }
 
@@ -793,6 +798,7 @@ export class Leader {
   }
 
   private onSilence(): void {
+    this.sentence = "";
     this.showStatus();
     // The ear has heard her own name, and would not notice that of the user until a long pause.
     if (this.isSkipping && !this.turn) this.skipRest();

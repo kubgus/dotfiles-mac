@@ -628,6 +628,18 @@ test("an answer is not sent as a message as well", async (t) => {
   assert.deepEqual(april.sent(), [["web", { answer: { picked: [] }, prompt: 7 }]]);
 });
 
+test("the line is never idle between the user's words and the end of hers", async (t) => {
+  const april = wake(t, [session("web")], [{ text: "First. Second.", wait: DONE_MS + 200 }]);
+  april.ear().onReady();
+  april.hear("April what now");
+  april.shown.length = 0;
+  await settle();
+  await until(() => april.said().length === 2, "her answer");
+  april.leader.hearMember("api", { state: session("api") });
+  assert.deepEqual([...new Set(april.shown.map(({ mode }) => mode))], ["thinking", "speaking"]);
+  assert.equal(april.shown.at(-1).text, "First.", "and it keeps her words when something else changes");
+});
+
 test("her name with an ending does not wake her either", async (t) => {
   const april = wake(t, [session("web")], ["How should April's line look?", "Hm."]);
   april.leader.hearMember("web", { done: { text: "x", hasFailed: false } });
