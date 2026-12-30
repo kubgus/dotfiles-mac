@@ -49,6 +49,31 @@ else
     add_verb="Added"; prune_verb="Pruned"
 fi
 
+# Without Finder, as controlling it takes a permission that opens nearly every file to
+# whatever runs in the terminal. Named as Finder would, after the app's display name.
+make_alias() {
+    osascript -l JavaScript - "$1" "$ORG_FOLDER" <<'JXA'
+ObjC.import("Foundation")
+function run(argv) {
+  var files = $.NSFileManager.defaultManager
+  var name = files.displayNameAtPath(argv[0]).js.replace(/\.app$/, "")
+  var path = argv[1] + "/" + name + ".app"
+  for (var n = 2; files.fileExistsAtPath(path); n++) {
+    path = argv[1] + "/" + name + " " + n + ".app"
+  }
+  var app = $.NSURL.fileURLWithPath(argv[0])
+  var suitableForBookmarkFile = 1 << 10
+  var error = Ref()
+  var data = app.bookmarkDataWithOptionsIncludingResourceValuesForKeysRelativeToURLError(
+    suitableForBookmarkFile, $(), $(), error)
+  if (data.isNil() || !$.NSURL.writeBookmarkDataToURLOptionsError(
+    data, $.NSURL.fileURLWithPath(path), 0, error)) {
+    throw new Error("cannot file " + argv[0] + ": " + error[0].localizedDescription.js)
+  }
+}
+JXA
+}
+
 # What is already filed, keyed on the app each alias points at rather than its name:
 # Finder names an alias after the app's display name, which often differs from the
 # bundle ("FindMy.app" lands as "Find My.app", "Pages Creator Studio.app" as
@@ -100,17 +125,13 @@ fi
 
 existing_targets=$(printf '%s\n' "$classified" | sed -n 's/^T//p')
 
-# Uninstalled apps leave their alias behind. Finder rather than rm, so a wrong
+# Uninstalled apps leave their alias behind. trash rather than rm, so a wrong
 # call lands in the Trash with Put Back intact rather than losing the filing.
 while IFS= read -r alias_path; do
     [ -n "$alias_path" ] || continue
     echo "$prune_verb: ${alias_path#"$ORG_FOLDER"/}"
     if [ "$dry_run" -eq 0 ]; then
-        osascript - "$alias_path" > /dev/null <<'APPLESCRIPT'
-on run argv
-  tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)
-end run
-APPLESCRIPT
+        trash "$alias_path"
     fi
 done < <(printf '%s\n' "$classified" | sed -n 's/^D//p')
 
@@ -122,11 +143,7 @@ for dir in "${SEARCH_PATHS[@]}"; do
         fi
 
         if [ "$dry_run" -eq 0 ]; then
-            osascript - "$app_path" "$ORG_FOLDER" > /dev/null <<'APPLESCRIPT'
-on run argv
-  tell application "Finder" to make alias file to POSIX file (item 1 of argv) at POSIX file (item 2 of argv)
-end run
-APPLESCRIPT
+            make_alias "$app_path"
         fi
 
         # Keep the run self-consistent: the same app can sit in two search paths
