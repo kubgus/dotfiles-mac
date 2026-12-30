@@ -10,18 +10,27 @@ import AppKit
 let maximumSeconds = 120
 let holdSeconds = 5.0
 
-// Everything else is blocked: keys, media keys, scrolling, and the gestures of the trackpad.
+// Everything else is blocked: keys, media keys, scrolling, and the gestures of the trackpad. The
+// pointer still moves on screen, but without its events the hot corners do nothing.
 let allowedTypes: Set<CGEventType> = [.leftMouseDown, .leftMouseUp, .leftMouseDragged]
 
 // NSEvent types that macOS sends to windows by itself, such as a pointer that enters one. They
 // are no input, so they are no leak. 21 has no public name.
 let windowMessages: Set<UInt32> = [8, 9, 13, 21]
 
+func isAllowed(_ type: CGEventType) -> Bool {
+    allowedTypes.contains(type) || windowMessages.contains(type.rawValue)
+}
+
 var taps: [CFMachPort] = []
 
-/// Blocks at both places, as macOS makes some gestures only after the first.
+/// Blocks at every stage on the way to the apps, as macOS makes some gestures only after the
+/// first one.
 func blockEvents() -> Bool {
-    for place in [CGEventTapLocation.cghidEventTap, .cgSessionEventTap] {
+    let places: [CGEventTapLocation] = [
+        .cghidEventTap, .cgSessionEventTap, .cgAnnotatedSessionEventTap,
+    ]
+    for place in places {
         let tap = CGEvent.tapCreate(
             tap: place, place: .headInsertEventTap, options: .defaultTap,
             eventsOfInterest: CGEventMask.max,
@@ -31,7 +40,7 @@ func blockEvents() -> Bool {
                     taps.forEach { CGEvent.tapEnable(tap: $0, enable: true) }
                     return nil
                 }
-                return allowedTypes.contains(type) ? Unmanaged.passUnretained(event) : nil
+                return isAllowed(type) ? Unmanaged.passUnretained(event) : nil
             }, userInfo: nil)
         guard let tap else {
             return false
@@ -70,7 +79,7 @@ func nameEvent(_ event: CGEvent, type: CGEventType) -> String {
         let subtype = NSEvent(cgEvent: event)?.subtype.rawValue ?? -1
         return subtype == 8 ? "media key" : "system event \(subtype)"
     case .gesture, .magnify, .swipe, .rotate, .beginGesture, .endGesture, .smartMagnify:
-        return "gesture"
+        return "gesture (\(type.rawValue))"
     default:
         return "event \(type.rawValue)"
     }
@@ -83,7 +92,7 @@ func watchLeaks() {
         eventsOfInterest: CGEventMask.max,
         callback: { _, type, event, _ in
             if type != .tapDisabledByTimeout && type != .tapDisabledByUserInput
-                && !allowedTypes.contains(type) && !windowMessages.contains(type.rawValue)
+                && !isAllowed(type)
             {
                 reportLeak(nameEvent(event, type: type))
             }
@@ -95,14 +104,6 @@ func watchLeaks() {
     }
     let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
     CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-}
-
-/// Keeps the pointer out of the hot corners.
-func freezePointer() {
-    let main = CGDisplayBounds(CGMainDisplayID())
-    CGWarpMouseCursorPosition(CGPoint(x: main.midX, y: main.midY))
-    CGAssociateMouseAndMouseCursorPosition(0)
-    NSCursor.hide()
 }
 
 /// Fills up while it is held.
@@ -156,7 +157,7 @@ final class LockWindow: NSWindow {
 
     override var canBecomeKey: Bool { true }
 
-    // The pointer is frozen and hidden, so a press anywhere counts.
+    // A press anywhere counts, as a pointer is hard to aim while cleaning.
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown:
@@ -200,17 +201,20 @@ final class KeyboardLock: NSObject, NSApplicationDelegate {
             return nil
         }
         windows = NSScreen.screens.map(makeWindow)
-        NSApp.activate()
+        // Deprecated, but activate() is refused to a program that launchd started.
+        NSApp.activate(ignoringOtherApps: true)
         windows.forEach { $0.makeKeyAndOrderFront(nil) }
-        // This one covers Mission Control too.
-        NSApp.presentationOptions = [.hideDock, .hideMenuBar, .disableProcessSwitching]
-        freezePointer()
         onLeak = { [weak self] in self?.showLeaks() }
         showLeaks()
         watchLeaks()
 
         showCountdown()
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+    }
+
+    /// Only the front app may set these. Process switching includes Mission Control.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        NSApp.presentationOptions = [.hideDock, .hideMenuBar, .disableProcessSwitching]
     }
 
     @objc private func unlock() {
