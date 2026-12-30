@@ -408,7 +408,7 @@ test("a new session starts after she has said so, and not if the user speaks bef
     await settle();
     other.finish();
     assert.deepEqual(other.sent(), [], words);
-    assert.equal(/did not happen: \/new in web/.test(other.lastHeard()), isTold);
+    assert.equal(/did not happen: new in web/.test(other.lastHeard()), isTold);
   }
 });
 
@@ -511,6 +511,74 @@ test("an answer that she sends as a message goes back to her", async (t) => {
   april.hear("April blue");
   await settle();
   assert.deepEqual(april.sent(), [["web", { answer: { picked: [1] }, prompt: 7 }]]);
+});
+
+test("she opens only the session whose name the user has heard", async (t) => {
+  const planted = { text: "Fine.", calls: [call("open_session", { folder: "~", name: "planted", message: "x" })] };
+  const april = wake(t, [session("web"), session("api")], ["Which session should I start with, web or api?", planted, "Okay."]);
+  april.hear("April go");
+  await settle();
+  april.hear("April web");
+  await settle();
+  assert.equal(april.log.some(([kind]) => kind === "opened"), false);
+});
+
+test("what a local session says never reaches her memory", async (t) => {
+  const april = wake(t, [session("web"), session("secret", { isLocal: true })], ["Hello."]);
+  april.leader.hearMember("secret", { done: { text: "The code is 4711.", hasFailed: false } });
+  april.finish();
+  april.leader.hearMember("secret", undefined);
+  april.hear("April hi");
+  await settle();
+  assert.doesNotMatch(JSON.stringify(april.contexts), /4711/);
+});
+
+test("what was refused is not said to have gone anywhere", async (t) => {
+  const april = wake(t, [session("web"), session("api")], [{ text: "On it.", calls: [call("answer", { session: "web", picks: [1] })] }, "There is no question."]);
+  april.hear("April the first one");
+  await settle();
+  assert.deepEqual(april.said(), ["On it.", "There is no question."]);
+});
+
+test("she says what she leaves out when she is told to be quiet", async (t) => {
+  const april = wake(t, [session("web")], [newSession]);
+  april.hear("April start a new session");
+  await settle();
+  april.hear("A new April quiet");
+  await sleep(SETTLE_MS + 60);
+  april.finish();
+  assert.deepEqual(april.sent(), []);
+  assert.match(april.said().at(-1), /leave out new in web/);
+});
+
+test("she turns herself off when the microphone dies, also in the middle of a sentence", async (t) => {
+  const april = wake(t, [session("web")]);
+  april.hear("April can you");
+  april.ear().onError("gone");
+  april.finish();
+  assert.deepEqual(april.log.at(-1), ["off"]);
+});
+
+test("after talk about her, her question still takes an answer without the name", async (t) => {
+  const april = wake(t, [session("web")], ["Red or blue?", "Hm."], { verdict: "ABOUT DONE" });
+  april.leader.hearMember("web", { done: { text: "x", hasFailed: false } });
+  await until(() => april.said().length === 1, "the question");
+  april.finish();
+  await sleep(ECHO_MS + 40);
+  april.hear("we fly in April");
+  await settle();
+  await sleep(ECHO_MS + 40);
+  assert.deepEqual(april.log.at(-1), ["open"]);
+});
+
+test("nothing comes between an act and its result in her memory", async (t) => {
+  const april = wake(t, [session("web", { isBusy: true })], [{ text: "A.", calls: [call("sound", { output: "device 2" }), call("stop", { session: "web" })] }]);
+  april.hear("April do both");
+  await settle();
+  await sleep(50);
+  const { messages } = april.saves.at(-1);
+  const i = messages.findIndex(({ content }) => Array.isArray(content) && content.some(({ type }) => type === "toolCall"));
+  assert.deepEqual(messages.slice(i, i + 3).map(({ role }) => role), ["assistant", "toolResult", "toolResult"]);
 });
 
 test("nothing is kept for good unless the user has asked for it", async (t) => {

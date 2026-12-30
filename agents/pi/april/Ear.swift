@@ -2,6 +2,12 @@
 import AVFoundation
 import Speech
 
+// How one calls her. The recognizer drops a name that runs into the word before it, more so with an
+// accent, unless it expects both together.
+let callings = [
+    "April", "OK April", "Okay April", "Hey April", "So April", "And April", "Yes April", "No April", "Alright April",
+    "April run", "April what", "April can you", "April tell",
+]
 let pauseSeconds = 1.6
 // In a sentence for April, which ends it for good. She has mostly acted before.
 let longPauseSeconds = 7.0
@@ -55,7 +61,7 @@ actor Recognizer {
 
     func start(words: [String], feed: Feed, onChange: @escaping @Sendable () async -> Void) async throws {
         let context = AnalysisContext()
-        context.contextualStrings[.general] = words
+        context.contextualStrings[.general] = callings + words
         try await analyzer.setContext(context)
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
         try await analyzer.start(inputSequence: stream)

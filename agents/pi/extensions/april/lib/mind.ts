@@ -152,18 +152,21 @@ export class Mind {
     const calls = reply.content.filter((part) => part.type === "toolCall");
     const isCut = signal.aborted;
     // Of an answer that was cut short, only what she has said is left, and none of its acts.
-    this.keep(isCut ? { ...reply, content: reply.content.filter((part) => part.type === "text"), stopReason: "stop" } : reply);
     if (isCut) {
+      this.keep({ ...reply, content: reply.content.filter((part) => part.type === "text"), stopReason: "stop" });
       this.note("(The user cut you off there. Nothing was sent or done in this answer.)");
       return false;
     }
     let mustGoOn = false;
+    // Remembered in one go: nothing may come between a call and its result.
+    const results: Message[] = [];
     for (const call of calls) {
       const result = await this.run(call, canAct, signal);
       if (!result.isError) outcome.done.push(call.name);
       mustGoOn ||= result.again === true || result.isError === true;
-      this.keep(toResult(call, result));
+      results.push(toResult(call, result));
     }
+    this.keep(reply, ...results);
     return mustGoOn && !signal.aborted;
   }
 

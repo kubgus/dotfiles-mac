@@ -42,7 +42,7 @@ export const TOOLS: Tool[] = [
     "Give the agent of a session a task, a question or information. A busy agent gets it before its next step.",
     {
       session,
-      message: { type: "string", description: "What the agent reads" },
+      message: { type: "string", description: "What the agent reads. Without a greeting or who it is from, which is added" },
       interrupt: { type: "boolean", description: "Stop what it does first. If the user wants that stopped or undone, and never for an addition" },
     },
     ["session", "message"],
@@ -130,5 +130,8 @@ export const NEWS = {
 
 /** The agent needs no other instruction: this is a message of the user, by way of April. */
 export function toPrompt(message: string, said: string): string {
-  return message === said ? said : `From April, who talks with the user by voice:\n\n${message}\n\n(Dictated by the user: "${said}")`;
+  if (message === said) return said;
+  // She sees this head in the last messages of the sessions, and writes it herself then.
+  const text = message.replace(/^(?:\s*From April\b[^:\n]*:)+\s*/i, "");
+  return `From April, who talks with the user by voice:\n\n${text}\n\n(Dictated by the user: "${said}")`;
 }

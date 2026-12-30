@@ -77,13 +77,18 @@ interface Turn {
   /** What she did not get to say, and what waited for the end of it. */
   unsaid: string[];
   later: Later[];
+  /** Whether she was waiting for an answer, and whether to a permission. */
+  wasExpecting: boolean;
+  wasForPermission: boolean;
   /** The permission that these words answer without the name. */
   permission?: { member: string; id: number };
   thinking?: { text: string; stop: AbortController };
 }
 
-// A question about opening something.
-const HAS_OFFERED = /\b(open|start|new|session|tab)\b[^?]*\?/i;
+/** She has asked about opening just this one. The name is what the user has heard and agreed to. */
+function hasOffered(said: string, name: string): boolean {
+  return /\b(open|start|create|new|session|tab)\b[^?]*\?/i.test(said) && ` ${normalizeWords(said)} `.includes(` ${normalizeWords(name)} `);
+}
 
 interface Later {
   what: string;
@@ -136,6 +141,8 @@ export class Leader {
   private closing: NodeJS.Timeout | undefined;
   /** It was opened by a permission that was read out, and by nothing else. */
   private isForPermission = false;
+  /** She is reading a permission right now. */
+  private isReading = false;
   /** The permission that was read out. */
   private permission: { member: string; id: number } | undefined;
   /** The words of the turn that she acts on. */
@@ -192,7 +199,10 @@ export class Leader {
     if (!message) {
       this.sessions.delete(member);
       this.news = this.news.filter((item) => item.member !== member);
-      if (this.permission?.member === member) this.permission = undefined;
+      if (this.permission?.member === member) {
+        this.permission = undefined;
+        this.repeatPermissions();
+      }
     } else if ("state" in message) {
       const before = this.sessions.get(member)?.prompt?.id;
       this.sessions.set(member, message.state);
@@ -228,6 +238,12 @@ export class Leader {
 
   /** Said aloud, because nobody looks at the screen. */
   private goDeaf(): void {
+    clearTimeout(this.settling);
+    this.turn?.thinking?.stop.abort();
+    this.turn = undefined;
+    this.busy?.abort();
+    this.busy = undefined;
+    this.shut();
     this.speaker.stop();
     this.speaker.say("I cannot hear anything any more, so I turn myself off.");
     this.later = [{ what: "turning off", act: () => this.host.turnOff() }];
@@ -274,7 +290,7 @@ export class Leader {
     // What she still thinks about is over as well. She remembers what of it she has said.
     this.busy?.abort();
     this.busy = undefined;
-    const turn: Turn = { heard: "", text: "", changedAt: Date.now(), isNamed, hasEcho, isOver: false, unsaid: [], later: this.later };
+    const turn: Turn = { heard: "", text: "", changedAt: Date.now(), isNamed, hasEcho, isOver: false, unsaid: [], later: this.later, wasExpecting: this.window !== "shut", wasForPermission: this.isForPermission };
     if (!isNamed && this.isForPermission) turn.permission = this.permission;
     this.later = [];
     // First, so that the silence that follows starts nothing new.
@@ -283,6 +299,7 @@ export class Leader {
     // Without a "close", which would cut these words. The ear closes by itself after them.
     clearTimeout(this.closing);
     this.window = "shut";
+    this.isReading = false;
     this.host.showStatus("April: listening");
     return turn;
   }
@@ -374,15 +391,29 @@ export class Leader {
   }
 
   /** It was not for her, so what it interrupted goes on. */
-  private resume({ unsaid, later }: Turn): void {
+  private resume({ unsaid, later, wasExpecting, wasForPermission }: Turn): void {
     unsaid.forEach((line) => this.speaker.say(line));
     this.later = [...later, ...this.later];
+    if (!wasExpecting) return;
+    this.window = "armed";
+    this.isForPermission = wasForPermission;
+    if (!this.speaker.isBusy) this.onSilence();
+  }
+
+  /** What she had announced, and the user has spoken before it. */
+  private drop({ later }: Turn): void {
+    if (later.length > 0) this.tell(`Then I leave out ${later.map(({ what }) => what).join(" and ")}.`);
   }
 
   /** What code says and not the model. She has to know it, or she contradicts herself. */
   private tell(text: string): void {
     this.speaker.say(text);
-    this.mind.note(`(You said aloud: ${JSON.stringify(text)})`);
+    this.remember(`(You said aloud: ${JSON.stringify(text)})`);
+  }
+
+  /** Not while a session is local: her memory goes to the model later. */
+  private remember(text: string): void {
+    if (!this.isLocal) this.mind.note(text);
   }
 
   /** She has nothing more to say. After a question of hers an answer needs no name. */
@@ -447,7 +478,8 @@ export class Leader {
   private async followFixed(turn: Turn, fixed: Fixed): Promise<void> {
     if (!URGENT.has(fixed) && !(await this.hasFinished(turn, DONE_MS))) return;
     this.end(turn);
-    this.mind.note(`The user said: ${JSON.stringify(turn.heard)}. That is a fixed command, and needs nothing of you.`);
+    this.remember(`The user said: ${JSON.stringify(turn.heard)}. That is a fixed command, and needs nothing of you.`);
+    if (fixed !== "off") this.drop(turn);
     switch (fixed) {
       case "quiet":
         break;
@@ -502,13 +534,9 @@ export class Leader {
     if (this.permission?.member === member) {
       this.permission = undefined;
       // Decided at the keyboard while she reads it.
-      if (!this.turn) this.speaker.stop();
-      this.shut();
-      // One that was read out before this one and got no answer.
-      const waiting = [...this.sessions].filter(([other, state]) => other !== member && state.prompt?.say);
-      for (const [other, { prompt: old }] of waiting) {
-        if (old && !this.news.some((item) => item.member === other && item.permission)) this.news.push(toPermission(other, old));
-      }
+      if (this.isReading) this.speaker.stop();
+      if (this.isForPermission) this.shut();
+      this.repeatPermissions();
     }
     if (!prompt) return;
     const name = this.nameOf(member);
@@ -517,6 +545,14 @@ export class Leader {
     if (!question) return;
     const listed = question.options.map((option, i) => `${i + 1}: ${option}.`).join(" ");
     this.news.push({ member, prompt: prompt.id, content: NEWS.asks(name, describeQuestion(question)), plain: `${question.title} ${listed}` });
+  }
+
+  /** Those that were read out before another one and got no answer. */
+  private repeatPermissions(): void {
+    for (const [member, { prompt }] of this.sessions) {
+      const isWaiting = this.news.some((item) => item.member === member && item.permission);
+      if (prompt?.say && !isWaiting && this.permission?.member !== member) this.news.push(toPermission(member, prompt));
+    }
   }
 
   private addNews(member: string, message: Extract<Up, { done: unknown } | { event: string }>): void {
@@ -542,6 +578,7 @@ export class Leader {
     this.isForPermission = item.permission !== undefined;
     if (item.permission) {
       this.permission = { member: item.member, id: item.prompt as number };
+      this.isReading = true;
       this.tell(this.sessions.size > 1 ? `From ${this.nameOf(item.member)}. ${item.permission}` : item.permission);
       this.finish(stop, "?");
       return;
@@ -580,6 +617,7 @@ export class Leader {
       this.goOn();
       return;
     }
+    this.drop(turn);
     const { member, state } = target;
     const question = state.prompt?.question;
     const picked = question ? matchOptions(turn.text, question.options) : [];
@@ -626,12 +664,16 @@ export class Leader {
     }
   }
 
+  private findSession(name: string): (typeof this.seen)[number] | undefined {
+    return this.seen.find((session) => this.sessions.has(session.member) && session.name.toLowerCase() === name.toLowerCase());
+  }
+
   /** Not up to the model alone: she must have asked the user about it aloud, right before this turn. */
   private async open(opening: Opening): Promise<{ text: string; isError?: boolean; again?: boolean }> {
     if (!findFolder(opening.folder)) return { text: `There is no folder ${opening.folder}. Ask which one they mean.`, isError: true };
     if (!opening.name) return { text: "It needs a name.", isError: true };
-    if (!HAS_OFFERED.test(this.lastSaid)) {
-      return { text: `Not opened yet. Ask the user now: should you open ${opening.name}, in which folder${opening.inside ? `, as a tab in ${opening.inside}` : ""}? If they agree, use this again.`, again: true };
+    if (!hasOffered(this.lastSaid, opening.name)) {
+      return { text: `Not opened yet. Ask the user now, with these names: should you open ${opening.name}, in which folder${opening.inside ? `, as a tab in ${opening.inside}` : ""}? If they agree, use this again.`, again: true };
     }
     const message = opening.message && toPrompt(opening.message, this.said);
     return this.host.openSession({ ...opening, message }).then(
@@ -641,12 +683,21 @@ export class Leader {
   }
 
   private actInSession(name: string, given: ToolCall["arguments"], text: (key: string) => string): { text: string; isError?: boolean } {
-    const sessions = this.seen.filter(({ member }) => this.sessions.has(member));
-    const target = sessions.find((session) => session.name.toLowerCase() === text("session").toLowerCase());
-    if (!target) return { text: `There is no such session. There is: ${sessions.map((session) => session.name).join(", ")}`, isError: true };
+    const target = this.findSession(text("session"));
+    if (!target) return { text: `There is no such session. There is: ${this.listSessions().map((session) => session.name).join(", ")}`, isError: true };
+    const result = this.actOn(target, name, given, text);
+    if (!result.isError) this.reached.add(target.name);
+    return result;
+  }
+
+  private actOn(
+    target: ReturnType<Leader["listSessions"]>[number],
+    name: string,
+    given: ToolCall["arguments"],
+    text: (key: string) => string,
+  ): { text: string; isError?: boolean } {
     const { member, state } = target;
     const { said } = this;
-    this.reached.add(target.name);
     // What follows without a name of a session is about this one.
     const latest = this.sessions.get(member) ?? state;
     this.sessions.set(member, { ...latest, usedAt: Date.now() });
@@ -655,7 +706,6 @@ export class Leader {
         // An agent that asks reads nothing else before it has the answer.
         if (state.prompt?.question && given.interrupt !== true && !this.hinted.has(member)) {
           this.hinted.add(member);
-          this.reached.delete(target.name);
           return { text: "Not sent: this agent waits for the answer to its question. If this is the answer, use answer. If it is something else, send it again.", isError: true };
         }
         if (given.interrupt === true) this.host.down(member, { stop: true });
@@ -670,7 +720,7 @@ export class Leader {
           run();
           return { text: "It runs. If it fails, you get news." };
         }
-        this.later.push({ what: `${text("command")} in ${target.name}`, act: run });
+        this.later.push({ what: `${text("command").replace("/", "")} in ${target.name}`, act: run });
         return { text: "It runs when you have finished speaking." };
       }
       case "answer":
@@ -696,6 +746,7 @@ export class Leader {
   private onSilence(): void {
     // The ear has heard her own name, and would not notice that of the user until a long pause.
     if (this.isSkipping && !this.turn) this.skipRest();
+    this.isReading = false;
     if (this.turn || this.busy) return;
     this.runLater();
     if (this.window !== "armed") {

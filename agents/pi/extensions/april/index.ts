@@ -106,9 +106,11 @@ export default function (pi: ExtensionAPI) {
     kept[WAS_ON] = isOn() && reason !== "quit";
     watchPrompts(undefined);
     unquiet();
+    const isLast = reason === "quit" && link?.isAlone === true;
     link?.close();
     leader?.close();
     leader = undefined;
+    if (isLast) forgetConversation();
   });
 
   pi.registerCommand("april", {

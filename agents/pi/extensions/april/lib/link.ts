@@ -92,6 +92,11 @@ export class Link<Up, Down> {
     return this.server !== undefined || this.leader !== undefined;
   }
 
+  /** The last session in which she is on. */
+  get isAlone(): boolean {
+    return this.server !== undefined && this.members.size === 0;
+  }
+
   get isLeader(): boolean {
     return this.server !== undefined;
   }
