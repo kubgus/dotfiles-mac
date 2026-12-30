@@ -4,14 +4,14 @@ import Speech
 
 let pauseSeconds = 1.6
 // In a sentence for April, which ends it for good. She has mostly acted before.
-let longPauseSeconds = 4.0
+let longPauseSeconds = 7.0
 // The next recognizer starts first and overlaps, so that the name is not cut in two.
 let nextStartsAt = 10.0
 let replacedAt = 13.0
 // Where no sentence ends before the name, this much of what was said in front of it goes along.
 let wordsBeforeName = 12
-// Since the name. A television that says it must not stream on.
-let longestTurn = 45.0
+// Since the name. The user can talk for long, but a television that says it must not stream on.
+let longestTurn = 300.0
 
 /// Passes the sound to every recognizer that runs.
 final class Feed: @unchecked Sendable {

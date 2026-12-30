@@ -1,23 +1,29 @@
-// An open dialog as it is read out, and what the words of the user do to it.
+// The open dialog of a session, for April.
 //
-// Trust boundary: a permission is never up to a model. It takes "approve", said alone, right after
-// the whole request was read out, or with April's name. A request with that name in it is not
-// approved by voice, because her own voice says it. What sounds the
-// same as something else is not approved by voice: dots and dashes are read, and a text with
-// other signs or letters needs the keyboard.
-import type { OpenPermission, OpenPrompt, OpenQuestion } from "../../shared/open-prompts.ts";
-import { findFixed } from "./phrases.ts";
-import type { Reading } from "./router.ts";
-import { matchOptions, normalizeWords } from "./words.ts";
+// Trust boundary: a permission is never up to a model. It is read out word for word, and takes
+// "approve", said alone, right after that or with April's name. A request with that name in it is
+// not approved by voice, because her own voice says it. Nor is what sounds the same as something
+// else: dots and dashes are read, and a text with other signs or letters needs the keyboard.
+import type { OpenPermission, OpenPrompt } from "../../shared/open-prompts.ts";
+import type { Answer, SessionState } from "./types.ts";
 
 // Longer than this, nobody follows it by ear.
 const MAX_SPOKEN_CHARS = 300;
-const SPOKEN_SIGNS: Record<string, string> = { ".": " dot ", "-": " dash ", "/": " slash ", _: " underscore ", ":": " colon ", "?": " question mark ", "=": " equals ", "&": " and ", "@": " at " };
-
-export type Read = (words: string, title: string, options: string[]) => Promise<Reading>;
+const SPOKEN_SIGNS: Record<string, string> = {
+  ".": " dot ",
+  "-": " dash ",
+  "/": " slash ",
+  _: " underscore ",
+  ":": " colon ",
+  "?": " question mark ",
+  "=": " equals ",
+  "&": " and ",
+  "@": " at ",
+};
 
 function canApprove({ approve, title, detail }: OpenPermission): boolean {
-  return approve !== undefined && detail.length <= MAX_SPOKEN_CHARS && !/apr[ií]l/i.test(`${title} ${detail}`) && /^[A-Za-z0-9 ,.\-/_:?=&@]*$/.test(detail);
+  const hasName = /apr[ií]l/i.test(`${title} ${detail}`);
+  return approve !== undefined && !hasName && detail.length <= MAX_SPOKEN_CHARS && /^[A-Za-z0-9 ,.\-/_:?=&@]*$/.test(detail);
 }
 
 /** A sign between two letters is a part of a name. At the end of a word it is only a pause. */
@@ -25,54 +31,33 @@ function spellSigns(detail: string): string {
   return detail.replace(/^https:\/\//, "").replace(/[.\-/_:?=&@](?=\S)/g, (sign) => SPOKEN_SIGNS[sign]);
 }
 
-export function describePrompt(prompt: OpenPrompt): string {
-  if (prompt.kind === "permission") {
-    return canApprove(prompt)
+export function describePrompt(prompt: OpenPrompt): Omit<NonNullable<SessionState["prompt"]>, "id"> {
+  if (prompt.kind === "question") return { question: prompt.read() };
+  return {
+    say: canApprove(prompt)
       ? `Permission needed. ${prompt.title} ${spellSigns(prompt.detail)}. Approve, or deny?`
-      : `Permission needed. ${prompt.title} Please look at the screen for this one, or say deny.`;
-  }
-  const { title, options, isMulti } = prompt.read();
-  return [title, ...options.map((option, i) => `${i + 1}: ${option}.`), ...(isMulti ? ["You can pick several."] : [])].join(" ");
+      : `Permission needed. ${prompt.title} Please look at the screen for this one, or say deny.`,
+  };
 }
 
-function answerPermission(prompt: OpenPermission, words: string): string {
-  const fixed = findFixed(words);
-  if (fixed === "deny" && prompt.deny) {
+/** Returns what to say about it. */
+export function decidePermission(prompt: OpenPermission, decision: "approve" | "deny"): string {
+  if (decision === "deny" && prompt.deny) {
     prompt.deny();
     return "Denied.";
   }
-  if (fixed === "approve" && canApprove(prompt)) {
+  if (decision === "approve" && canApprove(prompt)) {
     prompt.approve?.();
     return "Approved.";
   }
-  return canApprove(prompt) ? `I heard "${words}". Say April, approve, or April, deny.` : "This one needs the keyboard. Or say April, deny.";
+  return "This one needs the keyboard.";
 }
 
-async function answerQuestion(prompt: OpenQuestion, words: string, read: Read): Promise<string> {
-  const { title, options, isMulti } = prompt.read();
-  if (/^(repeat|say (it|that) again)$/.test(normalizeWords(words))) return describePrompt(prompt);
-  const matched = matchOptions(words, options);
-  const reading: Reading =
-    matched.length > 0 ? { kind: "answer", picked: matched, hasNote: false } : await read(words, title, options);
-  switch (reading.kind) {
-    case "repeat":
-      return describePrompt(prompt);
-    case "cancel":
-      prompt.cancel();
-      return "Okay, I left it.";
-    case "skip":
-      prompt.answer([]);
-      return "Okay.";
-    case "unclear":
-      return `I heard "${words}". Say April, and which one you mean.`;
-    default:
-      if (!isMulti && reading.picked.length > 1) return "Only one of them, please.";
-      prompt.answer(reading.picked, reading.hasNote ? words : undefined);
-      return "Got it.";
-  }
-}
-
-/** Returns what to say next. */
-export async function answerPrompt(prompt: OpenPrompt, words: string, read: Read): Promise<string> {
-  return prompt.kind === "permission" ? answerPermission(prompt, words) : answerQuestion(prompt, words, read);
+/** Undefined if the answer fits the question. */
+export function findFault({ picked, isCancel }: Answer, question: SessionState["prompt"] & object): string | undefined {
+  if (!question.question) return "that is a permission, and only the user decides it, with the word approve or deny";
+  const { options, isMulti } = question.question;
+  if (isCancel) return undefined;
+  if (picked.some((i) => !Number.isInteger(i) || i < 0 || i >= options.length)) return `there are only the options 1 to ${options.length}`;
+  return !isMulti && picked.length > 1 ? "it takes only one option" : undefined;
 }

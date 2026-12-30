@@ -11,7 +11,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 
 import { toLine } from "../../peers/lib/text.ts";
 import { findPrompt } from "../../shared/open-prompts.ts";
-import { findModel, isLevel, LEVELS, listModels } from "../tools/set-model.ts";
+import { findModel, isLevel, LEVELS, listModels } from "./models.ts";
 
 const BUILT_IN: Record<string, string> = {
   new: "start a new, empty session in place of this one",
@@ -25,7 +25,6 @@ const BUILT_IN: Record<string, string> = {
   clone: "duplicate the session",
   tree: "show the tree of the session",
   session: "show statistics of the session",
-  settings: "open the settings",
   hotkeys: "show the keyboard shortcuts",
 };
 const MAX_DESCRIPTION_CHARS = 70;

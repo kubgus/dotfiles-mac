@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for afplay, so that no test makes a sound. What April says is in $APRIL_FOLDER/spoken.
+[ "$1" = "-v" ] && exit 0
+{ cat "$1"; echo; } >> "$APRIL_FOLDER/spoken"
+sleep 0.2

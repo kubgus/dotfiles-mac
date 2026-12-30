@@ -1,19 +1,26 @@
 // What the sessions tell each other: see link.ts.
 
+export interface OpenQuestion {
+  title: string;
+  options: string[];
+  isMulti: boolean;
+}
+
 /** Whole, at the start and at each change. */
 export interface SessionState {
+  /** As in the terminal, if that has names, and else the folder. */
   name: string;
   folder: string;
   /** Its main model runs on this Mac, so nothing of it may reach a hosted one. */
   isLocal: boolean;
   isBusy: boolean;
-  /** When the user last typed in it. */
+  /** When the user last wrote or spoke to it. */
   usedAt: number;
-  /** What the user asked for there, the newest first. It tells what the session is about. */
-  asked: string[];
-  lastSaid?: string;
-  /** The question that waits in it, as it is read out. */
-  prompt?: { id: number; say: string; isPermission: boolean };
+  /** The last thing the user wrote or said there, and the last answer of the agent. */
+  lastUser?: string;
+  lastAgent?: string;
+  /** What waits for the user. say: a permission, word for word as it is read out. */
+  prompt?: { id: number; question?: OpenQuestion; say?: string };
 }
 
 /** Something that plays sound. The kind says how it is connected. */
@@ -22,14 +29,30 @@ export interface Output {
   kind: string;
 }
 
-/** learned: words that the ear has to be told about. */
-export type Up = { state: SessionState } | { say: string } | { learned: string };
+export type Up =
+  | { state: SessionState }
+  /** A run has ended. */
+  | { done: { text: string; hasFailed: boolean } }
+  /** What pi or a dialog says to something that April did. */
+  | { event: string }
+  /** Said word for word. */
+  | { says: string }
+  /** Words that the ear has to be told about. */
+  | { learned: string };
+
+/** What the user decided about a question. Neither picks nor a note leaves it to the agent. */
+export interface Answer {
+  picked: number[];
+  note?: string;
+  isCancel?: boolean;
+}
 
 export type Down =
   | { stop: true }
+  /** What April made of it, and the user's own words. */
+  | { message: string; said: string }
   /** One of pi, such as "/new", and the sentence that asked for it. */
-  | { command: string; words: string }
-  /** The exact words of the user, and what April did and said since the last ones. */
-  | { words: string; note?: string }
-  /** Counts only while that question is still open. isLocal: no hosted model may read it. */
-  | { answer: string; prompt: number; isLocal: boolean };
+  | { command: string; said: string }
+  /** Both count only while that question is still open. */
+  | { answer: Answer; prompt: number }
+  | { permission: "approve" | "deny"; prompt: number };

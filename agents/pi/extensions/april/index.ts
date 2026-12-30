@@ -1,12 +1,14 @@
-// April, the voice of pi. "start april" or /april turns her on in all sessions, and "stop april" or
-// /april off again. Then she listens all the time: "April, ..." gives her a task, a question or an answer, and interrupts her or the agent.
+// April, the voice of pi: one conversation across all sessions. "start april" or /april turns her on
+// in all of them, "stop april" or /april off again. She passes on to the agents what the user says,
+// and tells the user what they answer. An agent knows nothing of her but her messages.
 //
-// What she hears stays in the ear (agents/pi/april/main.swift) unless her name is in it. For 12 s
-// after she asked something, she takes an answer without it, from anybody in the room. And
-// speech is recognized and made on this Mac. A sentence with her name goes to the fast model, but
-// not while a session runs a local one: see lib/router.ts. One session leads: see lib/link.ts.
+// What she hears stays in the ear (agents/pi/april/main.swift) unless her name is in it, or she has
+// just asked something. Speech is recognized and made on this Mac. A sentence with her name, the
+// last messages of all sessions and her memory go to the fast model, but not while a session runs a
+// local one. One session leads: see lib/link.ts.
 import { randomUUID } from "node:crypto";
 
+import type { Context } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { watchPrompts } from "../shared/open-prompts.ts";
@@ -16,18 +18,12 @@ import { Leader } from "./lib/leader.ts";
 import { learn, readLexicon } from "./lib/lexicon.ts";
 import { Link } from "./lib/link.ts";
 import { Member } from "./lib/member.ts";
+import { type Conversation, forgetConversation, loadConversation, readNotes, saveConversation, writeNotes } from "./lib/memory.ts";
+import { askFast, streamFast } from "./lib/model.ts";
 import { listOutputs, useOutput } from "./lib/outputs.ts";
-import { SayLines, summarize } from "./lib/phrases.ts";
 import { quietTerminal } from "./lib/quiet-terminal.ts";
-import { decide, warmUp } from "./lib/router.ts";
+import { listFolders, listTerminals, openSession } from "./lib/rex.ts";
 import type { Down, Up } from "./lib/types.ts";
-import { registerSetModel, SET_MODEL } from "./tools/set-model.ts";
-
-const INSTRUCTIONS = `You are April. The user talks to you and hears you.
-Their messages are dictated: expect words that sound alike to be wrong, and ask if one changes what you would do. A fast front end hears them first and can answer or stop you by itself. A note before a message says what it did. It can be wrong, so the user's own words count more than the note, and unless they say otherwise the earlier task still stands.
-Only lines that start with "Say: " are read aloud. Start your final answer with one: one to three short spoken sentences in plain English, with the answer itself and no code, paths or markdown. The rest stays on the screen as usual. How they sound: composed. Understate. The fact comes first, and when it is said you stop. No exclamation marks, no praise, no cheer, no offer of further help. Bad news is said as plainly as good news, with the next step. No jokes. The front end has already said that you are on it, so do not repeat that. Before work that takes long, or when you find something that matters, add such a line.
-When they ask to see something, open it for them: a file or an image with the "open" command, a web page in the browser of the browsing skill.
-When they ask for another model or thinking level, call ${SET_MODEL}.`;
 
 // Typed alone, it is for this extension and costs no turn of the agent.
 const SWITCH = /^\s*(?:(start|wake up|turn on)|(?:stop|turn off))\s+april\s*[.!]?\s*$/i;
@@ -41,24 +37,11 @@ export default function (pi: ExtensionAPI) {
   let leader: Leader | undefined;
   let member: Member | undefined;
   let unquiet = () => {};
-  let lines = new SayLines();
-  /** About the last message of the model. */
-  let reply = "";
-  let hasSaid = false;
+  /** Of the last message of the model. */
+  let reply: string | undefined;
   let hasFailed = false;
 
-  registerSetModel(pi);
-
   const isOn = () => link?.isOn === true;
-  const useTool = (isActive: boolean) => {
-    const others = pi.getActiveTools().filter((name) => name !== SET_MODEL);
-    pi.setActiveTools(isActive ? [...others, SET_MODEL] : others);
-  };
-  const say = (texts: string[]) => {
-    hasSaid ||= texts.length > 0;
-    texts.forEach((text) => member?.say(text));
-  };
-
   pi.on("session_start", (_event, ctx) => {
     if (ctx.mode !== "tui") return;
     const id = randomUUID();
@@ -73,33 +56,41 @@ export default function (pi: ExtensionAPI) {
     ];
     member = own;
     link = new Link<Up, Down>(FOLDER, id, {
-      onJoin: (isLeader) => {
+      onJoin: (isLeader, isAgain) => {
         if (isLeader) {
-          leader = new Leader({
-            down: (to, message) => link?.down(to, message),
-            decide: (...given) => decide(ctx, ...given),
-            warmUp: () => void warmUp(ctx),
+          const host = {
+            down: (to: string, message: Down) => link?.down(to, message),
+            stream: (context: Context, signal: AbortSignal) => streamFast(ctx, context, signal),
+            ask: (system: string, content: string, signal: AbortSignal) => askFast(ctx, system, content, signal),
             listOutputs,
             useOutput,
+            listFolders,
+            listTerminals: async () => (await listTerminals()).map(({ label }) => label),
+            openSession,
+            listNames: readLexicon,
             listWords,
             listCommands: () => listCommands(pi, ctx),
+            readNotes,
+            writeNotes,
+            save: (conversation: Conversation) => saveConversation(conversation),
             turnOff: () => link?.turnOff(),
             showStatus,
             warn,
-          });
+          };
+          leader = new Leader(host, isAgain ? loadConversation() : undefined);
         } else {
           showStatus("April");
         }
         unquiet();
         unquiet = quietTerminal();
-        useTool(true);
         own.publish();
       },
       onOff: () => {
         leader?.close();
+        // After it, because what she still thinks about would be saved again.
+        if (leader) forgetConversation();
         leader = undefined;
         unquiet();
-        useTool(false);
         showStatus(undefined);
       },
       onDown: (message) => void own.hear(message),
@@ -107,7 +98,7 @@ export default function (pi: ExtensionAPI) {
       onError: warn,
     });
     watchPrompts(() => own.publish());
-    if (kept[WAS_ON]) void link.turnOn();
+    if (kept[WAS_ON]) void link.turnOn(true);
     kept[WAS_ON] = false;
   });
 
@@ -135,18 +126,10 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  pi.on("before_agent_start", (event) => {
-    // A section and not the whole prompt, which would cost the cached prefix.
-    if (!isOn()) return;
-    const names = readLexicon().join(", ");
-    const april = names ? `${INSTRUCTIONS}\nNames the user often says, which dictation gets wrong: ${names}.` : INSTRUCTIONS;
-    event.systemPromptOptions.sections = { ...event.systemPromptOptions.sections, april };
-  });
-
   pi.on("input", async ({ text, source }) => {
     const wanted = source === "interactive" ? SWITCH.exec(text) : null;
     if (!wanted || !link) {
-      member?.noteTask(text, source === "interactive");
+      member?.noteUser(text);
       return { action: "continue" };
     }
     if (wanted[1]) await link.turnOn();
@@ -154,35 +137,25 @@ export default function (pi: ExtensionAPI) {
     return { action: "handled" };
   });
   pi.on("model_select", () => member?.publish());
-  pi.on("agent_start", () => member?.noteRun(true));
+  pi.on("agent_start", () => {
+    reply = undefined;
+    member?.noteStart();
+  });
   pi.on("session_before_compact", () => member?.noteCompaction(true));
   pi.on("session_compact", () => member?.noteCompaction(false));
   pi.on("session_compact_failed", () => member?.noteCompaction(false));
 
-  pi.on("message_start", ({ message }) => {
-    if (message.role !== "assistant") return;
-    lines = new SayLines();
-    hasSaid = false;
-  });
-  pi.on("message_update", ({ assistantMessageEvent: update }) => {
-    if (isOn() && update.type === "text_delta") say(lines.take(update.delta));
-  });
   pi.on("message_end", ({ message }) => {
     if (message.role !== "assistant") return;
     hasFailed = message.stopReason === "error";
-    const isWhole = message.stopReason !== "aborted" && !hasFailed;
-    if (isWhole && isOn()) say(lines.end());
-    reply = isWhole ? message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n") : "";
+    const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+    if (hasFailed) reply = message.errorMessage ?? "an error";
+    else reply = message.stopReason === "aborted" ? undefined : text || reply;
   });
-  pi.on("agent_settled", () => {
-    if (isOn() && hasFailed) member?.say("That failed. The error is on the screen.");
-    // A small model can forget the "Say:" line, and silence would read as a hang.
-    else if (isOn() && !hasSaid && reply) member?.say(summarize(reply));
-    member?.noteRun(false);
-  });
+  pi.on("agent_settled", () => member?.noteEnd(reply, hasFailed));
 
   // pi's own dialogs do not offer themselves, and must not wait without a word.
-  pi.on("ui_prompt_start", ({ kind }) => {
-    if (isOn() && kind !== "custom") member?.say("A question is waiting for your keyboard.");
+  pi.on("ui_prompt_start", ({ kind, title }) => {
+    if (isOn() && kind !== "custom") link?.up({ event: `A question waits, and only the keyboard can answer it: ${title ?? kind}` });
   });
 }

@@ -1,0 +1,35 @@
+#!/usr/bin/env node
+// Stands in for the ear of April: hears what a test writes into $APRIL_FOLDER/room, a line for a
+// sentence, and drops what the real one would drop.
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+
+const emit = (event) => console.log(JSON.stringify(event));
+if (process.argv.includes("--outputs")) {
+  emit({ outputs: [] });
+  process.exit(0);
+}
+const room = process.env.APRIL_FOLDER + "/room";
+const readRoom = () => (existsSync(room) ? readFileSync(room, "utf8").split("\n").filter(Boolean) : []);
+let heard = readRoom().length;
+let isOpen = false;
+let last = "";
+appendFileSync(process.env.APRIL_FOLDER + "/ears", "start\n");
+emit({ ready: true });
+setInterval(() => {
+  for (const words of readRoom().slice(heard)) {
+    heard += 1;
+    if (!/april/i.test(words) && !isOpen) continue;
+    if (/april/i.test(words)) emit({ wake: true });
+    emit({ partial: words });
+    last = words;
+  }
+}, 50);
+createInterface({ input: process.stdin })
+  .on("line", (command) => {
+    appendFileSync(process.env.APRIL_FOLDER + "/ears", command + "\n");
+    if (command === "open") isOpen = true;
+    if (command === "close" || command === "flush") isOpen = false;
+    if (command === "flush") emit({ utterance: last });
+  })
+  .on("close", () => process.exit(0));

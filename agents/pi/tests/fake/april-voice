@@ -1,0 +1,10 @@
+#!/usr/bin/env node
+// Stands in for Kokoro: the text itself is the sound, and the fake afplay writes it down.
+import { writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const { text, path } = JSON.parse(line);
+  writeFileSync(path, text);
+  console.log(JSON.stringify({ path }));
+});

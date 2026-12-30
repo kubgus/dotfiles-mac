@@ -1,9 +1,7 @@
 // What April understands without a model, and what of a reply is spoken. No I/O.
-import type { Language } from "../config.ts";
-import type { Microphone } from "./listener.ts";
 import { normalizeWords } from "./words.ts";
 
-export type Fixed = "stop" | "quiet" | "off" | "approve" | "deny" | "new" | "compact" | Microphone | Language;
+export type Fixed = "stop" | "quiet" | "off" | "approve" | "deny";
 
 const FIXED: Record<Fixed, string[]> = {
   stop: ["stop", "stop it", "stop that", "stop now", "zastav"],
@@ -11,12 +9,6 @@ const FIXED: Record<Fixed, string[]> = {
   off: ["turn off", "go to sleep", "stop listening", "vypni sa"],
   approve: ["approve", "approve it", "approved", "yes approve"],
   deny: ["deny", "deny it", "denied", "no deny"],
-  new: ["new session", "start a new session", "nova session"],
-  compact: ["compact", "compact the session", "compact it"],
-  headphones: ["listen through my headphones", "listen on my headphones", "use the headphone microphone", "use my headphone microphone"],
-  mac: ["listen through the mac", "use the mac microphone", "switch to the mac microphone"],
-  sk: ["speak slovak", "listen in slovak", "po slovensky"],
-  en: ["speak english", "listen in english", "po anglicky"],
 };
 
 /** Only if nothing else was said: "stop the server" is a task. */
@@ -65,25 +57,7 @@ export function splitSentences(text: string): string[] {
   return text.split(/(?<=[.!?])\s+/).filter(Boolean);
 }
 
-const SAY_LINE = /^\s*(?:\*\*)?Say:(?:\*\*)?\s*(.+)$/;
-
-/** Picks the "Say:" lines out of a reply while it streams, each once. */
-export class SayLines {
-  private rest = "";
-
-  take(delta: string): string[] {
-    const lines = (this.rest + delta).split("\n");
-    this.rest = lines.pop() ?? "";
-    return lines.flatMap((line) => SAY_LINE.exec(line)?.[1] ?? []);
-  }
-
-  /** The reply ended, so the last line is whole. */
-  end(): string[] {
-    return this.take("\n");
-  }
-}
-
-/** For a reply without a "Say:" line: how it begins. */
+/** Without the model: how a text begins. */
 export function summarize(reply: string): string {
   return splitSentences(toSpeakable(reply)).slice(0, 2).join(" ");
 }

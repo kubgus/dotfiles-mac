@@ -8,70 +8,79 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { findPrompt, type OpenPrompt } from "../../shared/open-prompts.ts";
 import { LOCAL_PROVIDER } from "../config.ts";
 import { runCommand } from "./commands.ts";
-import { answerPrompt, describePrompt } from "./dialog.ts";
-import { readAnswer, type Reading } from "./router.ts";
+import { decidePermission, describePrompt } from "./dialog.ts";
+import { readOwnName } from "./rex.ts";
+import { toPrompt } from "./self.ts";
 import type { Down, SessionState, Up } from "./types.ts";
 
-const MAX_LINE_CHARS = 200;
-const MAX_ASKED = 8;
-const MAX_ASKED_CHARS = 110;
+// Only so that one huge paste or answer does not make every thought of hers slow.
+const MAX_MESSAGE_CHARS = 8_000;
 
-function toLine(text: string, max = MAX_LINE_CHARS): string {
-  return text.replace(/\s+/g, " ").trim().slice(0, max);
+/** The middle goes: a text begins with what it is about, and ends with the result. */
+function cut(text: string): string {
+  if (text.length <= MAX_MESSAGE_CHARS) return text;
+  return `${text.slice(0, MAX_MESSAGE_CHARS / 2)} [...] ${text.slice(-MAX_MESSAGE_CHARS / 2)}`;
 }
 
-/** From before April was on, or before a reload. */
-function readAsked(ctx: ExtensionContext): string[] {
+/** The last thing that this side has said, from before April was on or before a reload. */
+function readLast(ctx: ExtensionContext, role: "user" | "assistant"): string | undefined {
   const texts = ctx.sessionManager.getBranch().flatMap((entry) => {
-    if (entry.type !== "message" || entry.message.role !== "user") return [];
+    if (entry.type !== "message" || entry.message.role !== role) return [];
     const { content } = entry.message;
-    return typeof content === "string" ? [content] : [content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(" ")];
+    const text = typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+    return text.trim() ? [text] : [];
   });
-  return texts.slice(-MAX_ASKED).reverse().map((text) => toLine(text, MAX_ASKED_CHARS));
+  return texts.length > 0 ? cut(texts[texts.length - 1]) : undefined;
 }
 
 export class Member {
   private readonly pi: ExtensionAPI;
   private readonly ctx: ExtensionContext;
   private readonly up: (message: Up) => void;
-  private readonly outbox: { words: string; note?: string }[] = [];
+  private outbox: string[] = [];
   private usedAt = Date.now();
-  private asked: string[];
-  private lastSaid: string | undefined;
+  private lastUser: string | undefined;
+  private lastAgent: string | undefined;
+  private terminalName: string | undefined;
   private isRunning = false;
   private isStopping = false;
   private isCompacting = false;
   /** Another number for each question, so that no answer reaches the wrong one. */
   private promptId = 0;
-  private shown: { prompt: OpenPrompt; say: string } | undefined;
+  private shown: { prompt: OpenPrompt; text: string } | undefined;
 
   constructor(pi: ExtensionAPI, ctx: ExtensionContext, up: (message: Up) => void) {
     this.pi = pi;
     this.ctx = ctx;
     this.up = up;
-    this.asked = readAsked(ctx);
+    this.lastUser = readLast(ctx, "user");
+    this.lastAgent = readLast(ctx, "assistant");
+    this.lookForName();
   }
 
   publish(): void {
     this.up({ state: this.describe() });
   }
 
-  say(text: string): void {
-    this.lastSaid = toLine(text);
-    this.up({ say: text });
+  noteUser(text: string): void {
+    this.lastUser = cut(text);
+    this.usedAt = Date.now();
     this.publish();
   }
 
-  noteTask(text: string, isTyped: boolean): void {
-    this.asked = [toLine(text, MAX_ASKED_CHARS), ...this.asked].slice(0, MAX_ASKED);
-    if (isTyped) this.usedAt = Date.now();
+  noteStart(): void {
+    this.isRunning = true;
+    this.lookForName();
     this.publish();
   }
 
-  noteRun(isRunning: boolean): void {
-    this.isRunning = isRunning;
-    if (!isRunning) this.isStopping = false;
+  /** text: the answer, or the error. None if the user has stopped it. */
+  noteEnd(text: string | undefined, hasFailed: boolean): void {
+    this.isRunning = false;
+    this.isStopping = false;
+    if (text && !hasFailed) this.lastAgent = cut(text);
     this.publish();
+    if (text) this.up({ done: { text: cut(text), hasFailed } });
     this.deliver();
   }
 
@@ -97,68 +106,73 @@ export class Member {
     // The user is there, although no key was pressed: for the prompt queue.
     this.pi.events.emit("user-input", undefined);
     if ("command" in message) {
-      const say = await runCommand(this.pi, this.ctx, message.command, message.words).catch(() => "That did not work.");
-      if (say) this.up({ say });
+      const problem = await runCommand(this.pi, this.ctx, message.command, message.said).catch((error: Error) => error.message);
+      if (problem) this.up({ event: `${message.command} did not work: ${problem}` });
+    } else if ("message" in message) {
+      this.outbox.push(toPrompt(message.message, message.said));
+      this.deliver();
+    } else {
+      this.answer(message);
+    }
+  }
+
+  private answer(message: Extract<Down, { prompt: number }>): void {
+    const prompt = findPrompt();
+    // Answered at the keyboard meanwhile.
+    if (!prompt || this.look()?.id !== message.prompt) {
+      this.up({ event: "The question was already closed, so the answer did not count." });
       return;
     }
-    if ("answer" in message) {
-      await this.answer(message);
-      return;
+    if ("permission" in message) {
+      if (prompt.kind === "permission") this.up({ says: decidePermission(prompt, message.permission) });
+    } else if (prompt.kind === "question") {
+      const { picked, note, isCancel } = message.answer;
+      if (isCancel) prompt.cancel();
+      else prompt.answer(picked, note);
     }
-    this.outbox.push(message);
-    this.deliver();
+    this.publish();
+  }
+
+  private lookForName(): void {
+    void readOwnName().then((name) => {
+      if (name === this.terminalName) return;
+      this.terminalName = name;
+      this.publish();
+    });
   }
 
   private describe(): SessionState {
     const { cwd, model } = this.ctx;
     const prompt = this.look();
     return {
-      name: this.pi.getSessionName() ?? basename(cwd),
+      name: this.pi.getSessionName() ?? this.terminalName ?? basename(cwd),
       folder: cwd.replace(homedir(), "~"),
       isLocal: model?.provider === LOCAL_PROVIDER,
       isBusy: this.isRunning,
       usedAt: this.usedAt,
-      asked: this.asked,
-      lastSaid: this.lastSaid,
+      ...(this.lastUser ? { lastUser: this.lastUser } : {}),
+      ...(this.lastAgent ? { lastAgent: this.lastAgent } : {}),
       ...(prompt ? { prompt } : {}),
     };
   }
 
   private look(): SessionState["prompt"] {
     const prompt = findPrompt();
-    const say = prompt && describePrompt(prompt);
-    if (!prompt || !say) {
+    if (!prompt) {
       this.shown = undefined;
       return undefined;
     }
-    if (this.shown?.prompt !== prompt || this.shown.say !== say) this.promptId += 1;
-    this.shown = { prompt, say };
-    return { id: this.promptId, say, isPermission: prompt.kind === "permission" };
-  }
-
-  private async answer({ answer: words, prompt: id, isLocal }: Extract<Down, { answer: string }>): Promise<void> {
-    const { shown } = this;
-    // Answered at the keyboard meanwhile.
-    if (!shown || this.look()?.id !== id) return;
-    const read = async (said: string, title: string, options: string[]): Promise<Reading> => {
-      // Without a model, only a question without options takes just any words.
-      if (isLocal) return options.length > 0 ? { kind: "unclear" } : { kind: "answer", picked: [], hasNote: true };
-      const reading = await readAnswer(this.ctx, said, title, options);
-      // The model took its time, and the question can be gone.
-      return this.look()?.id === id ? reading : { kind: "unclear" };
-    };
-    const say = await answerPrompt(shown.prompt, words, read).catch(() => "I did not get that. Say April, and the number.");
-    this.up({ say });
-    this.publish();
+    const described = describePrompt(prompt);
+    const text = JSON.stringify(described);
+    if (this.shown?.prompt !== prompt || this.shown.text !== text) this.promptId += 1;
+    this.shown = { prompt, text };
+    return { id: this.promptId, ...described };
   }
 
   private deliver(): void {
     if (this.isStopping || this.isCompacting) return;
-    for (const { words, note } of this.outbox.splice(0)) {
-      const delivery = this.ctx.isIdle() ? {} : { deliverAs: "steer" as const };
-      // Not steered: pi hands over one such message per step, and the agent would answer the note alone.
-      if (note) this.pi.sendMessage({ customType: "april", content: note, display: true }, { triggerTurn: false });
-      this.pi.sendUserMessage(words, delivery);
-    }
+    const texts = this.outbox;
+    this.outbox = [];
+    for (const text of texts) this.pi.sendUserMessage(text, this.ctx.isIdle() ? {} : { deliverAs: "steer" });
   }
 }

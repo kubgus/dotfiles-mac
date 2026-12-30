@@ -23,8 +23,8 @@ const GATHER_MS = 500;
 const LOOK_MS = 500;
 
 export interface LinkEvents<Up, Down> {
-  /** April is on, and this session has a leader, which can be itself. */
-  onJoin(isLeader: boolean): void;
+  /** April is on, and this session has a leader, which can be itself. isAgain: she was on before. */
+  onJoin(isLeader: boolean, isAgain: boolean): void;
   onOff(): void;
   /** For a member. */
   onDown(message: Down): void;
@@ -96,9 +96,9 @@ export class Link<Up, Down> {
     return this.server !== undefined;
   }
 
-  turnOn(): Promise<void> {
+  turnOn(isAgain = false): Promise<void> {
     this.wantsOff = false;
-    return this.join(true);
+    return this.join(true, isAgain);
   }
 
   /** For all sessions. */
@@ -147,11 +147,11 @@ export class Link<Up, Down> {
     this.members.clear();
   }
 
-  private join(mayLead: boolean): Promise<void> {
+  private join(mayLead: boolean, isAgain = false): Promise<void> {
     this.joining = this.joining.then(async () => {
       if (this.hasLeader || this.isClosed) return;
       try {
-        if (!(await this.follow()) && mayLead && !this.isClosed) await this.lead();
+        if (!(await this.follow()) && mayLead && !this.isClosed) await this.lead(isAgain);
       } catch (error) {
         this.events.onError((error as Error).message);
       }
@@ -183,7 +183,7 @@ export class Link<Up, Down> {
           // Not before the leader has answered: it can be on its way out.
           this.leader = socket;
           socket.setTimeout(0);
-          this.events.onJoin(false);
+          this.events.onJoin(false, true);
           resolve(true);
         }
       });
@@ -204,11 +204,11 @@ export class Link<Up, Down> {
       return;
     }
     this.isBetween = true;
-    void sleep(randomInt(20, 200)).then(() => this.join(true));
+    void sleep(randomInt(20, 200)).then(() => this.join(true, true));
   }
 
   /** Under a lock, because a socket that a crash left behind has to go first, and only once. */
-  private async lead(): Promise<void> {
+  private async lead(isAgain: boolean): Promise<void> {
     while (!this.takeLock()) await sleep(30);
     try {
       if ((await this.follow()) || this.isClosed) return;
@@ -220,7 +220,7 @@ export class Link<Up, Down> {
       rmSync(this.lock, { recursive: true, force: true });
     }
     if (this.isClosed) this.resign();
-    else this.events.onJoin(true);
+    else this.events.onJoin(true, isAgain);
   }
 
   private takeLock(): boolean {
