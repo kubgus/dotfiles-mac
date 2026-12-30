@@ -23,5 +23,5 @@ Slovak subject/verb agreement on collective nouns trips up auto-drafts: `tím` i
 
 ## Worked examples
 
-- `Msg Life - Position Closed.md` - recruiter closes the position after a take-home; reply acknowledges gracefully, asks for constructive feedback, keeps contact open.
+- `Position Closed After Take-Home.md` - recruiter closes the position after a take-home; reply acknowledges gracefully, asks for constructive feedback, keeps contact open.
 - `Declining a Startup Offer.md` - turning down an offer to protect personal time; honest real reason, diplomatically framed, relationship kept warm.

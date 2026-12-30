@@ -1,4 +1,4 @@
-# Msg Life - Position Closed After Take-Home
+# Position Closed After Take-Home
 
 **Situation:** Applied via LinkedIn (recruiter, informal tykanie). Did a Teams intro, then a take-home GitHub assignment (~4-6 h). Recruiter went quiet ~2 weeks, then closed the position - colleagues had already picked a candidate - and asked to stay in touch for future openings.
 

@@ -82,11 +82,11 @@ asked - and nothing else. Two traps, both from a real draft:
   na [CLUBROOM_LOCATION]." It answers a question she answered herself, staged as good news, in a
   one-line paragraph built to feel like a win. Her real question was *capacity* on [CLUBROOM_LOCATION], and
   that belongs as a clause inside the paragraph already discussing it - "v ktorej z družín na
-  [CLUBROOM_LOCATION] máme pre Jožka voľné miesto" - not as a beat of its own. The tell is the intensifier
+  [CLUBROOM_LOCATION] máme pre [DIEŤA] voľné miesto" - not as a beat of its own. The tell is the intensifier
   pile-up that props such a sentence up: "našťastie", "naozaj", two in nine words.
 - **Silence about a child is an answer about that child.** If a parent names three children and
   the reply handles one, the other two read as refused. One sentence fixes it - but it has to
-  name who picks them up ("ohľadom Kristínky a Katarínky sa Vám ozve iný oddiel"), not narrate
+  name who picks them up ("ohľadom [SÚRODENCI] sa Vám ozve iný oddiel"), not narrate
   our intentions about them. An earlier draft said we would write separately because we wanted
   to "vyriešiť to poriadne, nie jednou vetou": a sentence about our own diligence, which tells
   the parent nothing she can act on and delays the one fact she needs.
