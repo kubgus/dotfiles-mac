@@ -5,6 +5,8 @@ developer finishing his degree; leads a small team.
 
 - **Self-taught** - skip basics, do not pre-digest material.
 - **Terminal-first** (NeoVim) - a CLI, script or TUI over a GUI whenever both exist.
+- **Showing him a web page**: never in Safari, his main browser. Use the `browsing` skill's
+  browser, also where a harness says to use `open`.
 - **Stack**: TypeScript and Node, Vue/Nuxt/Astro, Go, Python, Postgres. Python runs
   through `uv`, never the system or Homebrew interpreter.
 - **Platforms**: macOS and Linux both first-class. Windows is never an assumption - if a
