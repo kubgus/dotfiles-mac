@@ -74,19 +74,28 @@ addTap(at: .cgAnnotatedSessionEventTap, .tailAppendEventTap, .listenOnly) { _, t
 // Below 1 the desktop shows through, to bystanders too. Near 0, clicks would pass through it.
 let backgroundOpacity = 0.7
 
+extension View {
+    func addTextShadow() -> some View {
+        shadow(color: .black, radius: 3, y: 1)
+    }
+}
+
 struct LockView: View {
     @State private var isHeld = false
 
     var body: some View {
         VStack(spacing: 24) {
             Text("Keyboard and trackpad locked").font(.system(size: 40, weight: .semibold))
+                .addTextShadow()
             Text("Hold to Unlock")
+                .addTextShadow()
                 .frame(width: 260, height: 44)
                 .background(alignment: .leading) {
                     Color.white.opacity(0.35).frame(width: isHeld ? 260 : 0)
                 }
                 .background(.white.opacity(0.12))
                 .clipShape(.capsule)
+                .opacity(0.9)
                 .animation(isHeld ? .linear(duration: 5) : nil, value: isHeld)
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 let left = Duration.seconds(max(0, deadline.timeIntervalSinceNow))
@@ -101,6 +110,7 @@ struct LockView: View {
                 }
             }
             .foregroundStyle(.secondary)
+            .addTextShadow()
         }
         .font(.system(size: 15, weight: .medium).monospacedDigit())
         .frame(maxWidth: .infinity, maxHeight: .infinity)
