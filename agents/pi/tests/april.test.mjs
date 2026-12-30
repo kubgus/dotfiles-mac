@@ -196,6 +196,7 @@ function wake(t, sessions, decisions = {}) {
       return { session: 0, say: "", ...decision };
     },
     listWords: () => [],
+    warmUp() {},
     listOutputs: async () => [{ name: "MacBook Air Speakers", kind: "built into the Mac" }, { name: "AirPods", kind: "Bluetooth" }],
     useOutput: async (name) => log.push(["output", name]),
     turnOff: () => log.push(["off"]),
@@ -234,7 +235,7 @@ test("words go to the session that they fit, exactly as said, with what April sa
   await settle();
   assert.deepEqual(log[0], ["flush"], "and the ear is told that this was all");
   assert.equal(log[1][0], "api");
-  assert.equal(log[1][1].words, "run the api tests");
+  assert.equal(log[1][1].words, "April, run the api tests");
   assert.match(log[1][1].note, /On it/);
   assert.deepEqual(log[2], ["say", "On it."]);
 });
@@ -248,7 +249,9 @@ test("what is not for her reaches no agent", async (t) => {
 });
 
 test("she goes on after an interruption that was not for her", async (t) => {
-  const { log, hear, speak } = wake(t, [session("web")], { "April, is what we call her": { route: "ignore" } });
+  const { log, hear, speak } = wake(t, [session("web")], {
+    'the tests April is what we call her\n(You were saying "The tests passed.", so the beginning can be your own voice.)': { route: "ignore" },
+  });
   speak("The tests passed.");
   hear("the tests April is what we call her");
   await settle();
@@ -269,7 +272,7 @@ test("while a session is local, no word goes to the model", async (t) => {
   hear("April, use Postgres");
   await settle();
   assert.deepEqual(asked, []);
-  assert.deepEqual(log.at(-1), ["web", { words: "use Postgres" }]);
+  assert.deepEqual(log.at(-1), ["web", { words: "April, use Postgres" }]);
 });
 
 test("more words replace what was decided about fewer", async (t) => {
@@ -282,7 +285,22 @@ test("more words replace what was decided about fewer", async (t) => {
   assert.deepEqual(log, [], "a sentence that is not finished waits");
   ear().onPartial("April, stop using Redis");
   await settle();
-  assert.equal(log[1][1].words, "stop using Redis");
+  assert.equal(log[1][1].words, "April, stop using Redis");
+});
+
+test("each session hears only what April said about it", async (t) => {
+  const { log, hear } = wake(t, [session("web"), session("api")], {
+    "April, how is web": { route: "answer", session: 0, say: "Fine." },
+    "April, test api": { route: "send", session: 1 },
+    "April, test web": { route: "send", session: 0 },
+  });
+  for (const words of ["April, how is web", "April, test api", "April, test web"]) {
+    hear(words);
+    await settle();
+  }
+  const sent = log.filter(([, message]) => message?.words);
+  assert.deepEqual(sent[0], ["api", { words: "April, test api" }]);
+  assert.match(sent[1][1].note, /how is web.*Fine/);
 });
 
 test("an interruption stops the run first", async (t) => {
@@ -328,6 +346,10 @@ test("the sound moves to an output that is there, and else she asks", async (t) 
   hear("April, use the kitchen");
   await settle();
   assert.match(log.findLast(([kind]) => kind === "say")[1], /There is: MacBook Air Speakers, AirPods/);
+  const outputs = [{ name: "device 2", kind: "Bluetooth" }, { name: "LG TV", kind: "screen" }];
+  const outputOf = (reply) => parseDecision(reply, [session("web")], 0, outputs).output;
+  assert.equal(outputOf("OUTPUT device 2 (headphones) | ok"), "device 2");
+  assert.equal(outputOf("OUTPUT headphones | ok"), "device 2");
   assert.equal(parseDecision("OUTPUT Toaster | ok", [session("web")], 0, [{ name: "AirPods", kind: "Bluetooth" }]).output, undefined);
 });
 
@@ -346,7 +368,12 @@ test("a question is read out, and right after it needs no name", async (t) => {
   assert.deepEqual(log.at(-1), ["open"]);
   ear().onPartial("the second one");
   await sleep(SETTLE_ANSWER_MS + 40);
-  assert.deepEqual(log.at(-1), ["web", { answer: "the second one", prompt: 7 }]);
+  assert.deepEqual(log.at(-1), ["web", { answer: "the second one", prompt: 7, isLocal: false }]);
+  const { length } = log;
+  leader.hearMember("web", { say: "I heard the second one." });
+  finish();
+  await sleep(ECHO_MS + 40);
+  assert.deepEqual(log.slice(length), [["say", "I heard the second one."]], "a second try needs the name");
 });
 
 test("the ear is off while a permission is read out", async (t) => {

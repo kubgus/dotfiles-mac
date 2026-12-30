@@ -10,7 +10,7 @@
 import { ECHO_MS, EXPECT_MS, type Language, LOCALES, SETTLE_ANSWER_MS, SETTLE_MS } from "../config.ts";
 import { Listener, type ListenerEvents, type ListenerOptions, type Microphone } from "./listener.ts";
 import { findFixed, type Fixed, isCalled, stripName, toSpeakable } from "./phrases.ts";
-import type { Decision } from "./router.ts";
+import { type Decision, NoRoute } from "./router.ts";
 import { Speaker, type SpeakerEvents } from "./speaker.ts";
 import type { Down, Output, SessionState, Up } from "./types.ts";
 import { normalizeWords } from "./words.ts";
@@ -18,6 +18,8 @@ import { normalizeWords } from "./words.ts";
 export interface Host {
   down(member: string, message: Down): void;
   decide(words: string, sessions: SessionState[], last: number, outputs: Output[], signal: AbortSignal): Promise<Decision>;
+  /** The fast model is needed soon. */
+  warmUp(): void;
   listOutputs(): Promise<Output[]>;
   useOutput(name: string): Promise<void>;
   listWords(): string[];
@@ -85,7 +87,8 @@ export class Leader {
   private isExpecting = false;
   private expecting: NodeJS.Timeout | undefined;
   private isMuted = false;
-  private notes: string[] = [];
+  /** For the agent of each session: what April did and said there since its last words. */
+  private readonly notes = new Map<string, string[]>();
   /** What can play sound, asked anew at each wake: headphones come and go. */
   private outputs: Promise<Output[]> = Promise.resolve([]);
 
@@ -161,6 +164,7 @@ export class Leader {
     this.begin(true);
     this.speaker.chime();
     this.outputs = this.host.listOutputs().catch(() => []);
+    if (!this.isLocal) this.host.warmUp();
   }
 
   private begin(isNamed: boolean): Turn {
@@ -229,7 +233,7 @@ export class Leader {
     if (decision.route === "wait" && !turn.isOver) return;
     this.end(turn);
     if (decision.route === "ignore") turn.unsaid.forEach((line) => this.speaker.say(line));
-    else this.act(decision, turn.text);
+    else this.act(decision, turn);
     this.goOn();
   }
 
@@ -259,18 +263,19 @@ export class Leader {
   }
 
   /** Undefined if the turn has gone on. */
-  private async route({ heard, hasEcho, text }: Turn, signal: AbortSignal): Promise<Decision | undefined> {
+  private async route({ heard, hasEcho, unsaid }: Turn, signal: AbortSignal): Promise<Decision | undefined> {
     const ids = [...this.sessions.keys()];
     const last = Math.max(0, ids.indexOf(this.last ?? ""));
     const states = [...this.sessions.values()].map(({ state }) => state);
     const plain: Decision = { route: hasEcho || isCalled(heard) ? "send" : "ignore", session: last, say: "" };
-    if (states.some(({ isLocal }) => isLocal)) return plain;
+    if (this.isLocal) return plain;
     try {
-      const decision = await this.host.decide(hasEcho ? `April, ${text}` : heard, states, last, await this.outputs, signal);
+      const decision = await this.host.decide(hasEcho ? `${heard}\n(You were saying "${unsaid[0]}", so the beginning can be your own voice.)` : heard, states, last, await this.outputs, signal);
       return signal.aborted ? undefined : decision;
-    } catch {
+    } catch (error) {
+      if (signal.aborted) return undefined;
       // Too slow or not reachable: the main agent can still make sense of it.
-      return signal.aborted ? undefined : plain;
+      return error instanceof NoRoute ? { ...plain, route: "ignore" } : plain;
     }
   }
 
@@ -288,7 +293,13 @@ export class Leader {
     );
   }
 
-  private act({ route, session, say, output }: Decision, words: string): void {
+  private note(member: string, text: string): void {
+    this.notes.set(member, [...(this.notes.get(member) ?? []), text]);
+  }
+
+  private act({ route, session, say, output }: Decision, turn: Turn): void {
+    // With the name, because "April" can also be the month in it.
+    const words = turn.hasEcho ? `April, ${turn.text}` : turn.heard;
     const member = [...this.sessions.keys()][session];
     if (route === "headphones" || route === "mac") {
       this.useMicrophone(route);
@@ -298,27 +309,32 @@ export class Leader {
       void this.moveSound(output);
       return;
     }
+    if (route === "off" || route === "sk" || route === "en") {
+      this.obey(route, turn);
+      return;
+    }
     if (!member) return;
     if (route === "answer") {
-      this.notes.push(`The user said "${words}", and you answered "${say}".`);
+      this.note(member, `The user said "${words}", and you answered "${say}".`);
       this.say(say);
       if (say.endsWith("?")) this.expect();
       return;
     }
     const open = this.sessions.get(member)?.state.prompt;
     if (route === "reply" && open) {
-      this.answer({ member, id: open.id }, words);
+      this.answer({ member, id: open.id }, turn.text);
       return;
     }
     this.touch(member);
-    if (route === "interrupt") {
+    if (route === "interrupt" && this.sessions.get(member)?.state.isBusy) {
       this.host.down(member, { stop: true });
       this.held = this.held.filter((line) => line.member !== member);
-      this.notes.push("You stopped the work that ran, because these words sounded like the user does not want it. What was done so far stays.");
+      this.note(member, "You stopped the work that ran, because these words sounded like the user does not want it. What was done so far stays.");
     }
-    if (say) this.notes.push(`You already said "${say}" to the user.`);
-    this.host.down(member, { words, ...(this.notes.length > 0 ? { note: this.notes.join("\n") } : {}) });
-    this.notes = [];
+    if (say) this.note(member, `You already said "${say}" to the user.`);
+    const note = this.notes.get(member)?.join("\n");
+    this.host.down(member, { words, ...(note ? { note } : {}) });
+    this.notes.delete(member);
     if (say) this.say(say);
   }
 
@@ -358,6 +374,11 @@ export class Leader {
     return [...this.sessions].sort(([, a], [, b]) => usedAt(b) - usedAt(a))[0]?.[0];
   }
 
+  /** One is enough: the fast model would see what all of them do. */
+  private get isLocal(): boolean {
+    return [...this.sessions.values()].some(({ state }) => state.isLocal);
+  }
+
   private touch(member: string): void {
     const session = this.sessions.get(member);
     if (session) session.spokenAt = Date.now();
@@ -365,9 +386,9 @@ export class Leader {
 
   private answer({ member, id }: Prompt, words: string): void {
     this.touch(member);
-    // What the session says to it comes back as a line, and the next question as its state.
-    this.willExpect = true;
-    this.host.down(member, { answer: words, prompt: id });
+    // The next question comes back as a new state, and is read out then. If this was no answer, the
+    // next try needs the name, or the talk in a room would be read as one again and again.
+    this.host.down(member, { answer: words, prompt: id, isLocal: this.isLocal });
   }
 
   /** Reads out one question at a time, and forgets one that was answered at the keyboard. */

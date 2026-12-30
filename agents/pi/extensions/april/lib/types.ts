@@ -27,5 +27,5 @@ export type Down =
   | { stop: true }
   /** The exact words of the user, and what April did and said since the last ones. */
   | { words: string; note?: string }
-  /** Counts only while that question is still open. */
-  | { answer: string; prompt: number };
+  /** Counts only while that question is still open. isLocal: no hosted model may read it. */
+  | { answer: string; prompt: number; isLocal: boolean };

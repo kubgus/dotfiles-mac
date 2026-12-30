@@ -1,13 +1,13 @@
 // An open dialog as it is read out, and what the words of the user do to it.
 //
 // Trust boundary: a permission is never up to a model. It takes "approve", said alone, right after
-// the whole request was read out with the microphone off, or with April's name. What sounds the
+// the whole request was read out with the microphone off, or later with April's name. What sounds the
 // same as something else is not approved by voice: dots and dashes are read, and a text with
 // other signs or letters needs the keyboard.
 import type { OpenPermission, OpenPrompt, OpenQuestion } from "../../shared/open-prompts.ts";
 import { findFixed } from "./phrases.ts";
 import type { Reading } from "./router.ts";
-import { matchOptions } from "./words.ts";
+import { matchOptions, normalizeWords } from "./words.ts";
 
 // Longer than this, nobody follows it by ear.
 const MAX_SPOKEN_CHARS = 300;
@@ -44,11 +44,12 @@ function answerPermission(prompt: OpenPermission, words: string): string {
     prompt.approve?.();
     return "Approved.";
   }
-  return canApprove(prompt) ? `I heard "${words}". Approve, or deny?` : "This one needs the keyboard, or say deny.";
+  return canApprove(prompt) ? `I heard "${words}". Say April, approve, or April, deny.` : "This one needs the keyboard. Or say April, deny.";
 }
 
 async function answerQuestion(prompt: OpenQuestion, words: string, read: Read): Promise<string> {
   const { title, options, isMulti } = prompt.read();
+  if (/^(repeat|say (it|that) again)$/.test(normalizeWords(words))) return describePrompt(prompt);
   const matched = matchOptions(words, options);
   const reading: Reading =
     matched.length > 0 ? { kind: "answer", picked: matched, hasNote: false } : await read(words, title, options);
@@ -62,7 +63,7 @@ async function answerQuestion(prompt: OpenQuestion, words: string, read: Read): 
       prompt.answer([]);
       return "Okay.";
     case "unclear":
-      return `I heard "${words}". Which one do you mean?`;
+      return `I heard "${words}". Say April, and which one you mean.`;
     default:
       if (!isMulti && reading.picked.length > 1) return "Only one of them, please.";
       prompt.answer(reading.picked, reading.hasNote ? words : undefined);

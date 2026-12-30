@@ -4,8 +4,10 @@ import Speech
 
 let pauseSeconds = 1.6
 // The next recognizer starts first and overlaps, so that the name is not cut in two.
-let nextStartsAt = 23.0
-let replacedAt = 26.0
+let nextStartsAt = 10.0
+let replacedAt = 13.0
+// Where no sentence ends before the name, this much of what was said in front of it goes along.
+let wordsBeforeName = 12
 // Since the name. A television that says it must not stream on.
 let longestTurn = 45.0
 
@@ -130,13 +132,14 @@ actor Ear {
         text.range(of: namePattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
-    /// From the sentence with the name on. What was said before it was not for April.
+    /// From the sentence with the name on, as far as the recognizer can tell where that begins.
     /// Nothing if the recognizer has thought better of it, and there is no name any more.
     private static func cut(_ text: String) -> String {
         guard let name = text.range(of: namePattern, options: [.regularExpression, .caseInsensitive]) else { return "" }
         let before = text[..<name.lowerBound]
-        guard let end = before.lastIndex(where: { ".!?".contains($0) }) else { return text }
-        return text[text.index(after: end)...].trimmingCharacters(in: .whitespaces)
+        let start = before.lastIndex(where: { ".!?".contains($0) }).map(text.index(after:)) ?? text.startIndex
+        let kept = text[start..<name.lowerBound].split(separator: " ").suffix(wordsBeforeName)
+        return (kept.first.map { text[$0.startIndex...] } ?? text[name.lowerBound...]).trimmingCharacters(in: .whitespaces)
     }
 
     private func look(at recognizer: Recognizer) async {

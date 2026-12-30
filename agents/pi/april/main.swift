@@ -11,9 +11,9 @@
 //
 // Privacy: everything in the room is heard, so what is not meant for April never leaves this
 // process, and nothing is written to a disk. Apple's recognizer has no way to forget, and hands old
-// words back with new ones. So it is replaced at each pause, and before it is 30 s old. Only a
-// sentence for April can outlast that, until its end. While "open", every word counts as for
-// April. Memory is freed, not wiped.
+// words back with new ones. So it is replaced at each pause, and after 13 s without one. A sentence
+// for April keeps its recognizer to the end, 45 s at most, and with it what was said just before.
+// While "open", every word counts as for April. Memory is freed, not wiped.
 import AVFoundation
 import Speech
 

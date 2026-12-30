@@ -38,10 +38,6 @@ export class Member {
     this.up = up;
   }
 
-  get isLocal(): boolean {
-    return this.ctx.model?.provider === LOCAL_PROVIDER;
-  }
-
   publish(): void {
     this.up({ state: this.describe() });
   }
@@ -81,7 +77,7 @@ export class Member {
     // The user is there, although no key was pressed: for the prompt queue.
     this.pi.events.emit("user-input", undefined);
     if ("answer" in message) {
-      await this.answer(message.answer, message.prompt);
+      await this.answer(message);
       return;
     }
     this.outbox.push(message);
@@ -115,17 +111,18 @@ export class Member {
     return { id: this.promptId, say, isPermission: prompt.kind === "permission" };
   }
 
-  private async answer(words: string, id: number): Promise<void> {
+  private async answer({ answer: words, prompt: id, isLocal }: Extract<Down, { answer: string }>): Promise<void> {
     const { shown } = this;
     // Answered at the keyboard meanwhile.
     if (!shown || this.look()?.id !== id) return;
     const read = async (said: string, title: string, options: string[]): Promise<Reading> => {
-      if (this.isLocal) return { kind: "answer", picked: [], hasNote: true };
+      // Without a model, only a question without options takes just any words.
+      if (isLocal) return options.length > 0 ? { kind: "unclear" } : { kind: "answer", picked: [], hasNote: true };
       const reading = await readAnswer(this.ctx, said, title, options);
       // The model took its time, and the question can be gone.
       return this.look()?.id === id ? reading : { kind: "unclear" };
     };
-    const say = await answerPrompt(shown.prompt, words, read).catch(() => "I did not get that. Please say the number.");
+    const say = await answerPrompt(shown.prompt, words, read).catch(() => "I did not get that. Say April, and the number.");
     this.up({ say });
     this.publish();
   }

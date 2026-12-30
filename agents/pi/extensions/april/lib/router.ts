@@ -1,13 +1,13 @@
 // The fast model. It decides where the words of the user go and says one sentence, or finds out
-// which answer to a question they mean. It never writes what the main agent or a dialog gets:
-// that is always what the user said. It sees no file, no tool result and no permission dialog.
+// which answer to a question they mean. It never writes the words that the main agent or a dialog
+// gets: those are always the user's own. Only the note next to them says what it said aloud. It sees no file, no tool result and no permission dialog.
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { toLine } from "../../peers/lib/text.ts";
 import { FAST_MODELS, FAST_TIMEOUT_MS } from "../config.ts";
 import type { Output, SessionState } from "./types.ts";
 
-const ROUTES = ["ignore", "wait", "answer", "reply", "interrupt", "headphones", "mac", "output", "send"] as const;
+const ROUTES = ["ignore", "wait", "answer", "reply", "interrupt", "headphones", "mac", "output", "off", "sk", "en", "send"] as const;
 
 export interface Decision {
   route: (typeof ROUTES)[number];
@@ -36,11 +36,13 @@ IGNORE website |
 The routes:
 IGNORE - not said to you.
 WAIT - said to you, but the sentence is clearly not finished.
-INTERRUPT - the session is busy and the user rejects what it does right now: "no, not that one", "don't touch that", "leave it, we do it differently". It is stopped at once and then gets the words. An addition or a wish for later is no reason to stop.
-ANSWER - thanks, small talk, or a question that the list of sessions fully answers. Also to ask which session is meant, if you really cannot tell.
+INTERRUPT - the session is busy and the user rejects what it does right now: "no, not that one", "don't touch that", "drop it, we keep it as it was". It is stopped at once and then gets the words. An addition or a wish for later is no reason to stop.
+ANSWER - thanks, small talk, or how it is going, if the list of sessions fully answers it. Never for "why", for your opinion ("is this good, April?") or for anything you would have to guess or look up: that is SEND. Also to ask which session is meant, if you really cannot tell.
 HEADPHONES - you should listen through the microphone of the headphones from now on. Only if they speak of listening, the microphone or the input.
 MAC - you should listen through the microphone of the Mac again. Only then, too.
-OUTPUT - the sound should play somewhere else, for example "use my headphones" or "put it on the speakers". In place of the session, write the name of the audio output from the list, exactly. Headphones and earbuds are nearly always the Bluetooth one, whatever its name.
+OUTPUT - the sound should play somewhere else, for example "use my headphones" or "put it on the speakers". In place of the session, write the name of the audio output from the list, exactly, like "OUTPUT LG TV | Switching to the TV."
+OFF - you should go away, sleep or stop listening.
+SK or EN - you should listen for Slovak, or for English, from now on.
 SEND - everything else: tasks, questions, opinions, additions, another model or setting. The main agent can do all of that and knows what was talked about. If it is busy, it gets the words before its next step. When in doubt between SEND and ANSWER, use SEND.
 The session is a name from the list. The user means the last used one, unless the words are about the work or the name of another one: then take that.
 The sentence is what you say aloud, short and natural, in English even if the user speaks Slovak. For SEND and INTERRUPT at most six words, like "On it." or "Okay, stopping that." Never claim that work is done, never say that something is impossible. Empty for WAIT and IGNORE.`;
@@ -66,6 +68,9 @@ function listNames(sessions: SessionState[]): string[] {
   });
 }
 
+/** It answered with something else than a route, which it does for a sentence that is not for it. */
+export class NoRoute extends Error {}
+
 export function describeSessions(sessions: SessionState[], last: number): string {
   const names = listNames(sessions);
   return sessions
@@ -80,12 +85,27 @@ export function describeSessions(sessions: SessionState[], last: number): string
     .join("\n");
 }
 
+const HEADPHONES = "headphones or speaker over Bluetooth";
+
+/** A pair of headphones can be called "device 2". */
+function describeOutput({ name, kind }: Output): string {
+  return `${name} (${kind === "Bluetooth" ? HEADPHONES : kind})`;
+}
+
+/** By its name, or as the only one over Bluetooth if the model wrote what it is. */
+function findOutput(written: string, outputs: Output[]): string | undefined {
+  const named = outputs.find(({ name }) => written.startsWith(name));
+  if (named) return named.name;
+  const wireless = outputs.filter(({ kind }) => kind === "Bluetooth");
+  return /headphone|bluetooth|airpod|earbud/i.test(written) && wireless.length === 1 ? wireless[0].name : undefined;
+}
+
 export function parseDecision(reply: string, sessions: SessionState[], last: number, outputs: Output[] = []): Decision {
   const [target, say = ""] = reply.trim().split("\n")[0].split("|");
   const [, word = "", name = ""] = /^\W*([A-Z]+)\b\s*(.*)$/.exec(target.trim()) ?? [];
   const route = ROUTES.find((known) => known === word.toLowerCase());
-  if (!route) throw new Error(`the fast model gave no route: ${reply.slice(0, 80)}`);
-  if (route === "output") return { route, session: last, say: say.trim(), output: outputs.find((known) => name.trim().startsWith(known.name))?.name };
+  if (!route) throw new NoRoute(`the fast model gave no route: ${reply.slice(0, 80)}`);
+  if (route === "output") return { route, session: last, say: say.trim(), output: findOutput(name.trim(), outputs) };
   const session = listNames(sessions).findIndex((known) => known.toLowerCase() === name.trim().toLowerCase());
   return { route, session: session < 0 ? last : session, say: say.trim() };
 }
@@ -113,7 +133,7 @@ export function findFastModel(ctx: ExtensionContext) {
   return newest;
 }
 
-/** Opens the connection while the user still speaks. The first request costs about a second more. */
+/** Opens the connection while the user still speaks. After a pause the first request takes longer. */
 export async function warmUp(ctx: ExtensionContext): Promise<void> {
   await ask(ctx, "Reply with OK.", "OK?").catch(() => {});
 }
@@ -143,7 +163,7 @@ export async function decide(
 ): Promise<Decision> {
   const hasQuestion = sessions.some(({ prompt }) => prompt);
   const system = hasQuestion ? ROUTER.replace("\nINTERRUPT", `${REPLY}\nINTERRUPT`) : ROUTER;
-  const reply = await ask(ctx, system, `Sessions:\n${describeSessions(sessions, last)}\n\nAudio outputs: ${outputs.map(({ name, kind }) => `${name} (${kind})`).join(", ") || "none"}\n\nThe user said: ${words}`, signal);
+  const reply = await ask(ctx, system, `Sessions:\n${describeSessions(sessions, last)}\n\nAudio outputs: ${outputs.map(describeOutput).join(", ") || "none"}\n\nThe user said: ${words}`, signal);
   return parseDecision(reply, sessions, last, outputs);
 }
 
