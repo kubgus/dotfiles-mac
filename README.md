@@ -71,6 +71,8 @@ and `./_setup.py prune`. An edit to anything linked is live in the next session.
 | `vendor/caveman` | a plugin; its mode starts with `/caveman` | - |
 
 - **Another agent**: link `shared/instructions.md` to where it reads global instructions.
+- **Only in this repo**: `snapshot-mac`, which updates `apps/` and `macos/` from this Mac. The
+  file is in `.agents/skills/`, where Pi reads it, and linked from `.claude/skills/`.
 - **Only in `~/Documents/Workspaces`**: `whatsapp`, `scouting-teepee` and
   `calendar-reminders` are real files in its `.agents/skills/`, where Pi reads them, and
   links in its `.claude/skills/`. They are not in this repo, so a new Mac needs them copied.
@@ -83,6 +85,8 @@ and `./_setup.py prune`. An edit to anything linked is live in the next session.
 - **Edit a file**: nothing to run, unless launchd reads it. Those are copies, so run the
   scope again.
 - **Add a command**: put it in the `bin/` of its scope, executable, and run the scope.
+- **Install an app or change a setting**: ask for the `snapshot-mac` skill, or run
+  `brew bundle dump --force --file=apps/Brewfile` and `macos/apply.py --save`.
 - **Add a scope**: a folder with a `_setup.toml`. `./_setup.py --help` has the format.
 - **Update a submodule**: check out the new version in it and commit. For `playwright-mcp`,
   copy the versions it pins into `agents/vendor/package.json`, run `npm install` there, then

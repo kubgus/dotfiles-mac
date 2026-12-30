@@ -1,5 +1,5 @@
-# After installing or removing something: brew bundle dump --force --file=apps/Brewfile
-# It lists what was asked for, not what came along as a dependency.
+# The Brewfile lists what was asked for, not what came along as a dependency. The skill
+# snapshot-mac updates it.
 optional = true
 manual = [
     'brew bundle --file=apps/Brewfile',
