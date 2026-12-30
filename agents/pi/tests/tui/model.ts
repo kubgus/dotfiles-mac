@@ -18,7 +18,7 @@ function toMessage(answer: Answer | undefined) {
   if (answer === undefined) return fauxAssistantMessage("nothing left to do");
   if (typeof answer === "string") return fauxAssistantMessage(answer);
   const calls = "code" in answer ? [{ name: "codemode", args: { code: answer.code } }] : answer.calls;
-  return fauxAssistantMessage([fauxText("working"), ...calls.map(({ name, args }) => fauxToolCall(name, args))], {
+  return fauxAssistantMessage([fauxText("working"), ...calls.map(({ name, args }) => fauxToolCall(name, args as Parameters<typeof fauxToolCall>[1]))], {
     stopReason: "toolUse",
   });
 }

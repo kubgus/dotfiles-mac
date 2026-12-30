@@ -85,13 +85,15 @@ export function registerCreate(pi: ExtensionAPI, getTeam: () => Team): void {
         }),
       ),
     }),
-    async execute(_toolCallId, { instructions, deliverable, cwd, worktree, ...params }, _signal, _onUpdate, ctx) {
+    async execute(_toolCallId, { instructions, deliverable, cwd, worktree, caveman, ...params }, _signal, _onUpdate, ctx) {
       requireModel(params.provider, params.model, ctx);
       const directory = resolve(ctx.cwd, (cwd ?? ".").replace(/^~(?=\/|$)/, homedir()));
       const copy = worktree ? await createWorktree(directory, params.name) : undefined;
       const task = `${instructions}\n\nReport back: ${deliverable}`;
       const spec = {
         ...params,
+        // Unknown to the types, because the parameter is there only with the submodule.
+        ...(caveman === true ? { caveman } : {}),
         cwd: copy?.cwd ?? directory,
         worktree: copy?.worktree,
         sessionId: randomUUID(),

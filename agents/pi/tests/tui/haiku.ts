@@ -23,7 +23,7 @@ export default function (pi: ExtensionAPI) {
     const rule = RULES.find(({ on }) => news.includes(on));
     if (!rule) return fauxAssistantMessage(".");
     if (!rule.call) return fauxAssistantMessage(rule.say);
-    return fauxAssistantMessage([fauxText(rule.say), fauxToolCall(...rule.call)], { stopReason: "toolUse" });
+    return fauxAssistantMessage([fauxText(rule.say), fauxToolCall(rule.call[0], rule.call[1] as Parameters<typeof fauxToolCall>[1])], { stopReason: "toolUse" });
   };
   // She asks more than one thing at a time.
   faux.setResponses([answer, answer, answer]);
