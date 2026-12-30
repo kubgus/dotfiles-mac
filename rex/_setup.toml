@@ -4,6 +4,10 @@ manual = [
     'Install Rex from https://www.superlogical.com/rex (Homebrew has no cask), then: rex skill setup',
     'Settings > Theme > Import > rex/themes/nightfly (with Remote Control on: rex do client.theme.import path=<file>)',
     'Settings > cursor blink speed > Off (with Remote Control on: rex do client.setting.terminal.cursor.blink value=off)',
+    # Every program and agent in Rex gets these. Finder and Full Disk Access each open nearly
+    # every file. Decided on 2026-12-30.
+    'Permissions of Rex Server, on: Screen Recording, Camera, Calendars, Reminders, Automation > Music',
+    'Permissions of Rex Server, off: Full Disk Access, Automation > Finder, Reminders and System Events, Media, Bluetooth',
 ]
 
 [needs]

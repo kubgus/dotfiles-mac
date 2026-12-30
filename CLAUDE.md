@@ -16,6 +16,9 @@ Every tracked file is the real one; `$HOME` links back to it. Each folder with a
   `sudo` and `brew` first on `PATH`. A temp `HOME` alone still reaches the real launchd.
 - **launchd files are the exception**: copies, never links, so an edit needs its scope
   run again. The one in `nosleep/` is owned by root and asks for a password.
+- **Swift programs**: `_setup.py` builds a scope's `*.swift`. macOS ties a permission to the
+  exact binary, so an edit to `keyboardlock/` costs Kubo a trip to System Settings, and one
+  to `menubar/` may ask for the camera again. Collect such edits, and say so before the build.
 - **`agents/` is the switch**: `shared/` reaches Claude Code and Pi, `claude/` and `pi/`
   one of them. To change who gets a thing, move it. Text in `shared/` names no tool that
   only one of them has. A skill `description` with a colon in it needs `>-` or quotes:
