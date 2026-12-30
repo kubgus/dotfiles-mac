@@ -170,8 +170,8 @@ export default function (pi: ExtensionAPI) {
     return message && { entries: [...event.entries, { type: "custom_message" as const, ...message }], continue: true };
   });
   pi.on("agent_settled", () => member?.noteEnd(reply, hasFailed));
-  pi.on("tool_execution_start", ({ toolCallId, toolName }) => member?.noteTool(toolCallId, toolName));
-  pi.on("tool_execution_end", ({ toolCallId }) => member?.noteTool(toolCallId, undefined));
+  pi.on("tool_execution_start", ({ toolCallId, toolName, args }) => member?.noteToolStart(toolCallId, toolName, args));
+  pi.on("tool_execution_end", ({ toolCallId, isError }) => member?.noteToolEnd(toolCallId, isError));
 
   // pi's own dialogs do not offer themselves, and must not wait without a word.
   pi.on("ui_prompt_start", ({ kind, title }) => {

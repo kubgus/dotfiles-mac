@@ -14,6 +14,7 @@ const { parseVerdict } = await load("april/lib/gate.ts");
 const { findFastModel } = await load("april/lib/model.ts");
 const { trim } = await load("april/lib/mind.ts");
 const { silenceReports } = await load("april/lib/quiet-terminal.ts");
+const { describeCall } = await load("april/lib/activity.ts");
 const { toPrompt } = await load("april/lib/self.ts");
 const { Guard } = await load("april/lib/guard.ts");
 const { renderStatus } = await load("april/lib/status.ts");
@@ -697,6 +698,34 @@ test("of what an agent says on its way she hears the latest, and can keep it to 
   assert.equal(april.contexts.length, 2);
   april.leader.hearMember("web", { progress: "Filed three." });
   await until(() => april.said().at(-1) === "Three are filed.", "the result");
+});
+
+test("a second session is not stopped on the side", async (t) => {
+  const send = (name, when) => call("send", { session: name, message: "x", when });
+  const sessions = [session("web"), session("api", { isBusy: true })];
+  const april = wake(t, sessions, [{ text: "On it.", calls: [send("web", "after_this_step"), send("api", "now")] }, "Only web."]);
+  april.hear("April do it in web");
+  await settle();
+  assert.deepEqual(april.sent().map(([to]) => to), ["web"]);
+});
+
+test("she looks into a busy session without asking its agent", async (t) => {
+  const activity = ["asked: scan", "bash: ocr receipt.jpg"];
+  const april = wake(t, [session("web", { isBusy: true, activity }), session("api")], [{ calls: [call("look", { session: "web" })] }, "It reads the receipt."]);
+  april.hear("April what is web doing");
+  await settle();
+  assert.deepEqual(april.sent(), []);
+  assert.deepEqual(april.said(), ["It reads the receipt."]);
+  assert.match(JSON.stringify(april.contexts[1].messages), /ocr receipt/);
+});
+
+test("a step keeps no secret", () => {
+  for (const command of ["curl -H 'Authorization: Bearer abcdefghij123456' x", "export API_KEY=abcd1234efgh", "psql postgres://u:hunter2pass@db/x", "echo sk-ant-abcdefghijklmnop1234"]) {
+    const line = describeCall("bash", { command });
+    assert.match(line, /\[hidden\]/, line);
+    assert.doesNotMatch(line, /abcdefghij|abcd1234|hunter2/);
+  }
+  assert.equal(describeCall("read", { path: "a.ts" }), "read: a.ts");
 });
 
 test("her name with an ending does not wake her either", async (t) => {

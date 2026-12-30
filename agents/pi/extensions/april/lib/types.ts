@@ -14,6 +14,8 @@ export interface SessionState {
   /** Its main model runs on this Mac, so nothing of it may reach a hosted one. */
   isLocal: boolean;
   isBusy: boolean;
+  /** The latest steps, the oldest first: see activity.ts. */
+  activity?: string[];
   /** The tool call that runs. pi hands over no message before its end. */
   tool?: { name: string; since: number };
   /** When the user last wrote or spoke to it. */

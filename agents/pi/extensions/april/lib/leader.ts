@@ -746,12 +746,21 @@ export class Leader {
     );
   }
 
-  private actInSession(name: string, given: ToolCall["arguments"], text: (key: string) => string): { text: string; isError?: boolean } {
+  private actInSession(name: string, given: ToolCall["arguments"], text: (key: string) => string): { text: string; isError?: boolean; again?: boolean } {
     const target = this.findSession(text("session"));
     if (!target) return { text: `There is no such session. There is: ${this.listSessions().map((session) => session.name).join(", ")}`, isError: true };
+    // Only reading, so it is not told as a message that went somewhere.
+    if (name === "look") return { text: this.look(target.member), again: true };
     const result = this.actOn(target, name, given, text);
     if (!result.isError) this.reached.add(target.name);
     return result;
+  }
+
+  /** In quotes, because an agent wrote much of it. */
+  private look(member: string): string {
+    const { activity = [], tool } = this.sessions.get(member) as SessionState;
+    const running = tool ? `Running now: ${tool.name}, for ${secondsSince(tool.since)} s.` : "No tool runs now.";
+    return `${running} The latest steps, the oldest first: ${JSON.stringify(activity)}. Now answer the user from this, or ask them.`;
   }
 
   private actOn(
@@ -772,6 +781,11 @@ export class Leader {
         if (state.prompt?.question && !this.hinted.has(member)) {
           this.hinted.add(member);
           return { text: "Not sent: this agent waits for the answer to its question. If this is the answer, use answer. If it is something else, send it again.", isError: true };
+        }
+        // A second session stopped for one sentence has mostly not been asked for.
+        if (given.when === "now" && state.isBusy && this.reached.size > 0 && !this.reached.has(target.name) && !this.hinted.has(member)) {
+          this.hinted.add(member);
+          return { text: `Not sent: this would stop ${target.name} too. Send it again only if their words were also about ${target.name}.`, isError: true };
         }
         this.host.down(member, { message: text("message"), said, ...(given.when === "now" ? { isNow: true } : {}) });
         if (!state.isBusy) return { text: "Passed on. It starts now." };

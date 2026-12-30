@@ -6,6 +6,7 @@ import { basename } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { findPrompt, type OpenPrompt } from "../../shared/open-prompts.ts";
+import { Activity, describeCall, toActivity } from "./activity.ts";
 import { LOCAL_PROVIDER } from "../config.ts";
 import type { Guard } from "./guard.ts";
 import { runCommand } from "./commands.ts";
@@ -34,7 +35,23 @@ function readLast(ctx: ExtensionContext, role: "user" | "assistant"): string | u
   return texts.length > 0 ? cut(texts[texts.length - 1]) : undefined;
 }
 
+/** The steps from before April was on or before a reload. */
+function readActivity(ctx: ExtensionContext): Activity {
+  const activity = new Activity();
+  for (const entry of ctx.sessionManager.getBranch()) {
+    if (entry.type !== "message" || (entry.message.role !== "user" && entry.message.role !== "assistant")) continue;
+    const { role, content } = entry.message;
+    const parts = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
+    for (const part of parts) {
+      if (part.type === "text" && part.text.trim()) activity.add(toActivity(role === "user" ? "asked" : "said", part.text));
+      if (part.type === "toolCall") activity.add(describeCall(part.name, part.arguments));
+    }
+  }
+  return activity;
+}
+
 export class Member {
+  private readonly activity: Activity;
   private readonly pi: ExtensionAPI;
   private readonly ctx: ExtensionContext;
   private readonly up: (message: Up) => void;
@@ -60,6 +77,7 @@ export class Member {
     this.pi = pi;
     this.ctx = ctx;
     this.up = up;
+    this.activity = readActivity(ctx);
     this.lastUser = readLast(ctx, "user");
     this.lastAgent = readLast(ctx, "assistant");
     this.lookForName();
@@ -71,13 +89,21 @@ export class Member {
 
   noteUser(text: string): void {
     this.lastUser = cut(text);
+    this.activity.add(toActivity("asked", text));
     this.usedAt = Date.now();
     this.publish();
   }
 
-  noteTool(id: string, name: string | undefined): void {
-    if (name) this.tools.set(id, { name, since: Date.now() });
-    else this.tools.delete(id);
+  noteToolStart(id: string, name: string, args: unknown): void {
+    this.tools.set(id, { name, since: Date.now() });
+    this.activity.add(describeCall(name, args));
+    this.publish();
+  }
+
+  noteToolEnd(id: string, isError: boolean): void {
+    const call = this.tools.get(id);
+    if (call && isError) this.activity.add(`${call.name} failed`);
+    this.tools.delete(id);
     this.publish();
   }
 
@@ -90,6 +116,7 @@ export class Member {
 
   noteProgress(text: string): void {
     this.lastAgent = cut(text);
+    this.activity.add(toActivity("said", text));
     this.publish();
     this.up({ progress: cut(text) });
   }
@@ -100,6 +127,7 @@ export class Member {
     this.isStopping = false;
     this.tools.clear();
     if (text && !hasFailed) this.lastAgent = cut(text);
+    if (text) this.activity.add(toActivity(hasFailed ? "failed" : "said", text));
     this.publish();
     if (text) this.up({ done: { text: cut(text), hasFailed } });
     this.deliver();
@@ -182,6 +210,7 @@ export class Member {
       folder: cwd.replace(homedir(), "~"),
       isLocal: model?.provider === LOCAL_PROVIDER,
       isBusy: this.isRunning,
+      activity: this.activity.lines,
       ...(tool ? { tool } : {}),
       usedAt: this.usedAt,
       ...(this.lastUser ? { lastUser: this.lastUser } : {}),
