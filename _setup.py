@@ -220,6 +220,8 @@ def is_repo_link(path: Path) -> bool:
 
 def is_installed(scope: Scope) -> bool:
     copies = [dest for _, dest, _ in scope.agent + scope.daemon]
+    if scope.binary:
+        copies.append(scope.binary)
     return any(is_repo_link(d) for d, _ in scope.links) or any(d.exists() for d in copies)
 
 
