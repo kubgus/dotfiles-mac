@@ -152,7 +152,7 @@ async function play(ctx: ExtensionContext, { sessions = ALL, steps, check }: Sce
     }
     await quiet();
     if (said.length > 0) firstMs.push(spoken - start);
-    lines.push(...sent.map(([to, down]) => `  -> ${to}: ${JSON.stringify(down).slice(0, 330)}`), `  April: ${said.join(" ")}`);
+    lines.push(...sent.map(([to, down]) => `  -> ${to}${"isNow" in down || "stop" in down ? " (STOPPED)" : ""}: ${JSON.stringify(down).slice(0, 330)}`), `  April: ${said.join(" ")}`);
     speaker.isBusy = false;
     voice.onIdle();
     await new Promise((resolve) => setTimeout(resolve, 250));
