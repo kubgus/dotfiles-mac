@@ -31,6 +31,9 @@ Every tracked file is the real one; `$HOME` links back to it. Each folder with a
   `node --test agents/pi/tests/*.mjs`. It uses a fake `claude`, so it costs nothing, and does
   not notice a change in the real one. The test of the prompt queue starts the installed pi
   with a scripted model, so run it after an update of pi too.
+- **April** (`agents/pi/extensions/april/`): running Pi sessions load her from this repo, so build
+  a change in a git worktree and merge it once it passes. After a change to a prompt, also run
+  `pi -p x --no-session --no-extensions -e agents/pi/tests/april-live.ts`: real model, ~1 min.
 - **`agents/shared/mcp.json`** reaches Claude Code only through `./_setup.py claude`.
 - Never name a file `CLAUDE.md` or `AGENTS.md` under `agents/`: a session in this repo
   would load it.
