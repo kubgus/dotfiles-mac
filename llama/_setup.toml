@@ -23,5 +23,5 @@ paths = [
 [link]
 # Not its folder: the router keeps its socket, lock and service state there.
 "models.ini" = "~/.config/llama.cpp/"
-"profile.zsh" = "~/.zprofile.d/local-models.zsh"
+"profile.zsh" = "~/.zprofile.d/llama.zsh"
 "dotfiles-llama-server" = "~/.local/libexec/"

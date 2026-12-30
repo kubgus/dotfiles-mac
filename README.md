@@ -28,12 +28,12 @@ has.
 
 | Folder | What it is | Needs |
 |---|---|---|
-| `shell/` | zsh profile, global git ignores, general commands in `~/Bin` | - |
+| `shell/` | zsh profile, settings of git and uv, general commands in `~/Bin` | - |
 | `rex/` | the Rex terminal: keys, sessions, theme | - |
 | `agents/claude/` | Claude Code: what only it gets, and the links to what it shares | `shell` |
 | `nvim/` | Neovim | `claude` |
-| `local-models/` * | the llama.cpp router and its model presets | `shell` |
-| `agents/pi/` * | Pi: settings, extensions, the SearXNG behind its web search | `claude`, `local-models` |
+| `llama/` * | the llama.cpp router and its model presets | `shell` |
+| `agents/pi/` * | Pi: settings, extensions, the SearXNG behind its web search | `claude`, `llama` |
 | `nosleep/` * | keeps the Mac awake with the lid shut, and a root watchdog for it | `shell` |
 | `keyboardlock/` * | blocks the keyboard and the trackpad for cleaning; the only one with Accessibility | - |
 | `menubar/` * | menu bar cup: keep awake, app switcher, starts the keyboard lock | `nosleep`, `keyboardlock` |
