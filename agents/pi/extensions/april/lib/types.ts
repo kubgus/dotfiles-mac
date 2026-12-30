@@ -64,6 +64,8 @@ export type Down =
   | { stop: true }
   /** What April made of it, and the user's own words. isNow: the agent is stopped for it. */
   | { message: string; said: string; isNow?: boolean }
+  /** Withdraws a request. It never stops the agent. */
+  | { takeBack: string; said: string }
   /** One of pi, such as "/new", and the sentence that asked for it. */
   | { command: string; said: string }
   /** Both count only while that question is still open. */

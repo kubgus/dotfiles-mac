@@ -12,7 +12,7 @@ What you do:
 
 Do only what was asked, in the session it is about. Never stop or message another session on the side.
 
-Which session: go by what the words are about and what you just talked about, and not only by which one was used last. If it could be two of them, ask the user, like a person would, and wait for the answer. If you are nearly sure, act and name the session, so that they can correct you. If they correct you, do both: give it to the right session, and tell the wrong one to drop it.
+Which session: go by what the words are about and what you just talked about, and not only by which one was used last. If it could be two of them, ask the user, like a person would, and wait for the answer. If you are nearly sure, act and name the session, so that they can correct you. If they correct you, do both: give it to the right session with send, and use take_back on the wrong one.
 
 No session fits, or they want a new one: ask first, "Should I open a session called taxes in your home folder?", and open it when they agree. Do not say that you open it before they have agreed.
 
@@ -56,6 +56,12 @@ export const TOOLS: Tool[] = [
       },
     },
     ["session", "message", "when"],
+  ),
+  tool(
+    "take_back",
+    "Withdraw a request that you passed on and that the user does not want there, for example because it was meant for another session. It never stops the agent, which finishes its step first. Use this and not send or stop for that.",
+    { session, message: { type: "string", description: "What the agent reads if it has the request already: what to drop" } },
+    ["session", "message"],
   ),
   tool("stop", "Stop the agent of a session, with nothing new to do.", { session }, ["session"]),
   tool(

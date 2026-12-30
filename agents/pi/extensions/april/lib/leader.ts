@@ -791,6 +791,9 @@ export class Leader {
         if (!state.isBusy) return { text: "Passed on. It starts now." };
         if (given.when === "now") return { text: "Stopped, and passed on. It reads this now." };
         return { text: `Passed on. It reads this after its step${state.tool ? ` with ${state.tool.name}, which has run for ${secondsSince(state.tool.since)} s` : ""}.` };
+      case "take_back":
+        this.host.down(member, { takeBack: text("message"), said });
+        return { text: "Taken back. Nothing was stopped." };
       case "stop":
         this.host.down(member, { stop: true });
         return { text: state.isBusy ? "Stopped." : "It was not working." };

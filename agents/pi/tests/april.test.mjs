@@ -15,6 +15,7 @@ const { findFastModel } = await load("april/lib/model.ts");
 const { trim } = await load("april/lib/mind.ts");
 const { silenceReports } = await load("april/lib/quiet-terminal.ts");
 const { describeCall } = await load("april/lib/activity.ts");
+const { Member } = await load("april/lib/member.ts");
 const { toPrompt } = await load("april/lib/self.ts");
 const { Guard } = await load("april/lib/guard.ts");
 const { renderStatus } = await load("april/lib/status.ts");
@@ -707,6 +708,26 @@ test("a second session is not stopped on the side", async (t) => {
   april.hear("April do it in web");
   await settle();
   assert.deepEqual(april.sent().map(([to]) => to), ["web"]);
+});
+
+test("taking a request back stops nobody, and an unread one is just gone", async (t) => {
+  const april = wake(t, [session("web", { isBusy: true })], [{ text: "Web drops it.", calls: [call("take_back", { session: "web", message: "Drop the test." })] }]);
+  april.hear("April no not in web");
+  await settle();
+  assert.deepEqual(april.sent(), [["web", { takeBack: "Drop the test.", said: "April no not in web" }]]);
+  const sent = [];
+  let isIdle = false;
+  let aborted = 0;
+  const pi = { events: { emit() {} }, sendUserMessage: (text) => sent.push(text), getSessionName: () => "web" };
+  const ctx = { cwd: "/tmp", isIdle: () => isIdle, abort: () => (aborted += 1), sessionManager: { getBranch: () => [] } };
+  const member = new Member(pi, ctx, new Guard(() => {}), () => {});
+  member.noteStart();
+  await member.hear({ message: "Add a test.", said: "add a test" });
+  await member.hear({ takeBack: "Drop the test.", said: "no" });
+  assert.equal(member.takeForTurn(), undefined);
+  await member.hear({ takeBack: "Drop the test.", said: "no" });
+  assert.match(member.takeForTurn().content, /Drop the test/);
+  assert.equal(aborted, 0);
 });
 
 test("she looks into a busy session without asking its agent", async (t) => {

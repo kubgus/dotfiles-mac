@@ -156,7 +156,12 @@ export class Member {
     }
     // The user is there, although no key was pressed: for the prompt queue.
     this.pi.events.emit("user-input", undefined);
-    if ("command" in message) {
+    if ("takeBack" in message) {
+      // With one request waiting it is that one, and the agent never hears of it.
+      if (this.outbox.length === 1) this.outbox.length = 0;
+      else this.outbox.push({ message: message.takeBack, said: message.said });
+      this.deliver();
+    } else if ("command" in message) {
       const problem = await runCommand(this.pi, this.ctx, message.command, message.said).catch((error: Error) => error.message);
       if (problem) this.up({ event: `${message.command} did not work: ${problem}` });
     } else if ("message" in message) {
