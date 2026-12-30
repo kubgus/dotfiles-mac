@@ -1,0 +1,9 @@
+# Name and email are not here: gitid writes them to ~/.gitconfig, which git reads after this.
+[commit]
+	gpgSign = true
+[gpg]
+	format = ssh
+[gpg "ssh"]
+	allowedSignersFile = ~/.ssh/allowed_signers
+[user]
+	signingKey = ~/.ssh/signing_key_ed25519.pub

@@ -4,6 +4,11 @@
 export EDITOR="nvim"
 
 # -----------------------
+# Rex and uv tools
+# -----------------------
+export PATH="$HOME/.local/bin:$PATH"
+
+# -----------------------
 # Homebrew
 # -----------------------
 eval "$(/opt/homebrew/bin/brew shellenv zsh)"

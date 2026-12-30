@@ -1,8 +1,6 @@
 manual = [
     'Socket, past the npm alias that needs it: command npm install -g @socketsecurity/cli',
-    '~/.gitconfig: SSH commit signing (gitid sets only the name and email)',
-    '~/.zshenv: put ~/.local/bin on PATH, for rex and uv tools',
-    '~/.zshrc: export UV_PYTHON_PREFERENCE=only-managed',
+    'Commit signing: put signing_key_ed25519 and allowed_signers into ~/.ssh, then: gitid -g',
 ]
 
 [needs]
@@ -13,6 +11,7 @@ brew = ["fzf", "node", "pnpm", "tokei", "uv", "bun", "dotnet", "go"]
 "zprofile" = "~/.zprofile"
 # One by one, because ~/Bin also holds links into other repos.
 "bin/*" = "~/Bin/"
-"git/ignore" = "~/.config/git/"
+"git/*" = "~/.config/git/"
+"uv.toml" = "~/.config/uv/"
 # The folder, because GTK saves by replacing the file, and with it a link to the file.
 "gtk-3.0" = "~/.config/gtk-3.0"

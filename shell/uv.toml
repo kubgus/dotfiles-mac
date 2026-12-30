@@ -1,0 +1,3 @@
+# Never the system's or Homebrew's Python. A file and not a variable, so that it also holds
+# for what launchd starts.
+python-preference = "only-managed"
