@@ -317,25 +317,35 @@ def plan_build(scope: Scope) -> Iterator[Step]:
         sign += ["--entitlements", entitlements.name]
     # Moved into place last, so that a failed signature leaves no open binary behind.
     commands = [["mkdir", "-p", binary.parent], build, [*sign, fresh], ["mv", fresh, binary]]
-    if scope.agent and is_running(scope.agent):
-        commands.append(["launchctl", "kickstart", "-k", name_agent(scope.agent)])
+    # Reloaded and not only restarted: launchd remembers the binary that it loaded, and kills
+    # another one at its first start.
+    domain = f"gui/{os.getuid()}"
+    if scope.agent and is_loaded(domain, scope.agent[-1][1]):
+        commands += reload_job(domain, scope.agent[-1][1])
     yield f"build {show(binary)}", commands
 
 
-def name_agent(agent: Job) -> str:
-    return f"gui/{os.getuid()}/{agent[-1][1].stem}"
+def is_loaded(domain: str, plist: Path) -> bool:
+    target = f"{domain}/{plist.stem}"
+    return subprocess.run(["launchctl", "print", target], capture_output=True).returncode == 0
 
 
-def is_running(agent: Job) -> bool:
-    done = subprocess.run(["launchctl", "print", name_agent(agent)], capture_output=True, text=True)
-    return "\tstate = running\n" in done.stdout
+def load_job(domain: str, plist: Path) -> list:
+    sudo = ["sudo"] if domain == "system" else []
+    return [*sudo, "launchctl", "bootstrap", domain, plist]
+
+
+def reload_job(domain: str, plist: Path) -> list[list]:
+    sudo = ["sudo"] if domain == "system" else []
+    # Without --wait the job can still be stopping, and loading it then fails.
+    stop = [*sudo, "launchctl", "bootout", "--wait", f"{domain}/{plist.stem}"]
+    return [stop, load_job(domain, plist)]
 
 
 def plan_job(job: Job, domain: str) -> Iterator[Step]:
     sudo = ["sudo"] if domain == "system" else []
     owner = ["-o", "root", "-g", "wheel"] if domain == "system" else []
     plist = job[-1][1]
-    target = f"{domain}/{plist.stem}"
     is_changed = False
     for source, dest, mode in job:
         content = source.read_bytes()
@@ -351,12 +361,10 @@ def plan_job(job: Job, domain: str) -> Iterator[Step]:
             if has_home:
                 commands.append([*sudo, "sed", "-i", "", f"s|__HOME__|{HOME}|g", dest])
             yield f"install {show(dest)}", commands
-    load = [*sudo, "launchctl", "bootstrap", domain, plist]
-    if subprocess.run(["launchctl", "print", target], capture_output=True).returncode:
-        yield f"load {plist.stem}", [load]
+    if not is_loaded(domain, plist):
+        yield f"load {plist.stem}", [load_job(domain, plist)]
     elif is_changed:
-        # Without --wait the job can still be stopping, and loading it then fails.
-        yield f"reload {plist.stem}", [[*sudo, "launchctl", "bootout", "--wait", target], load]
+        yield f"reload {plist.stem}", reload_job(domain, plist)
 
 
 def plan_scope(scope: Scope, has_needs: bool) -> Iterator[Step]:
