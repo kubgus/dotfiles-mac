@@ -33,7 +33,7 @@ export type OpenPrompt = OpenPermission | OpenQuestion;
 
 interface Registry {
   prompts: OpenPrompt[];
-  onOffer?(prompt: OpenPrompt): void;
+  onChange?(): void;
 }
 
 const REGISTRY = Symbol.for("prompts.open");
@@ -48,9 +48,10 @@ function getRegistry(): Registry {
 export function offerPrompt(prompt: OpenPrompt): () => void {
   const registry = getRegistry();
   registry.prompts.push(prompt);
-  registry.onOffer?.(prompt);
+  registry.onChange?.();
   return () => {
     registry.prompts = registry.prompts.filter((other) => other !== prompt);
+    registry.onChange?.();
   };
 }
 
@@ -59,6 +60,7 @@ export function findPrompt(): OpenPrompt | undefined {
   return getRegistry().prompts.at(-1);
 }
 
-export function watchPrompts(onOffer: ((prompt: OpenPrompt) => void) | undefined): void {
-  getRegistry().onOffer = onOffer;
+/** Hears when a dialog opens or closes. */
+export function watchPrompts(onChange: (() => void) | undefined): void {
+  getRegistry().onChange = onChange;
 }

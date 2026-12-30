@@ -1,0 +1,141 @@
+// April's hand in one session of pi: tells the leader what goes on here, gives its words to the
+// agent and to the open dialog. All that touches pi is here and in index.ts.
+import { homedir } from "node:os";
+import { basename } from "node:path";
+
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+
+import { findPrompt, type OpenPrompt } from "../../shared/open-prompts.ts";
+import { LOCAL_PROVIDER } from "../config.ts";
+import { answerPrompt, describePrompt } from "./dialog.ts";
+import { readAnswer, type Reading } from "./router.ts";
+import type { Down, SessionState, Up } from "./types.ts";
+
+const MAX_LINE_CHARS = 200;
+
+function toLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim().slice(0, MAX_LINE_CHARS);
+}
+
+export class Member {
+  private readonly pi: ExtensionAPI;
+  private readonly ctx: ExtensionContext;
+  private readonly up: (message: Up) => void;
+  private readonly outbox: { words: string; note?: string }[] = [];
+  private usedAt = Date.now();
+  private task: string | undefined;
+  private lastSaid: string | undefined;
+  private isRunning = false;
+  private isStopping = false;
+  private isCompacting = false;
+  /** Another number for each question, so that no answer reaches the wrong one. */
+  private promptId = 0;
+  private shown: { prompt: OpenPrompt; say: string } | undefined;
+
+  constructor(pi: ExtensionAPI, ctx: ExtensionContext, up: (message: Up) => void) {
+    this.pi = pi;
+    this.ctx = ctx;
+    this.up = up;
+  }
+
+  get isLocal(): boolean {
+    return this.ctx.model?.provider === LOCAL_PROVIDER;
+  }
+
+  publish(): void {
+    this.up({ state: this.describe() });
+  }
+
+  say(text: string): void {
+    this.lastSaid = toLine(text);
+    this.up({ say: text });
+    this.publish();
+  }
+
+  noteTask(text: string, isTyped: boolean): void {
+    this.task = toLine(text);
+    if (isTyped) this.usedAt = Date.now();
+    this.publish();
+  }
+
+  noteRun(isRunning: boolean): void {
+    this.isRunning = isRunning;
+    if (!isRunning) this.isStopping = false;
+    this.publish();
+    this.deliver();
+  }
+
+  /** pi takes no message meanwhile. */
+  noteCompaction(isCompacting: boolean): void {
+    this.isCompacting = isCompacting;
+    this.deliver();
+  }
+
+  async hear(message: Down): Promise<void> {
+    if ("stop" in message) {
+      if (!this.isRunning) return;
+      this.isStopping = true;
+      this.ctx.abort();
+      return;
+    }
+    // The user is there, although no key was pressed: for the prompt queue.
+    this.pi.events.emit("user-input", undefined);
+    if ("answer" in message) {
+      await this.answer(message.answer, message.prompt);
+      return;
+    }
+    this.outbox.push(message);
+    this.deliver();
+  }
+
+  private describe(): SessionState {
+    const { cwd, model } = this.ctx;
+    const prompt = this.look();
+    return {
+      name: this.pi.getSessionName() ?? basename(cwd),
+      folder: cwd.replace(homedir(), "~"),
+      isLocal: model?.provider === LOCAL_PROVIDER,
+      isBusy: this.isRunning,
+      usedAt: this.usedAt,
+      task: this.task,
+      lastSaid: this.lastSaid,
+      ...(prompt ? { prompt } : {}),
+    };
+  }
+
+  private look(): SessionState["prompt"] {
+    const prompt = findPrompt();
+    const say = prompt && describePrompt(prompt);
+    if (!prompt || !say) {
+      this.shown = undefined;
+      return undefined;
+    }
+    if (this.shown?.prompt !== prompt || this.shown.say !== say) this.promptId += 1;
+    this.shown = { prompt, say };
+    return { id: this.promptId, say, isPermission: prompt.kind === "permission" };
+  }
+
+  private async answer(words: string, id: number): Promise<void> {
+    const { shown } = this;
+    // Answered at the keyboard meanwhile.
+    if (!shown || this.look()?.id !== id) return;
+    const read = async (said: string, title: string, options: string[]): Promise<Reading> => {
+      if (this.isLocal) return { kind: "answer", picked: [], hasNote: true };
+      const reading = await readAnswer(this.ctx, said, title, options);
+      // The model took its time, and the question can be gone.
+      return this.look()?.id === id ? reading : { kind: "unclear" };
+    };
+    const say = await answerPrompt(shown.prompt, words, read).catch(() => "I did not get that. Please say the number.");
+    this.up({ say });
+    this.publish();
+  }
+
+  private deliver(): void {
+    if (this.isStopping || this.isCompacting) return;
+    for (const { words, note } of this.outbox.splice(0)) {
+      const delivery = this.ctx.isIdle() ? {} : { deliverAs: "steer" as const };
+      if (note) this.pi.sendMessage({ customType: "april", content: note, display: true }, delivery);
+      this.pi.sendUserMessage(words, delivery);
+    }
+  }
+}

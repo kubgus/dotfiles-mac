@@ -43,7 +43,7 @@ has.
 | `musicremote/` * | controls Music from a phone | `shell` |
 | `airplay/` * | mirroring to a TV is optimized for the Mac | - |
 | `games/` * | downloads games from Epic and Steam | `shell` |
-| `agents/pi/voice/` * | the microphone and the dictation behind Pi's `/voice` | `pi` |
+| `agents/pi/april/` * | the ear of April, the voice of Pi: microphone and dictation | `pi` |
 | `agents/shared/` | what Claude Code and Pi both get; linked by them, not a scope | |
 | `agents/vendor/` | other people's repos as submodules: `caveman`, `playwright-mcp`; not a scope | |
 | `.archive/` | retired files at their old path, loaded by nothing: `claudeswitch`, `clauderestore`, the `speak` skill, notification hooks, Rex's travel session | |

@@ -1,0 +1,25 @@
+// What the sessions tell each other: see link.ts.
+
+/** Whole, at the start and at each change. */
+export interface SessionState {
+  name: string;
+  folder: string;
+  /** Its main model runs on this Mac, so nothing of it may reach a hosted one. */
+  isLocal: boolean;
+  isBusy: boolean;
+  /** When the user last typed in it. */
+  usedAt: number;
+  task?: string;
+  lastSaid?: string;
+  /** The question that waits in it, as it is read out. */
+  prompt?: { id: number; say: string; isPermission: boolean };
+}
+
+export type Up = { state: SessionState } | { say: string };
+
+export type Down =
+  | { stop: true }
+  /** The exact words of the user, and what April did and said since the last ones. */
+  | { words: string; note?: string }
+  /** Counts only while that question is still open. */
+  | { answer: string; prompt: number };

@@ -1,10 +1,10 @@
-# The native half of the voice extension of Pi: agents/pi/extensions/voice.
+# The ear of April, the voice of Pi: agents/pi/extensions/april.
 # Swift, because Apple's on-device dictation has no other API.
 optional = true
-swift = "dotfiles-voice-listen"
+swift = "dotfiles-april"
 manual = [
     'Kokoro, 340 MB: put kokoro-v1.0.onnx and voices-v1.0.bin from github.com/thewh1teagle/kokoro-onnx/releases (model-files-v1.0) in ~/.cache/kokoro-onnx',
-    'pi, /voice, then allow the microphone for the terminal when macOS asks',
+    'pi, type "start april", then allow the microphone for the terminal when macOS asks',
 ]
 
 [needs]

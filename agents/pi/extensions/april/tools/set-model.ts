@@ -1,5 +1,5 @@
 // Lets the model switch the model and the thinking level, so that "switch to opus" needs no
-// phrase of its own. Active only while the voice is on.
+// phrase of its own. Active only while April is on.
 //
 // Trust boundary: a planted text could make the model call it. It picks among the models that
 // the user has set up, but a move from a local model to a hosted one sends the conversation

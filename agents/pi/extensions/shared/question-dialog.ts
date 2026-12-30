@@ -161,13 +161,15 @@ class QuestionDialog implements Component, Focusable {
 
 /**
  * Its yes is the preselected option, or the only one there is. With several, as in a dialog that a
- * team member passes on, the first can allow far more than the request, so there is none.
+ * team member passes on, the first can allow far more than the request, so there is none. Nor for another word than yes: it
+ * can be an answer to a question that a member passes on.
  */
 function toOpenPermission(question: Question, choose: (option: string) => void): OpenPermission {
   const { title, detail, options, preselected, safeOption, reasonOption, allowsAlso } = question;
   const others = options.filter((option) => option !== safeOption && option !== reasonOption);
   const yes = preselected ?? (others.length === 1 ? others[0] : undefined);
-  const canApprove = safeOption !== undefined && yes !== undefined && yes !== safeOption && !allowsAlso?.(yes);
+  const isPlain = yes !== undefined && /^(yes|allow)$/i.test(yes);
+  const canApprove = safeOption !== undefined && isPlain && yes !== safeOption && !allowsAlso?.(yes);
   return {
     kind: "permission",
     title: toLine(title),
