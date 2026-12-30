@@ -39,7 +39,11 @@ export class Member {
   private readonly ctx: ExtensionContext;
   private readonly up: (message: Up) => void;
   private readonly guard: Guard;
-  private outbox: string[] = [];
+  private outbox: { message: string; said: string }[] = [];
+  /** The calls that run, the outer ones first: a script has calls of its own. */
+  private readonly tools = new Map<string, { name: string; since: number }>();
+  /** The one that was running when the user stopped the agent. */
+  private cutTool: string | undefined;
   private usedAt = Date.now();
   private lastUser: string | undefined;
   private lastAgent: string | undefined;
@@ -71,7 +75,14 @@ export class Member {
     this.publish();
   }
 
+  noteTool(id: string, name: string | undefined): void {
+    if (name) this.tools.set(id, { name, since: Date.now() });
+    else this.tools.delete(id);
+    this.publish();
+  }
+
   noteStart(): void {
+    this.cutTool = undefined;
     this.isRunning = true;
     this.lookForName();
     this.publish();
@@ -81,6 +92,7 @@ export class Member {
   noteEnd(text: string | undefined, hasFailed: boolean): void {
     this.isRunning = false;
     this.isStopping = false;
+    this.tools.clear();
     if (text && !hasFailed) this.lastAgent = cut(text);
     this.publish();
     if (text) this.up({ done: { text: cut(text), hasFailed } });
@@ -104,6 +116,7 @@ export class Member {
     if ("stop" in message) {
       if (!this.isRunning) return;
       this.isStopping = true;
+      this.cutTool = [...this.tools.values()].at(-1)?.name;
       this.ctx.abort();
       return;
     }
@@ -113,7 +126,7 @@ export class Member {
       const problem = await runCommand(this.pi, this.ctx, message.command, message.said).catch((error: Error) => error.message);
       if (problem) this.up({ event: `${message.command} did not work: ${problem}` });
     } else if ("message" in message) {
-      this.outbox.push(toPrompt(message.message, message.said));
+      this.outbox.push(message);
       this.deliver();
     } else {
       this.answer(message);
@@ -149,11 +162,13 @@ export class Member {
   private describe(): SessionState {
     const { cwd, model } = this.ctx;
     const prompt = this.look();
+    const tool = [...this.tools.values()].at(-1);
     return {
       name: this.pi.getSessionName() ?? this.terminalName ?? basename(cwd),
       folder: cwd.replace(homedir(), "~"),
       isLocal: model?.provider === LOCAL_PROVIDER,
       isBusy: this.isRunning,
+      ...(tool ? { tool } : {}),
       usedAt: this.usedAt,
       ...(this.lastUser ? { lastUser: this.lastUser } : {}),
       ...(this.lastAgent ? { lastAgent: this.lastAgent } : {}),
@@ -175,9 +190,12 @@ export class Member {
   }
 
   private deliver(): void {
-    if (this.isStopping || this.isCompacting) return;
-    const texts = this.outbox;
-    this.outbox = [];
-    for (const text of texts) this.pi.sendUserMessage(text, this.ctx.isIdle() ? {} : { deliverAs: "steer" });
+    // Without a message the note about the cut step has to wait: the run can end before one comes.
+    if (this.isStopping || this.isCompacting || this.outbox.length === 0) return;
+    const { cutTool } = this;
+    this.cutTool = undefined;
+    for (const { message, said } of this.outbox.splice(0)) {
+      this.pi.sendUserMessage(toPrompt(message, said, cutTool), this.ctx.isIdle() ? {} : { deliverAs: "steer" });
+    }
   }
 }

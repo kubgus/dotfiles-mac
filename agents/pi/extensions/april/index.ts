@@ -165,6 +165,8 @@ export default function (pi: ExtensionAPI) {
     else reply = message.stopReason === "aborted" ? undefined : text || reply;
   });
   pi.on("agent_settled", () => member?.noteEnd(reply, hasFailed));
+  pi.on("tool_execution_start", ({ toolCallId, toolName }) => member?.noteTool(toolCallId, toolName));
+  pi.on("tool_execution_end", ({ toolCallId }) => member?.noteTool(toolCallId, undefined));
 
   // pi's own dialogs do not offer themselves, and must not wait without a word.
   pi.on("ui_prompt_start", ({ kind, title }) => {

@@ -14,6 +14,7 @@ const { parseVerdict } = await load("april/lib/gate.ts");
 const { findFastModel } = await load("april/lib/model.ts");
 const { trim } = await load("april/lib/mind.ts");
 const { silenceReports } = await load("april/lib/quiet-terminal.ts");
+const { toPrompt } = await load("april/lib/self.ts");
 const { Guard } = await load("april/lib/guard.ts");
 const { renderStatus } = await load("april/lib/status.ts");
 const { runCommand } = await load("april/lib/commands.ts");
@@ -664,6 +665,21 @@ test("a failure of April is told, and never leaves her", async () => {
   });
   stale.run(() => Promise.reject(new Error("x")));
   await sleep(10);
+});
+
+test("a correction stops the step that runs, an addition waits for its end", async (t) => {
+  const busy = session("web", { isBusy: true, tool: { name: "bash", since: Date.now() - 40_000 } });
+  const send = (when) => ({ text: "Web gets it.", calls: [call("send", { session: "web", message: "x", when })] });
+  const april = wake(t, [busy], [send("now")]);
+  april.hear("April no the other database");
+  await settle();
+  assert.match(april.lastHeard(), /in a step with bash for 4\d s/);
+  assert.deepEqual(april.sent().map(([, message]) => Object.keys(message)), [["stop"], ["message", "said"]]);
+  const other = wake(t, [busy], [send("after_this_step")]);
+  other.hear("April also the readme");
+  await settle();
+  assert.equal(other.sent().length, 1);
+  assert.match(toPrompt("Use b.", "no b", "bash"), /Use b\.[\s\S]*middle of a step with bash/);
 });
 
 test("her name with an ending does not wake her either", async (t) => {

@@ -18,13 +18,14 @@ Object.assign(process.env, {
   APRIL_SPEAKER: join(here, "fake/april-voice"),
   APRIL_PLAYER: join(here, "fake/april-player"),
   APRIL_RULES: JSON.stringify([
-    { on: "count the files", say: "I'll ask work 2.", call: ["send", { session: "work 2", message: "Count the files." }] },
+    { on: "count the files", say: "I'll ask work 2.", call: ["send", { session: "work 2", message: "Count the files.", when: "after_this_step" }] },
     { on: "There are 12", say: "It has twelve files." },
     { on: "the agent waits", say: "Work asks for a colour, red or blue?" },
     { on: "the cold one", say: "Work gets blue.", call: ["answer", { session: "work", picks: [2] }] },
     { on: "chose", say: "Work took blue." },
     { on: "fresh start", say: "Work starts again.", call: ["command", { session: "work", command: "/new" }] },
     { on: "what did I ask", say: "To count files." },
+    { on: "the other base", say: "Work 2 switches.", call: ["send", { session: "work 2", message: "Use the other base.", when: "now" }] },
     { on: "tell me slowly", say: "Slowly I begin." },
     { on: "still there", say: "Still here." },
   ]),
@@ -46,7 +47,8 @@ test("April across two sessions", { skip: missing }, async (t) => {
   const a = await startPi([ask, "They chose blue."], { say: "", args: haiku });
   t.after(() => a.stop().catch(() => {}));
   await sleep(300);
-  const b = await startPi(["There are 12 files.", "fine"], { say: "", args: haiku });
+  const slow = { code: 'await tools.bash({ command: "sleep 30" }); text("wrong one");' };
+  const b = await startPi(["There are 12 files.", slow, "Took the other one."], { say: "", args: haiku });
   t.after(() => b.stop().catch(() => {}));
   shown = () => a.screen().split("\n").slice(-14).join("\n");
   const type = async (pi, text) => {
@@ -82,6 +84,17 @@ test("April across two sessions", { skip: missing }, async (t) => {
     hear("hm the cold one");
     await spoken("Work took blue.");
     assert.match(a.calls()[1].map(({ text }) => text).join(), /blue/);
+  });
+
+  await t.test("a correction reaches an agent in the middle of a long tool call", async () => {
+    await type(b, "migrate it");
+    await b.call(2);
+    await sleep(1_500);
+    const start = Date.now();
+    hear("April no work 2 has to take the other base");
+    const messages = await b.call(3, 10_000);
+    assert.ok(Date.now() - start < 9_000, "and not after the 30 s of the call");
+    assert.match(messages.at(-1).text, /Use the other base\.[\s\S]*middle of a step with bash/);
   });
 
   await t.test("a new session starts after her sentence, and she remembers the talk", async () => {

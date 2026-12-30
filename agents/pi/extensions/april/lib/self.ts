@@ -39,13 +39,18 @@ function tool(name: string, description: string, properties: Record<string, obje
 export const TOOLS: Tool[] = [
   tool(
     "send",
-    "Give the agent of a session a task, a question or information. A busy agent gets it before its next step.",
+    "Give the agent of a session a task, a question or information.",
     {
       session,
       message: { type: "string", description: "What the agent reads. Without a greeting or who it is from, which is added" },
-      interrupt: { type: "boolean", description: "Stop what it does first. If the user wants that stopped or undone, and never for an addition" },
+      when: {
+        type: "string",
+        enum: ["now", "after_this_step"],
+        description:
+          "now: it is stopped at once, also in the middle of a step, and reads this next. For everything that corrects, rejects or changes what it does, because the step that runs may be the wrong one. after_this_step: it finishes the step first. For an addition, a question or information. The same for an idle agent",
+      },
     },
-    ["session", "message"],
+    ["session", "message", "when"],
   ),
   tool("stop", "Stop the agent of a session, with nothing new to do.", { session }, ["session"]),
   tool(
@@ -98,6 +103,8 @@ export function describeSelf(names: string[], notes: string[], commands: string[
 // In quotes that it cannot leave, because an agent may have read a planted text.
 const quote = (text: string) => JSON.stringify(text);
 
+export const secondsSince = (at: number) => Math.round((Date.now() - at) / 1000);
+
 export interface NamedSession {
   name: string;
   state: SessionState;
@@ -105,8 +112,8 @@ export interface NamedSession {
 }
 
 export function describeNow(sessions: NamedSession[], outputs: Output[], terminals: string[]): string {
-  const lines = sessions.flatMap(({ name, isLast, state: { folder, isBusy, lastUser, lastAgent, prompt } }) => [
-    `- ${name}${isLast ? " (used last)" : ""}, in ${folder}, ${isBusy ? "working" : "idle"}`,
+  const lines = sessions.flatMap(({ name, isLast, state: { folder, isBusy, tool, lastUser, lastAgent, prompt } }) => [
+    `- ${name}${isLast ? " (used last)" : ""}, in ${folder}, ${isBusy ? "working" : "idle"}${tool ? `, in a step with ${tool.name} for ${secondsSince(tool.since)} s` : ""}`,
     ...(lastUser ? [`  last message to the agent: ${quote(lastUser)}`] : []),
     ...(lastAgent ? [`  last answer of the agent: ${quote(lastAgent)}`] : []),
     ...(prompt?.question ? [`  the agent asks the user: ${describeQuestion(prompt.question)}`] : []),
@@ -129,9 +136,10 @@ export const NEWS = {
 };
 
 /** The agent needs no other instruction: this is a message of the user, by way of April. */
-export function toPrompt(message: string, said: string): string {
-  if (message === said) return said;
+export function toPrompt(message: string, said: string, cutTool?: string): string {
+  const cut = cutTool ? `\n\n(You were stopped for this in the middle of a step with ${cutTool}, so that may be half done.)` : "";
+  if (message === said) return `${said}${cut}`;
   // She sees this head in the last messages of the sessions, and writes it herself then.
   const text = message.replace(/^(?:\s*From April\b[^:\n]*:)+\s*/i, "");
-  return `From April, who talks with the user by voice:\n\n${text}\n\n(Dictated by the user: "${said}")`;
+  return `From April, who talks with the user by voice:\n\n${text}\n\n(Dictated by the user: "${said}")${cut}`;
 }

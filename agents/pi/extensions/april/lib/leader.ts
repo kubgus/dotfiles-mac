@@ -21,7 +21,7 @@ import type { Conversation } from "./memory.ts";
 import { Mind } from "./mind.ts";
 import { dropEcho, findFixed, type Fixed, isCalled, stripName, summarize, toSpeakable } from "./phrases.ts";
 import { findFolder, type Opening } from "./rex.ts";
-import { describeNow, describeQuestion, describeSelf, type NamedSession, NEWS, TOOLS, toPrompt } from "./self.ts";
+import { describeNow, describeQuestion, describeSelf, type NamedSession, NEWS, secondsSince, TOOLS, toPrompt } from "./self.ts";
 import { Speaker, type SpeakerEvents } from "./speaker.ts";
 import type { Answer, Down, Output, SessionState, Status, Up } from "./types.ts";
 import { matchOptions, normalizeWords } from "./words.ts";
@@ -751,13 +751,15 @@ export class Leader {
       case "send":
         if (this.answered.has(member)) return { text: "Not sent: the answer has reached it, and that is enough." };
         // An agent that asks reads nothing else before it has the answer.
-        if (state.prompt?.question && given.interrupt !== true && !this.hinted.has(member)) {
+        if (state.prompt?.question && !this.hinted.has(member)) {
           this.hinted.add(member);
           return { text: "Not sent: this agent waits for the answer to its question. If this is the answer, use answer. If it is something else, send it again.", isError: true };
         }
-        if (given.interrupt === true) this.host.down(member, { stop: true });
+        if (given.when === "now" && state.isBusy) this.host.down(member, { stop: true });
         this.host.down(member, { message: text("message"), said });
-        return { text: state.isBusy ? "Passed on. It works, and reads this before its next step." : "Passed on. It starts now." };
+        if (!state.isBusy) return { text: "Passed on. It starts now." };
+        if (given.when === "now") return { text: "Stopped, and passed on. It reads this now." };
+        return { text: `Passed on. It reads this after its step${state.tool ? ` with ${state.tool.name}, which has run for ${secondsSince(state.tool.since)} s` : ""}.` };
       case "stop":
         this.host.down(member, { stop: true });
         return { text: state.isBusy ? "Stopped." : "It was not working." };
