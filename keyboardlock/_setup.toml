@@ -1,7 +1,7 @@
 # Replaces KeyboardCleanTool. Only Accessibility lets a program block keys: macOS refuses
 # root too, and hidutil lets keys through. So the one that has it is small and does only that.
 optional = true
-run = "build"
+swift = "dotfiles-keyboard-lock"
 launch_agent = "com.kubgus.keyboard-lock.plist"
 manual = [
     'Accessibility (System & App Protection Override): add dotfiles-keyboard-lock, and after its code changes, remove it and add it again; locking opens the list and the file',

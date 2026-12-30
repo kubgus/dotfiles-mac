@@ -16,6 +16,10 @@ A scope is any folder with a _setup.toml, named after the folder. Its keys:
   manual = ["..."]        steps for a human, listed by check
   launch_agent = "plist"  user agent, copied and loaded; __HOME__ in a plist is filled in
   run = "script"          for what links cannot do; idempotent, quiet, never run by check
+  swift = "name"          builds the scope's *.swift into ~/.local/libexec/name, signed with
+                          the hardened runtime, so that no other program can load code into
+                          it and use its permissions. An Info.plist goes into the binary, an
+                          entitlements.plist into the signature
   [needs]                 brew (names as in brew list), scopes, paths: reported when
                           missing, never installed; only the launchd job waits for them.
                           A path is absolute, under ~/, or relative to the scope
@@ -45,6 +49,7 @@ SCHEMA = {
     "manual": list,
     "launch_agent": str,
     "run": str,
+    "swift": str,
     "needs": {"brew": list, "scopes": list, "paths": list},
     "link": dict,
     "launch_daemon": {"plist": str, "program": str},
@@ -66,6 +71,7 @@ class Scope:
     needs: dict[str, list[str]]
     links: list[tuple[Path, Path]]  # destination, source
     script: Path | None
+    binary: Path | None
     agent: Job
     daemon: Job
 
@@ -121,6 +127,9 @@ def read_manifest(manifest: Path) -> Scope:
     script = find_source(folder, data["run"]) if "run" in data else None
     if script and not os.access(script, os.X_OK):
         raise SetupError(f"{script.name} is not executable")
+    binary = HOME / ".local/libexec" / data["swift"] if "swift" in data else None
+    if binary and not list(folder.glob("*.swift")):
+        raise SetupError("swift needs a *.swift file")
     agent: Job = []
     daemon: Job = []
     if "launch_agent" in data:
@@ -145,6 +154,7 @@ def read_manifest(manifest: Path) -> Scope:
         needs={"brew": [], "scopes": [], "paths": []} | data.get("needs", {}),
         links=[pair for item in links.items() for pair in expand_link(folder, *item)],
         script=script,
+        binary=binary,
         agent=agent,
         daemon=daemon,
     )
@@ -287,6 +297,40 @@ def plan_links(scope: Scope) -> Iterator[Step]:
         yield message, commands
 
 
+def plan_build(scope: Scope) -> Iterator[Step]:
+    binary = scope.binary
+    options = [scope.folder / name for name in ("Info.plist", "entitlements.plist")]
+    info, entitlements = (path if path.exists() else None for path in options)
+    code = sorted(path.name for path in scope.folder.glob("*.swift"))
+    sources = [scope.folder / name for name in code] + [p for p in (info, entitlements) if p]
+    if binary.exists() and binary.stat().st_mtime > max(p.stat().st_mtime for p in sources):
+        return
+    # The same names and order every time: macOS ties a permission to the exact binary, and
+    # the path of the output is part of it.
+    fresh = binary.with_name(f"{binary.name}.new")
+    build = ["swiftc", "-O", *code, "-o", fresh]
+    if info:
+        section = ["-sectcreate", "__TEXT", "__info_plist", info.name]
+        build += [arg for part in section for arg in ("-Xlinker", part)]
+    sign = ["codesign", "--force", "--sign", "-", "--options", "runtime"]
+    if entitlements:
+        sign += ["--entitlements", entitlements.name]
+    # Moved into place last, so that a failed signature leaves no open binary behind.
+    commands = [["mkdir", "-p", binary.parent], build, [*sign, fresh], ["mv", fresh, binary]]
+    if scope.agent and is_running(scope.agent):
+        commands.append(["launchctl", "kickstart", "-k", name_agent(scope.agent)])
+    yield f"build {show(binary)}", commands
+
+
+def name_agent(agent: Job) -> str:
+    return f"gui/{os.getuid()}/{agent[-1][1].stem}"
+
+
+def is_running(agent: Job) -> bool:
+    done = subprocess.run(["launchctl", "print", name_agent(agent)], capture_output=True, text=True)
+    return "\tstate = running\n" in done.stdout
+
+
 def plan_job(job: Job, domain: str) -> Iterator[Step]:
     sudo = ["sudo"] if domain == "system" else []
     owner = ["-o", "root", "-g", "wheel"] if domain == "system" else []
@@ -320,6 +364,8 @@ def plan_scope(scope: Scope, has_needs: bool) -> Iterator[Step]:
     if scope.script:
         # No message: the script says what it changed.
         yield "", [[scope.script]]
+    if scope.binary:
+        yield from plan_build(scope)
     if scope.agent and has_needs:
         yield from plan_job(scope.agent, f"gui/{os.getuid()}")
     if scope.daemon and has_needs:

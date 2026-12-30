@@ -1,7 +1,7 @@
 # Replaces AltTab and Caffeine, which both ask for Accessibility: control of the whole Mac.
 # This asks for the camera only, for nosleep.
 optional = true
-run = "build"
+swift = "dotfiles-menubar"
 launch_agent = "com.kubgus.menubar.plist"
 
 [needs]
