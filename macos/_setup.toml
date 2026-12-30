@@ -1,0 +1,8 @@
+# Optional and never remembered as installed, so a plain ./_setup.py does not take back what
+# was changed in System Settings since. ./_setup.py macos does.
+optional = true
+run = "apply.py"
+manual = [
+    'Firewall: sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on --setstealthmode on --setallowsignedapp off',
+    'AirPlay Receiver off, as it listens on every network: System Settings > General > AirDrop & Handoff',
+]

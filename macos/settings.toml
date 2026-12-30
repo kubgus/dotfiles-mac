@@ -1,0 +1,84 @@
+# Only what was changed on purpose. A value is written with its TOML type, so 48.0 stays a float.
+
+["com.apple.dock"]
+autohide = true
+tilesize = 48.0
+show-recents = false
+expose-group-apps = true
+# Spaces keep their order, so that the shortcuts below keep their target.
+mru-spaces = false
+# Hot corners: 2 is Mission Control, 3 the windows of the app, 11 the apps, 13 locks the screen.
+# They need cmd+option held, 1572864, and the lock option, 524288.
+wvous-tl-corner = 2
+wvous-tl-modifier = 1572864
+wvous-tr-corner = 13
+wvous-tr-modifier = 524288
+wvous-bl-corner = 3
+wvous-bl-modifier = 1572864
+wvous-br-corner = 11
+wvous-br-modifier = 1572864
+
+[NSGlobalDomain]
+AppleInterfaceStyle = "Dark"
+AppleShowAllExtensions = true
+AppleActionOnDoubleClick = "Fill"
+# Tab reaches every control, not only text fields.
+AppleKeyboardUIMode = 2
+"com.apple.swipescrolldirection" = false
+"com.apple.sound.beep.sound" = "/System/Library/Sounds/Blow.aiff"
+NSCloseAlwaysConfirmsChanges = true
+# What is typed stays as it was typed.
+NSAutomaticCapitalizationEnabled = false
+NSAutomaticDashSubstitutionEnabled = false
+NSAutomaticInlinePredictionEnabled = false
+NSAutomaticPeriodSubstitutionEnabled = false
+NSAutomaticQuoteSubstitutionEnabled = false
+NSAutomaticSpellingCorrectionEnabled = false
+WebAutomaticSpellingCorrectionEnabled = false
+NSSmartReplyEnabled = false
+NSSmartNamingDisabled = true
+
+["com.apple.finder"]
+ShowStatusBar = true
+ShowExternalHardDrivesOnDesktop = true
+FXRemoveOldTrashItems = true
+_FXSortFoldersFirst = true
+# Columns, a search in the current folder, and new windows in Documents.
+FXPreferredViewStyle = "clmv"
+FXDefaultSearchScope = "SCcf"
+NewWindowTarget = "PfDo"
+
+["com.apple.screencapture"]
+location = "~/Library/Mobile Documents/com~apple~CloudDocs/Temporary Captures"
+location-screenshot = "~/Library/Mobile Documents/com~apple~CloudDocs/Temporary Captures"
+location-screenrecording = "~/Library/Mobile Documents/com~apple~CloudDocs/Temporary Captures"
+show-thumbnail = false
+showsClicks = true
+
+["com.apple.WindowManager"]
+EnableTiledWindowMargins = false
+
+["com.apple.menuextra.clock"]
+Show24Hour = true
+ShowDate = 1
+ShowDayOfWeek = true
+
+# System shortcuts by Apple's number: the character, the key code and the modifiers, or false
+# for off. All of these hold cmd+option.
+[shortcuts]
+# To the Space on the left and right, with [ and ], and with shift to take the window along.
+79 = [91, 33, 1572864]
+80 = [91, 33, 1703936]
+81 = [93, 30, 1572864]
+82 = [93, 30, 1703936]
+# To the Spaces 1 to 5.
+118 = [49, 18, 1572864]
+119 = [50, 19, 1572864]
+120 = [51, 20, 1572864]
+121 = [52, 21, 1572864]
+122 = [53, 23, 1572864]
+# Hiding the Dock, both ways to switch the input source, and dictation.
+52 = false
+60 = false
+61 = false
+164 = false

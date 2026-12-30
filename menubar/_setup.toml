@@ -3,6 +3,9 @@
 optional = true
 swift = "dotfiles-menubar"
 launch_agent = "com.kubgus.menubar.plist"
+manual = [
+    'Touch ID for sudo, or Lid Shut does nothing: sed "s/^#auth/auth/" /etc/pam.d/sudo_local.template | sudo tee /etc/pam.d/sudo_local',
+]
 
 [needs]
 # Lid Shut runs the first, Lock Keyboard for Cleaning the second.
