@@ -1,317 +1,138 @@
 // Locks the keyboard and the trackpad for cleaning, under a black window. Holding the trackpad
-// or a mouse button down for a while unlocks. menubar/ starts it through launchd, which makes
-// the Accessibility permission its own instead of the menu bar app's.
+// pressed for 5 seconds unlocks. This is the one program with Accessibility, so it is short: it
+// reads the type of an event and nothing else, stores nothing, and uses no network.
 //
-// The lock lasts as long as this process, so nothing can leave the Mac without a keyboard. It
-// exits after a while, and when the screen locks or sleeps, as the password needs the keys.
+// menubar/ starts it through launchd, which makes the permission its own. The lock lasts as
+// long as this process: at most 2 minutes, or until the screen locks.
 
-import AppKit
+import Carbon.HIToolbox
+import SwiftUI
 
-let maximumSeconds = 120
-let holdSeconds = 5.0
-
-// Everything else is blocked: keys, media keys, scrolling, and the gestures of the trackpad. The
-// pointer still moves on screen, but without its events the hot corners do nothing.
-let allowedTypes: Set<CGEventType> = [.leftMouseDown, .leftMouseUp, .leftMouseDragged]
-
-// NSEvent types that macOS sends to windows by itself, such as a pointer that enters one. They
-// are no input, so they are no leak. 21 has no public name.
-let windowMessages: Set<UInt32> = [8, 9, 13, 21]
-
-func isAllowed(_ type: CGEventType) -> Bool {
-    allowedTypes.contains(type) || windowMessages.contains(type.rawValue)
+// Accessibility is "System & App Protection Override" since macOS 27, a list that this program
+// has to be added to by hand. This opens it, and shows the file to drag into it.
+guard AXIsProcessTrusted() else {
+    let list = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
+    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.executableURL!])
+    NSWorkspace.shared.open(URL(string: list)!)
+    exit(0)
 }
 
+// The kernel ends this process then, even if it hangs.
+let maximumSeconds: UInt32 = 120
+alarm(maximumSeconds)
+let deadline = Date().addingTimeInterval(Double(maximumSeconds))
+
+// The press that unlocks, and 8, 9, 13 and 21, which windows get without any input.
+let allowedTypes: Set<UInt32> = [
+    CGEventType.leftMouseDown.rawValue, CGEventType.leftMouseUp.rawValue, 8, 9, 13, 21,
+]
 var taps: [CFMachPort] = []
+var leaks: [UInt32: Int] = [:]
 
-/// Blocks at every stage on the way to the apps, as macOS makes some gestures only after the
-/// first one.
-func blockEvents() -> Bool {
-    let places: [CGEventTapLocation] = [
-        .cghidEventTap, .cgSessionEventTap, .cgAnnotatedSessionEventTap,
-    ]
-    for place in places {
-        let tap = CGEvent.tapCreate(
-            tap: place, place: .headInsertEventTap, options: .defaultTap,
-            eventsOfInterest: CGEventMask.max,
-            callback: { _, type, event, _ in
-                // macOS turns a tap off when it was slow to answer once.
-                if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                    taps.forEach { CGEvent.tapEnable(tap: $0, enable: true) }
-                    return nil
-                }
-                return isAllowed(type) ? Unmanaged.passUnretained(event) : nil
-            }, userInfo: nil)
-        guard let tap else {
-            return false
-        }
-        taps.append(tap)
-        let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-    }
-    return true
-}
-
-var leaks: [String: Int] = [:]
-var onLeak: (() -> Void)?
-
-func reportLeak(_ name: String) {
-    leaks[name, default: 0] += 1
-    onLeak?()
-}
-
-func describeLeaks() -> String {
-    let counts = leaks.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }
-    return "Leaked events: " + (counts.isEmpty ? "none" : counts.joined(separator: ", "))
-}
-
-func nameEvent(_ event: CGEvent, type: CGEventType) -> String {
-    switch type {
-    case .keyDown, .keyUp: return "key"
-    case .flagsChanged: return "modifier key"
-    case .scrollWheel: return "scroll"
-    case .mouseMoved: return "pointer"
-    case .rightMouseDown, .rightMouseUp: return "right click"
-    default: break
-    }
-    switch NSEvent.EventType(rawValue: UInt(type.rawValue)) {
-    case .systemDefined:
-        let subtype = NSEvent(cgEvent: event)?.subtype.rawValue ?? -1
-        return subtype == 8 ? "media key" : "system event \(subtype)"
-    case .gesture, .magnify, .swipe, .rotate, .beginGesture, .endGesture, .smartMagnify:
-        return "gesture (\(type.rawValue))"
-    default:
-        return "event \(type.rawValue)"
-    }
-}
-
-/// Listens behind the taps that block, so what it hears has got through.
-func watchLeaks() {
-    let tap = CGEvent.tapCreate(
-        tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,
-        eventsOfInterest: CGEventMask.max,
-        callback: { _, type, event, _ in
-            if type != .tapDisabledByTimeout && type != .tapDisabledByUserInput
-                && !isAllowed(type)
-            {
-                reportLeak(nameEvent(event, type: type))
-            }
-            return Unmanaged.passUnretained(event)
-        }, userInfo: nil)
-    guard let tap else {
-        NSLog("cannot watch for leaks: macOS refused the event tap")
-        return
+func addTap(
+    at stage: CGEventTapLocation, _ place: CGEventTapPlacement, _ options: CGEventTapOptions,
+    _ callback: CGEventTapCallBack
+) {
+    guard let tap = CGEvent.tapCreate(
+        tap: stage, place: place, options: options, eventsOfInterest: .max, callback: callback,
+        userInfo: nil)
+    else {
+        fatalError("macOS refused an event tap")
     }
     let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
     CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+    taps.append(tap)
 }
 
-/// Fills up while it is held.
-final class HoldBar: NSView {
-    private let fill = CALayer()
-
-    init() {
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer!.cornerRadius = 22
-        layer!.masksToBounds = true
-        layer!.backgroundColor = NSColor(white: 1, alpha: 0.12).cgColor
-        fill.backgroundColor = NSColor(white: 1, alpha: 0.35).cgColor
-        fill.anchorPoint = .zero
-        layer!.addSublayer(fill)
-
-        let label = NSTextField(labelWithString: "Hold to Unlock")
-        label.font = .systemFont(ofSize: 15, weight: .medium)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
-        NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: 260),
-            heightAnchor.constraint(equalToConstant: 44),
-            label.centerXAnchor.constraint(equalTo: centerXAnchor),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
+/// macOS turns a tap off when it was slow to answer once, and tells it so in place of an event.
+func turnOnAgain(after type: CGEventType) -> Bool {
+    guard type == .tapDisabledByTimeout || type == .tapDisabledByUserInput else {
+        return false
     }
-
-    required init?(coder: NSCoder) {
-        fatalError("not used from a nib")
-    }
-
-    func start() {
-        let growth = CABasicAnimation(keyPath: "bounds.size.width")
-        growth.fromValue = 0
-        growth.toValue = bounds.width
-        growth.duration = holdSeconds
-        fill.bounds.size.height = bounds.height
-        fill.add(growth, forKey: "hold")
-    }
-
-    func cancel() {
-        fill.removeAllAnimations()
-    }
+    taps.forEach { CGEvent.tapEnable(tap: $0, enable: true) }
+    return true
 }
 
-final class LockWindow: NSWindow {
-    var onHold: (() -> Void)?
-    let bar = HoldBar()
-    private var hold: Timer?
-
-    override var canBecomeKey: Bool { true }
-
-    // A press anywhere counts, as a pointer is hard to aim while cleaning.
-    override func sendEvent(_ event: NSEvent) {
-        switch event.type {
-        case .leftMouseDown:
-            bar.start()
-            hold = Timer.scheduledTimer(withTimeInterval: holdSeconds, repeats: false) {
-                [weak self] _ in self?.onHold?()
-            }
-        case .leftMouseUp:
-            bar.cancel()
-            hold?.invalidate()
-        default:
-            super.sendEvent(event)
-        }
-    }
-}
-
-final class KeyboardLock: NSObject, NSApplicationDelegate {
-    private var windows: [NSWindow] = []
-    private var countdowns: [NSTextField] = []
-    private var leakLabels: [NSTextField] = []
-    private var secondsLeft = maximumSeconds
-
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        let workspace = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
-            workspace.addObserver(self, selector: #selector(unlock), name: name, object: nil)
-        }
-        workspace.addObserver(
-            self, selector: #selector(changeSpace),
-            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
-        workspace.addObserver(
-            self, selector: #selector(switchApp),
-            name: NSWorkspace.didActivateApplicationNotification, object: nil)
-        DistributedNotificationCenter.default().addObserver(
-            self, selector: #selector(lockScreen), name: .init("com.apple.screenIsLocked"), object: nil,
-            suspensionBehavior: .deliverImmediately)
-
-        // While a password field has secure input on, keys bypass the taps and end up here.
-        NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { _ in
-            reportLeak("key to this window")
+// At every stage on the way to the apps, as macOS makes some gestures only after the first.
+for stage in [CGEventTapLocation.cghidEventTap, .cgSessionEventTap, .cgAnnotatedSessionEventTap] {
+    addTap(at: stage, .headInsertEventTap, .defaultTap) { _, type, event, _ in
+        if turnOnAgain(after: type) {
             return nil
         }
-        windows = NSScreen.screens.map(makeWindow)
-        // Deprecated, but activate() is refused to a program that launchd started.
-        NSApp.activate(ignoringOtherApps: true)
-        windows.forEach { $0.makeKeyAndOrderFront(nil) }
-        onLeak = { [weak self] in self?.showLeaks() }
-        showLeaks()
-        watchLeaks()
-
-        showCountdown()
-        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
-    }
-
-    /// Only the front app may set these. Process switching includes Mission Control.
-    func applicationDidBecomeActive(_ notification: Notification) {
-        NSApp.presentationOptions = [.hideDock, .hideMenuBar, .disableProcessSwitching]
-    }
-
-    @objc private func unlock() {
-        NSLog("unlocked. %@", describeLeaks())
-        exit(0)
-    }
-
-    @objc private func lockScreen() {
-        reportLeak("screen lock")
-        unlock()
-    }
-
-    @objc private func changeSpace() {
-        reportLeak("Space change")
-    }
-
-    @objc private func switchApp(_ notification: Notification) {
-        let key = NSWorkspace.applicationUserInfoKey
-        let app = notification.userInfo![key] as! NSRunningApplication
-        if app != .current {
-            reportLeak("switch to \(app.localizedName ?? "another app")")
-        }
-    }
-
-    private func showLeaks() {
-        leakLabels.forEach { $0.stringValue = describeLeaks() }
-    }
-
-    private func tick() {
-        secondsLeft -= 1
-        showCountdown()
-        if secondsLeft == 0 {
-            unlock()
-        }
-    }
-
-    private func showCountdown() {
-        let text = String(format: "Unlocks in %d:%02d", secondsLeft / 60, secondsLeft % 60)
-        countdowns.forEach { $0.stringValue = text }
-    }
-
-    private func makeWindow(on screen: NSScreen) -> NSWindow {
-        let window = LockWindow(
-            contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.level = .screenSaver
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        window.backgroundColor = .black
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.onHold = { [weak self] in self?.unlock() }
-
-        let title = NSTextField(labelWithString: "Keyboard and trackpad locked")
-        title.font = .systemFont(ofSize: 40, weight: .semibold)
-        let countdown = NSTextField(labelWithString: "")
-        countdowns.append(countdown)
-
-        let leakLabel = NSTextField(wrappingLabelWithString: "")
-        leakLabel.alignment = .center
-        leakLabel.preferredMaxLayoutWidth = screen.frame.width * 0.6
-        leakLabels.append(leakLabel)
-        for label in [countdown, leakLabel] {
-            label.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium)
-            label.textColor = .secondaryLabelColor
-        }
-
-        let column = NSStackView(views: [title, window.bar, countdown, leakLabel])
-        column.orientation = .vertical
-        column.spacing = 24
-        column.translatesAutoresizingMaskIntoConstraints = false
-        let content = window.contentView!
-        content.addSubview(column)
-        NSLayoutConstraint.activate([
-            column.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            column.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-        ])
-        return window
+        return allowedTypes.contains(type.rawValue) ? Unmanaged.passUnretained(event) : nil
     }
 }
 
-/// Accessibility is "System & App Protection Override" since macOS 27, a list that this program
-/// has to be added to by hand. So this opens the list, and shows the file to drag into it.
-func showPermission() {
-    let settings = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
-    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.executableURL!])
-    NSWorkspace.shared.open(URL(string: settings)!)
+// Behind the blockers, so what it hears has got through.
+addTap(at: .cgAnnotatedSessionEventTap, .tailAppendEventTap, .listenOnly) { _, type, event, _ in
+    if !turnOnAgain(after: type) && !allowedTypes.contains(type.rawValue) {
+        leaks[type.rawValue, default: 0] += 1
+    }
+    return Unmanaged.passUnretained(event)
 }
 
-guard AXIsProcessTrusted() else {
-    showPermission()
-    exit(0)
-}
-guard blockEvents() else {
-    NSLog("cannot block events: macOS refused the event tap")
-    exit(1)
+struct LockView: View {
+    @State private var isHeld = false
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Text("Keyboard and trackpad locked").font(.system(size: 40, weight: .semibold))
+            Text("Hold to Unlock")
+                .frame(width: 260, height: 44)
+                .background(alignment: .leading) {
+                    Color.white.opacity(0.35).frame(width: isHeld ? 260 : 0)
+                }
+                .background(.white.opacity(0.12))
+                .clipShape(.capsule)
+                .animation(isHeld ? .linear(duration: 5) : nil, value: isHeld)
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                let left = Duration.seconds(max(0, deadline.timeIntervalSinceNow))
+                let counts = leaks.map { "\($0.value) of type \($0.key)" }.joined(separator: ", ")
+                VStack(spacing: 24) {
+                    Text("Unlocks in \(left.formatted(.time(pattern: .minuteSecond)))")
+                    Text("Leaked events: \(counts.isEmpty ? "none" : counts)")
+                    // Another app may turn this on for a password field. Keys then skip every tap.
+                    if IsSecureEventInputEnabled() {
+                        Text("Secure input is on in another app, so keys may get through")
+                    }
+                }
+            }
+            .foregroundStyle(.secondary)
+        }
+        .font(.system(size: 15, weight: .medium).monospacedDigit())
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black)
+        .environment(\.colorScheme, .dark)
+        .onLongPressGesture(minimumDuration: 5) {
+            exit(0)
+        } onPressingChanged: {
+            isHeld = $0
+        }
+    }
 }
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-let keyboardLock = KeyboardLock()
-app.delegate = keyboardLock
+let windows = NSScreen.screens.map { screen in
+    let window = NSWindow(
+        contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = NSHostingView(rootView: LockView())
+    window.level = .screenSaver
+    window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    window.orderFrontRegardless()
+    return window
+}
+// Deprecated, but activate() is refused to a program that launchd started. Only the front app
+// may turn process switching off, which includes Mission Control.
+app.activate(ignoringOtherApps: true)
+app.presentationOptions = [.hideDock, .hideMenuBar, .disableProcessSwitching]
+
+// A locked screen needs the keyboard for the password. The common modes include a held press.
+let watchdog = Timer(timeInterval: 1, repeats: true) { _ in
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+    if session?["CGSSessionScreenIsLocked"] != nil {
+        exit(0)
+    }
+}
+RunLoop.main.add(watchdog, forMode: .common)
 app.run()

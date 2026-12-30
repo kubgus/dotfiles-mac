@@ -4,9 +4,13 @@ set -euo pipefail
 
 binary="$HOME/.local/libexec/dotfiles-keyboard-lock"
 
-if [[ $binary -nt keyboard-lock.swift ]]; then
+if [[ $binary -nt keyboard-lock.swift && $binary -nt build ]]; then
     exit 0
 fi
 mkdir -p "${binary%/*}"
-swiftc -O keyboard-lock.swift -o "$binary"
+swiftc -O keyboard-lock.swift -o "$binary.new"
+# The hardened runtime keeps other programs from loading code into this one, which would get
+# them its permission. Moved into place last, so that no unsigned one is left behind.
+codesign --force --sign - --options runtime "$binary.new"
+mv "$binary.new" "$binary"
 echo "keyboardlock: built $binary"

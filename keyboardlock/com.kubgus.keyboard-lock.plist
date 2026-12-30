@@ -8,8 +8,6 @@
     <array>
         <string>__HOME__/.local/libexec/dotfiles-keyboard-lock</string>
     </array>
-    <key>StandardErrorPath</key>
-    <string>__HOME__/Library/Logs/keyboard-lock.log</string>
     <key>LimitLoadToSessionType</key>
     <string>Aqua</string>
 </dict>
