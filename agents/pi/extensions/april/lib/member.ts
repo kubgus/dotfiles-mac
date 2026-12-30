@@ -75,10 +75,16 @@ export class Member {
     this.deliver();
   }
 
-  /** pi takes no message meanwhile. */
+  /** pi takes no message meanwhile, and at the end of it not before its own handlers are done. */
   noteCompaction(isCompacting: boolean): void {
-    this.isCompacting = isCompacting;
-    this.deliver();
+    if (isCompacting) {
+      this.isCompacting = true;
+      return;
+    }
+    setTimeout(() => {
+      this.isCompacting = false;
+      this.deliver();
+    }, 0);
   }
 
   async hear(message: Down): Promise<void> {
