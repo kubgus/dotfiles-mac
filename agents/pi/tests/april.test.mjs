@@ -55,7 +55,7 @@ test("only the Say lines of a streamed reply are spoken", () => {
   assert.equal(summarize("# Result\nAll 3.5 tests pass. See [it](https://x.y). More."), "Result All 3.5 tests pass. See it.");
 });
 
-const session = (name, more = {}) => ({ name, folder: "~/" + name, isLocal: false, isBusy: false, usedAt: 0, ...more });
+const session = (name, more = {}) => ({ name, folder: "~/" + name, isLocal: false, isBusy: false, usedAt: 0, asked: [], ...more });
 
 test("a decision names a route and a session, and nothing after its line counts", () => {
   const sessions = [session("web"), session("api"), session("api")];
@@ -468,6 +468,30 @@ test("stop cancels a command that waits for her to finish", async (t) => {
   await settle();
   finish();
   assert.equal(log.filter(([, message]) => message?.command).length, 1, "only the one that ran before");
+});
+
+test("when she asks which session, the first sentence goes there", async (t) => {
+  const { log, hear, ear, speak, finish } = wake(t, [session("web"), session("api")], {
+    "April, is the invoice ready": { route: "unsure", say: "Web, or api?" },
+    "April, the api one": { route: "that", session: 1, say: "On it." },
+    "April, go to web": { route: "switch", session: 0, say: "Web, then." },
+  });
+  hear("April, is the invoice ready");
+  await settle();
+  assert.equal(log.some(([, message]) => message?.words), false);
+  speak("Web, or api?");
+  finish();
+  await sleep(ECHO_MS + 40);
+  ear().onPartial("the api one");
+  await settle();
+  assert.equal(log.find(([, message]) => message?.words)[1].words, "April, is the invoice ready");
+  assert.equal(log.find(([, message]) => message?.words)[0], "api");
+  hear("April, go to web");
+  await settle();
+  assert.deepEqual(log.at(-1), ["say", "Web, then."], "no agent hears of it");
+  hear("April, stop");
+  await settle();
+  assert.deepEqual(log.at(-1), ["web", { stop: true }]);
 });
 
 const question = { id: 7, say: "Which? 1: a. 2: b.", isPermission: false };

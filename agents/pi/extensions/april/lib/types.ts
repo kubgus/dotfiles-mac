@@ -9,7 +9,8 @@ export interface SessionState {
   isBusy: boolean;
   /** When the user last typed in it. */
   usedAt: number;
-  task?: string;
+  /** What the user asked for there, the newest first. It tells what the session is about. */
+  asked: string[];
   lastSaid?: string;
   /** The question that waits in it, as it is read out. */
   prompt?: { id: number; say: string; isPermission: boolean };

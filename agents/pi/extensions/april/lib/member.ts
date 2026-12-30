@@ -13,9 +13,21 @@ import { readAnswer, type Reading } from "./router.ts";
 import type { Down, SessionState, Up } from "./types.ts";
 
 const MAX_LINE_CHARS = 200;
+const MAX_ASKED = 8;
+const MAX_ASKED_CHARS = 110;
 
-function toLine(text: string): string {
-  return text.replace(/\s+/g, " ").trim().slice(0, MAX_LINE_CHARS);
+function toLine(text: string, max = MAX_LINE_CHARS): string {
+  return text.replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+/** From before April was on, or before a reload. */
+function readAsked(ctx: ExtensionContext): string[] {
+  const texts = ctx.sessionManager.getBranch().flatMap((entry) => {
+    if (entry.type !== "message" || entry.message.role !== "user") return [];
+    const { content } = entry.message;
+    return typeof content === "string" ? [content] : [content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(" ")];
+  });
+  return texts.slice(-MAX_ASKED).reverse().map((text) => toLine(text, MAX_ASKED_CHARS));
 }
 
 export class Member {
@@ -24,7 +36,7 @@ export class Member {
   private readonly up: (message: Up) => void;
   private readonly outbox: { words: string; note?: string }[] = [];
   private usedAt = Date.now();
-  private task: string | undefined;
+  private asked: string[];
   private lastSaid: string | undefined;
   private isRunning = false;
   private isStopping = false;
@@ -37,6 +49,7 @@ export class Member {
     this.pi = pi;
     this.ctx = ctx;
     this.up = up;
+    this.asked = readAsked(ctx);
   }
 
   publish(): void {
@@ -50,7 +63,7 @@ export class Member {
   }
 
   noteTask(text: string, isTyped: boolean): void {
-    this.task = toLine(text);
+    this.asked = [toLine(text, MAX_ASKED_CHARS), ...this.asked].slice(0, MAX_ASKED);
     if (isTyped) this.usedAt = Date.now();
     this.publish();
   }
@@ -99,7 +112,7 @@ export class Member {
       isLocal: model?.provider === LOCAL_PROVIDER,
       isBusy: this.isRunning,
       usedAt: this.usedAt,
-      task: this.task,
+      asked: this.asked,
       lastSaid: this.lastSaid,
       ...(prompt ? { prompt } : {}),
     };

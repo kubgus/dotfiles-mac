@@ -99,6 +99,8 @@ export class Leader {
   private isReading = false;
   /** An answer without the name is welcome once April is silent. */
   private willExpect = false;
+  /** A sentence that waits for the user to say which session it is for. */
+  private unsure: string | undefined;
   private isExpecting = false;
   private expecting: NodeJS.Timeout | undefined;
   /** For when she has finished: a command can end the session that she speaks from. */
@@ -325,7 +327,7 @@ export class Leader {
     const plain: Decision = { route: isCalled(heard) ? "send" : "ignore", session: last, say: "" };
     if (this.isLocal) return plain;
     try {
-      const decision = await this.host.decide(heard, states, last, { outputs: await this.outputs, commands: this.host.listCommands() }, signal);
+      const decision = await this.host.decide(heard, states, last, { outputs: await this.outputs, commands: this.host.listCommands(), unsure: this.unsure }, signal);
       return signal.aborted ? undefined : decision;
     } catch (error) {
       if (signal.aborted) return undefined;
@@ -362,7 +364,9 @@ export class Leader {
 
   private act({ route, session, say, output, command }: Decision, turn: Turn): void {
     // With the name, because "April" can also be the month in it.
-    const words = turn.heard;
+    const { unsure } = this;
+    this.unsure = undefined;
+    const words = route === "that" && unsure ? unsure : turn.heard;
     const member = [...this.sessions.keys()][session];
     if (route === "listen_headphones" || route === "listen_mac") {
       this.useMicrophone(route === "listen_mac" ? "mac" : "headphones");
@@ -377,6 +381,17 @@ export class Leader {
       return;
     }
     if (!member) return;
+    if (route === "unsure") {
+      this.unsure = turn.heard;
+      this.say(say || "Which session do you mean?");
+      this.expect();
+      return;
+    }
+    if (route === "switch") {
+      this.touch(member);
+      this.say(say);
+      return;
+    }
     if (route === "command" && command) {
       this.command(member, command, words, say);
       return;

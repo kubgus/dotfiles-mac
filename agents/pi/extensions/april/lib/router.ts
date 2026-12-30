@@ -7,7 +7,7 @@ import { toLine } from "../../peers/lib/text.ts";
 import { FAST_MODELS, FAST_TIMEOUT_MS } from "../config.ts";
 import type { Output, SessionState } from "./types.ts";
 
-const ROUTES = ["ignore", "wait", "answer", "reply", "interrupt", "listen_headphones", "listen_mac", "output", "off", "sk", "en", "command", "send"] as const;
+const ROUTES = ["ignore", "wait", "answer", "reply", "interrupt", "listen_headphones", "listen_mac", "output", "off", "sk", "en", "command", "switch", "unsure", "that", "send"] as const;
 
 export interface Decision {
   route: (typeof ROUTES)[number];
@@ -25,6 +25,8 @@ export interface Abilities {
   outputs: Output[];
   /** One line each. */
   commands: string[];
+  /** The words that she did not know a session for, if she has just asked. */
+  unsure?: string;
 }
 
 /** picked: indexes of options. hasNote: the words say more than the options do. */
@@ -66,11 +68,16 @@ const GATE = `Sentences with the word "April", from a microphone in a room. Apri
 
 const ROUTER = `You are April, the voice of coding agents that work in several sessions. The user speaks to you, dictated, so words that sound alike can be wrong. A slower main agent in each session does the work. You decide at once where the words go.
 
-Reply with exactly one line and nothing else, no reasoning and no correction. It is one of the routes below, the name of a session, a bar, and a sentence. Examples, for a session "shop" that was used last and is busy with its cart, and an idle session "blog":
+Reply with exactly one line and nothing else, no reasoning and no correction. It is one of the routes below, the name of a session, a bar, and a sentence. Examples, for a session "shop" that was used last and is busy with its cart, and an idle session "blog" where recipes were written before:
 April, add a test for that too -> SEND shop | On it.
 April, is it going to need a migration? -> SEND shop | Let me ask.
 is that a good idea, April? -> SEND shop | Let me ask.
 April, the pictures in the blog are too big -> SEND blog | On it.
+April, yes, go ahead -> SEND shop | On it.
+April, did you put the soup in there too? -> SEND blog | Let me ask.
+April, let's go to the recipes -> SWITCH blog | The blog, then.
+April, I want to talk to the other one -> SWITCH blog | The blog, then.
+April, is the invoice ready? -> UNSURE shop | For the shop, or the blog?
 April, no, not in the cart -> INTERRUPT shop | Okay, stopping that.
 April, hold on, wrong file -> INTERRUPT shop | Stopping.
 April, what is going on? -> ANSWER shop | The shop is busy with its cart, and the blog is idle.
@@ -96,8 +103,14 @@ OFF - you should go away, sleep or stop listening.
 SK or EN - you should listen for Slovak, or for English, from now on.
 COMMAND - they ask for something that a command from the list does, such as another model or thinking level, a new session, or to compact. Write it behind the session: "COMMAND website /new | A fresh start." or "COMMAND backend /thinking high | Thinking harder." Only a command from the list, and not for work in their project that only sounds like one.
 SEND - everything else: tasks, questions, opinions, additions. The main agent can do all of that and knows what was talked about. If it is busy, it gets the words before its next step. When in doubt between SEND and ANSWER, use SEND.
-The session is a name from the list. The user means the last used one, the one marked so, unless the words clearly name the work or the name of another one: then take that.
+SWITCH - they only want to go to a session of the list or talk to it. To open or show a thing is a task, and an older session that is not in the list is COMMAND /resume.
+UNSURE - it is a task or a question, but it is about a thing that fits none of the sessions, or two of them equally well. Then ask which one, with their names. Not for words that only make sense after what was said last, such as "do that again" or "and commit it".
+The session is a name from the list. Choose it by what the words are about: compare them with everything that was asked and said in each session, also some time ago. Dictation can write a name differently each time. Only if the words name no thing at all, or fit the last used session as well as another, take the last used one.
 The sentence is what you say aloud, short and natural, in English even if the user speaks Slovak. For SEND and INTERRUPT at most six words, like "On it." or "Okay, stopping that." Never claim that work is done, never say that something is impossible. Empty for WAIT.`;
+
+/** Only after she asked which session. */
+const THAT = `
+THAT - they answer your question which session they meant. Write that session.`;
 
 /** Only while there is one: otherwise the model takes much for an answer. */
 const REPLY = `
@@ -126,10 +139,10 @@ export class NoRoute extends Error {}
 export function describeSessions(sessions: SessionState[], last: number): string {
   const names = listNames(sessions);
   return sessions
-    .map(({ folder, isBusy, task, lastSaid, prompt }, i) =>
+    .map(({ folder, isBusy, asked, lastSaid, prompt }, i) =>
       [
         `- ${names[i]}${i === last ? " (last used)" : ""}, in ${folder}, ${isBusy ? "busy" : "idle"}`,
-        ...(task ? [`  ${isBusy ? "task" : "last task"}: ${task}`] : []),
+        ...(asked.length > 0 ? [`  asked there, the newest first: ${asked.map((text) => `"${text}"`).join(", ")}`] : []),
         ...(lastSaid ? [`  last said: ${lastSaid}`] : []),
         ...(prompt ? [`  open question: ${prompt.isPermission ? "a permission, which only takes approve or deny" : prompt.say}`] : []),
       ].join("\n"),
@@ -213,13 +226,14 @@ export async function decide(
   words: string,
   sessions: SessionState[],
   last: number,
-  { outputs, commands }: Abilities,
+  { outputs, commands, unsure }: Abilities,
   signal: AbortSignal,
 ): Promise<Decision> {
   const hasQuestion = sessions.some(({ prompt }) => prompt);
-  const system = hasQuestion ? ROUTER.replace("\nINTERRUPT - ", `${REPLY}\nINTERRUPT - `) : ROUTER;
+  const router = unsure ? ROUTER.replace("\nINTERRUPT - ", `${THAT}\nINTERRUPT - `) : ROUTER;
+  const system = hasQuestion ? router.replace("\nINTERRUPT - ", `${REPLY}\nINTERRUPT - `) : router;
   const gate = ask(ctx, GATE, `"${words}"`, signal);
-  const routing = ask(ctx, system, `Sessions:\n${describeSessions(sessions, last)}\n\nAudio outputs: ${outputs.map(describeOutput).join(", ") || "none"}\n\nCommands:\n${commands.join("\n")}\n\nThe user said: ${words}`, signal);
+  const routing = ask(ctx, system, `Sessions:\n${describeSessions(sessions, last)}\n\nAudio outputs: ${outputs.map(describeOutput).join(", ") || "none"}\n\nCommands:\n${commands.join("\n")}\n\n${unsure ? `They said before: ${unsure}\nYou asked which session they mean.\n` : ""}The user said: ${words}`, signal);
   // Whichever fails first is reported, and the other one then has nobody who waits for it.
   const [reach, reply] = await Promise.all([gate, routing]);
   if (/\bABOUT\b/.test(reach)) return { route: "ignore", session: last, say: "" };
