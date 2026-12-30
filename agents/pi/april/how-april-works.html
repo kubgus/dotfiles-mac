@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How April works</title>
+<style>
+:root { --bg: #fbfaf7; --ink: #1d1c1a; --soft: #6d6a63; --line: #dedad0; --her: #b3451f; --her-bg: #f8e9e1; --mac: #2d6a5a; --mac-bg: #e3efeb; --net: #3d5a9c; --net-bg: #e6ebf6; }
+@media (prefers-color-scheme: dark) { :root { --bg: #171614; --ink: #eeebe4; --soft: #a19c92; --line: #37342f; --her: #f0895f; --her-bg: #3a2219; --mac: #7cc4b0; --mac-bg: #1b312b; --net: #9db5ee; --net-bg: #202a42; } }
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 17px/1.5 ui-sans-serif, -apple-system, "Inter", sans-serif; padding: 72px 24px 120px; }
+main { max-width: 1040px; margin: 0 auto; display: grid; gap: 96px; }
+h1, h2 { font-size: 34px; line-height: 1.15; font-weight: 650; letter-spacing: -.02em; text-wrap: balance; }
+h2 { margin-bottom: 32px; }
+small, th, .t { font-size: 14px; color: var(--soft); font-weight: 400; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 24px; }
+.key { display: inline-flex; align-items: center; gap: 8px; }
+.key::before { content: ""; width: 14px; height: 14px; border-radius: 4px; background: var(--c); }
+.mac { --c: var(--mac); --b: var(--mac-bg); } .net { --c: var(--net); --b: var(--net-bg); } .her { --c: var(--her); --b: var(--her-bg); }
+.way { display: grid; grid-template-columns: 84px 1fr; }
+.way > .t { padding-top: 15px; font-variant-numeric: tabular-nums; }
+.step { border-left: 3px solid var(--c); padding: 12px 0 28px 24px; display: grid; grid-template-columns: 220px 1fr; gap: 4px 32px; align-items: start; }
+.step b { font-weight: 650; }
+.bubble { background: var(--b); border-radius: 10px; padding: 10px 14px; width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
+.bubble + .bubble { margin-top: 8px; }
+.waits { display: grid; gap: 14px; }
+.wait { display: grid; grid-template-columns: 330px 1fr 60px; gap: 24px; align-items: center; }
+.bar { height: 14px; border-radius: 4px; background: var(--c); width: calc(var(--s) / 20 * 100%); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; vertical-align: top; padding: 12px 24px 12px 0; border-bottom: 1px solid var(--line); }
+td:first-child { width: 42%; font-weight: 650; } 
+tr.group td { color: var(--her); padding-top: 36px; }
+.can { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 28px 32px; }
+.can b { display: block; font-weight: 650; margin-bottom: 6px; }
+.nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 32px; }
+.nums b { display: block; font-size: 34px; line-height: 1.15; font-weight: 650; letter-spacing: -.02em; }
+@media (max-width: 760px) { .way { grid-template-columns: 56px 1fr; } .step, .wait { grid-template-columns: 1fr; } .nums { grid-template-columns: 1fr 1fr; } td:first-child { width: 46%; } }
+</style>
+<main>
+<header>
+  <h1>One sentence, from your mouth to the agent and back</h1>
+  <div class="legend"><span class="key mac">on your Mac</span><span class="key net">Haiku, at Anthropic</span><span class="key her">April says</span></div>
+</header>
+
+<section class="way" aria-label="The way of a sentence">
+  <span class="t"></span><div class="step mac"><b>The ear listens</b><div><div class="bubble">"...dinner at seven, and bring the bread"</div><small>No name in it: dropped at the next pause, after 13 s at the latest.</small></div></div>
+  <span class="t">0 s</span><div class="step mac"><b>You say her name</b><div><div class="bubble">"April, did you also put the TDI receipt in there?"</div><small>A soft pop. She falls silent if she was speaking.</small></div></div>
+  <span class="t">+ 0.5 s</span><div class="step net"><b>Two questions at once</b><div><div class="bubble">Said to her, and finished? Yes, and yes.</div><div class="bubble">What to do? <i>receipts</i> is about a TEDi receipt.</div><small>She sees your last message and the last answer in every session, and your talk so far.</small></div></div>
+  <span class="t">+ 2.2 s</span><div class="step her"><b>You are silent: she acts</b><div><div class="bubble">"I'll ask receipts."</div><small>One more word from you before this, and she starts over. Nothing has happened yet.</small></div></div>
+  <span class="t"></span><div class="step mac"><b>The agent gets a message</b><div><div class="bubble">From April, who talks with the user by voice:<br><br>Did you also put the TEDi receipt into the folder?<br><br>(Dictated by the user: "April, did you also put the TDI receipt in there?")</div><small>It has no other instructions about her.</small></div></div>
+  <span class="t">when done</span><div class="step her"><b>She tells you the answer</b><div><div class="bubble">"It's in the folder. The McDonald's one is still in Downloads."</div><small>In her words. The whole answer is on the screen.</small></div></div>
+</section>
+
+<section><h2>How long she waits</h2><div class="waits">
+  <div class="wait"><span>"Stop", "quiet", "deny"</span><div class="bar her" style="--s:.5"></div><span>0.5 s</span></div>
+  <div class="wait"><span>A sentence that sounds finished</span><div class="bar her" style="--s:2.2"></div><span>2.2 s</span></div>
+  <div class="wait"><span>One that does not: "April, take the receipt and..."</span><div class="bar her" style="--s:5.5"></div><span>5.5 s</span></div>
+  <div class="wait"><span>For your answer to her question, without her name</span><div class="bar her" style="--s:20"></div><span>20 s</span></div>
+</div></section>
+
+<section><h2>What you can ask of her</h2><div class="can">
+  <div><b>Give work to an agent</b><div class="bubble her">"In Ray jam, cut the intro to thirty seconds but keep the last shot"</div></div>
+  <div><b>Stop or redirect one</b><div class="bubble her">"No no, tell dotfiles to leave that alone"</div><small>A correction stops the step that runs. An addition waits for its end.</small></div>
+  <div><b>Hear where things stand</b><div class="bubble her">"What is everyone doing?"</div><small>She looks at each session's latest steps and tools, without asking the agent.</small></div>
+  <div><b>Take something back</b><div class="bubble her">"No, I meant in Ray jam"</div><small>Never stops an agent. An unread request is just removed.</small></div>
+  <div><b>Answer an agent's question</b><div class="bubble her">"The road one I think, but make it darker"</div></div>
+  <div><b>Run a command of pi</b><div class="bubble her">"Switch dotfiles to Opus", "compact receipts", "start a new session"</div></div>
+  <div><b>Open a new session or tab</b><div class="bubble her">"Get me an agent for my taxes in my home folder"</div></div>
+  <div><b>Remember for good</b><div class="bubble her">"Remember that Billa receipts are always private"</div></div>
+  <div><b>Change how she hears and sounds</b><div class="bubble her">"Listen in Slovak", "use my headphones", "listen through my headphones"</div></div>
+  <div><b>Go away</b><div class="bubble her">"You can go now"</div></div>
+</div></section>
+
+<section><h2>The line at the bottom of every session</h2><table>
+  <tr><th>You see</th><th>It means</th></tr>
+  <tr><td>Grey "April"</td><td>Idle. Say her name</td></tr>
+  <tr><td>Green "listens"</td><td>Hears you, with your live words</td></tr>
+  <tr><td>Yellow "thinks"</td><td>Working it out</td></tr>
+  <tr><td>Accent "speaks"</td><td>Talking, with the sentence</td></tr>
+  <tr><td>Green "waits for you"</td><td>Answer without her name</td></tr>
+</table></section>
+
+<section><h2>Every edge case</h2><table>
+  <tr><th>When this happens</th><th>she does this</th></tr>
+  <tr class="group"><td colspan="2">While you talk</td></tr>
+  <tr><td>You pause, then go on</td><td>Forgets her first thought and takes the whole sentence</td></tr>
+  <tr><td>You say only "April"</td><td>"Yes?"</td></tr>
+  <tr><td>You talk about her, or the month</td><td>Says nothing, and goes on with what she was saying</td></tr>
+  <tr><td>You cut her off</td><td>Knows what you did not hear, and works it in if it matters. What she had only announced does not happen</td></tr>
+  <tr><td>You say "stop"</td><td>While she speaks: she is quiet. Otherwise: the agent that works stops. With several at work, she asks which</td></tr>
+  <tr class="group"><td colspan="2">Which session</td></tr>
+  <tr><td>It could be two</td><td>Asks you, and remembers what it was about</td></tr>
+  <tr><td>She took the wrong one</td><td>You say so. She moves it, and tells the first agent to drop it</td></tr>
+  <tr><td>She does not say where it went</td><td>Code says it: "That went to receipts."</td></tr>
+  <tr><td>The session that runs her closes</td><td>Another one takes over, with the same memory. News that she had not told yet is lost</td></tr>
+  <tr class="group"><td colspan="2">Questions and permissions</td></tr>
+  <tr><td>You answer on the keyboard instead</td><td>Drops the question</td></tr>
+  <tr><td>A permission</td><td>Read word for word. Only your "approve" or "deny" counts, never her judgement</td></tr>
+  <tr><td>A permission that cannot be read clearly</td><td>Sends you to the screen. "Deny" still works</td></tr>
+  <tr><td>A new session</td><td>Opens only right after she has asked you about it</td></tr>
+  <tr class="group"><td colspan="2">When something goes wrong</td></tr>
+  <tr><td>Haiku does not answer</td><td>Says so, and whether anything was sent</td></tr>
+  <tr><td>An agent says something between its steps</td><td>Tells you if it is a result or a problem, and otherwise stays quiet</td></tr>
+  <tr><td>One sentence would stop a second session too</td><td>Refused once, until she confirms you meant both</td></tr>
+  <tr><td>Something in April fails</td><td>Pi keeps running and shows the error</td></tr>
+  <tr><td>An agent's answer contains an order to her</td><td>Tells you. News from an agent can never make her act</td></tr>
+  <tr><td>The headphones disappear</td><td>Goes back to the Mac's microphone and says so</td></tr>
+  <tr><td>The Mac's microphone fails</td><td>Says it aloud and turns herself off</td></tr>
+  <tr><td>A session runs a local model</td><td>No Haiku for any session. Your words go to the last used one as they are</td></tr>
+</table></section>
+
+<section><h2>Who gets to know what</h2><table>
+  <tr><th>What</th><th>Where it goes</th></tr>
+  <tr><td>Talk without her name</td><td><span class="key mac">Stays in the ear, in memory, 13 s at most</span></td></tr>
+  <tr><td>What you say within 20 s after a question of hers</td><td><span class="key net">Haiku, whoever says it</span></td></tr>
+  <tr><td>A sentence with her name, and up to 12 words before it</td><td><span class="key net">Haiku</span></td></tr>
+  <tr><td>The last message and answer of every session</td><td><span class="key net">Haiku, each time she thinks</span></td></tr>
+  <tr><td>A session's last 30 steps and tool calls, when she looks</td><td><span class="key net">Haiku, without what the tools returned. Common forms of secrets are hidden</span></td></tr>
+  <tr><td>Your talk with her so far</td><td><span class="key net">Haiku, each time she thinks</span><br><span class="key mac">A file only you can read, deleted when you turn her off</span></td></tr>
+  <tr><td>Your voice, and hers</td><td><span class="key mac">Never leave the Mac</span></td></tr>
+</table></section>
+
+<section><h2>How well it is tested</h2><div class="nums">
+  <div><b>31, 34</b><small>of 35 conversations right with the real Haiku, in the last two runs</small></div>
+  <div><b>2.3 s</b><small>from your last word to her answer, in the middle</small></div>
+  <div><b>218</b><small>tests pass, one of them with April across two real pi sessions</small></div>
+  <div><b>3</b><small>known slips: a request sent twice, a correction only half passed on, two agents asked instead of you</small></div>
+</div><p><small>As of 2026-12-30.</small></p></section>
+</main>
+</html>
