@@ -14,6 +14,7 @@ const { parseVerdict } = await load("april/lib/gate.ts");
 const { findFastModel } = await load("april/lib/model.ts");
 const { trim } = await load("april/lib/mind.ts");
 const { silenceReports } = await load("april/lib/quiet-terminal.ts");
+const { renderStatus } = await load("april/lib/status.ts");
 const { runCommand } = await load("april/lib/commands.ts");
 const { Leader } = await load("april/lib/leader.ts");
 const { DONE_MS, ECHO_MS, MORE_MS, SETTLE_MS } = await load("april/config.ts");
@@ -166,6 +167,7 @@ function wake(t, sessions, script = [], { verdict = "TO DONE", saved } = {}) {
   const log = [];
   const contexts = [];
   const saves = [];
+  const shown = [];
   let ear;
   let voice;
   let lines = [];
@@ -182,6 +184,7 @@ function wake(t, sessions, script = [], { verdict = "TO DONE", saved } = {}) {
       if (!text) return;
       log.push(["say", text]);
       lines.push(text);
+      if (lines.length === 1) voice.onSay(text);
     },
     chime() {},
     stop() {
@@ -231,7 +234,7 @@ function wake(t, sessions, script = [], { verdict = "TO DONE", saved } = {}) {
     writeNotes: (notes) => log.push(["notes", notes]),
     save: (conversation) => saves.push(structuredClone(conversation)),
     turnOff: () => log.push(["off"]),
-    showStatus() {},
+    show: (status) => shown.push(status),
     warn: (message) => log.push(["warn", message]),
   };
   const parts = {
@@ -255,7 +258,7 @@ function wake(t, sessions, script = [], { verdict = "TO DONE", saved } = {}) {
   const said = () => log.filter(([kind]) => kind === "say").map(([, text]) => text);
   const sent = () => log.filter(([, message]) => typeof message === "object" && !Array.isArray(message));
   const lastHeard = () => contexts.at(-1).messages.findLast(({ role }) => role === "user").content;
-  return { log, contexts, saves, leader, hear, finish, said, sent, lastHeard, ear: () => ear };
+  return { log, contexts, saves, shown, leader, hear, finish, said, sent, lastHeard, ear: () => ear };
 }
 const settle = () => sleep(DONE_MS + 60);
 
@@ -579,6 +582,59 @@ test("nothing comes between an act and its result in her memory", async (t) => {
   const { messages } = april.saves.at(-1);
   const i = messages.findIndex(({ content }) => Array.isArray(content) && content.some(({ type }) => type === "toolCall"));
   assert.deepEqual(messages.slice(i, i + 3).map(({ role }) => role), ["assistant", "toolResult", "toolResult"]);
+});
+
+test("the line shows whose words they are, and when she waits", async (t) => {
+  const april = wake(t, [session("web")], ["Red or blue?"]);
+  april.ear().onReady();
+  april.hear("April what now");
+  assert.deepEqual(april.shown.at(-1), { mode: "listening", text: "what now" });
+  await sleep(SETTLE_MS + 40);
+  assert.deepEqual(april.shown.at(-1), { mode: "thinking", text: "what now" });
+  await settle();
+  assert.equal(april.shown.at(-1).mode, "speaking");
+  april.finish();
+  await sleep(ECHO_MS + 40);
+  assert.equal(april.shown.at(-1).mode, "waiting");
+  const theme = { fg: (color, text) => `<${color}>${text}` };
+  assert.equal(renderStatus({ mode: "listening", text: "a\nb" }, theme), "<success>\u25cf April listens  <text>a b");
+});
+
+test("a question that was cut off is asked again after what the user wanted, and not after stop", async (t) => {
+  const question = { title: "Which?", options: ["red", "blue"], isMulti: false };
+  const asking = session("web", { prompt: { id: 7, question } });
+  const april = wake(t, [asking], ["Red or blue? Blue is cheaper.", "It is noon.", "So, red or blue?"]);
+  await until(() => april.said().length === 2, "the question");
+  april.hear("April what time is it");
+  await settle();
+  april.finish();
+  await until(() => april.said().at(-1) === "So, red or blue?", "it again");
+  const other = wake(t, [asking], ["Red or blue?", "Never."]);
+  await until(() => other.said().length === 1, "the question");
+  other.hear("April quiet");
+  await settle();
+  other.finish();
+  await sleep(50);
+  assert.equal(other.contexts.length, 1);
+});
+
+test("an answer is not sent as a message as well", async (t) => {
+  const question = { title: "Which?", options: ["red", "blue"], isMulti: false };
+  const calls = [call("answer", { session: "web", leave_to_agent: true }), call("send", { session: "web", message: "You decide." })];
+  const april = wake(t, [session("web", { prompt: { id: 7, question } })], ["Red or blue?", { text: "Web decides.", calls }]);
+  await until(() => april.said().length === 1, "the question");
+  april.hear("April whatever it likes");
+  await settle();
+  assert.deepEqual(april.sent(), [["web", { answer: { picked: [] }, prompt: 7 }]]);
+});
+
+test("her name with an ending does not wake her either", async (t) => {
+  const april = wake(t, [session("web")], ["How should April's line look?", "Hm."]);
+  april.leader.hearMember("web", { done: { text: "x", hasFailed: false } });
+  await until(() => april.said().length === 1, "the question");
+  april.hear("How should April's line look");
+  await settle();
+  assert.equal(april.contexts.length, 1);
 });
 
 test("nothing is kept for good unless the user has asked for it", async (t) => {

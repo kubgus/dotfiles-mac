@@ -135,6 +135,13 @@ export class Link<Up, Down> {
     if (socket) send(socket, { body: message });
   }
 
+  /** From the leader to every session, its own too. */
+  downToAll(message: Down): void {
+    if (!this.server) return;
+    this.events.onDown(message);
+    this.members.forEach((socket) => send(socket, { body: message }));
+  }
+
   /** This session ends. April goes on in the others. */
   close(): void {
     this.isClosed = true;

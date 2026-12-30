@@ -23,7 +23,8 @@ import { askFast, streamFast } from "./lib/model.ts";
 import { listOutputs, useOutput } from "./lib/outputs.ts";
 import { quietTerminal } from "./lib/quiet-terminal.ts";
 import { listFolders, listTerminals, openSession } from "./lib/rex.ts";
-import type { Down, Up } from "./lib/types.ts";
+import { renderStatus } from "./lib/status.ts";
+import type { Down, Status, Up } from "./lib/types.ts";
 
 // Typed alone, it is for this extension and costs no turn of the agent.
 const SWITCH = /^\s*(?:(start|wake up|turn on)|(?:stop|turn off))\s+april\s*[.!]?\s*$/i;
@@ -74,12 +75,12 @@ export default function (pi: ExtensionAPI) {
             writeNotes,
             save: (conversation: Conversation) => saveConversation(conversation),
             turnOff: () => link?.turnOff(),
-            showStatus,
+            show: (status: Status) => link?.downToAll({ status }),
             warn,
           };
           leader = new Leader(host, isAgain ? loadConversation() : undefined);
         } else {
-          showStatus("April");
+          showStatus(renderStatus({ mode: "idle" }, ctx.ui.theme));
         }
         unquiet();
         unquiet = quietTerminal();
@@ -93,7 +94,10 @@ export default function (pi: ExtensionAPI) {
         unquiet();
         showStatus(undefined);
       },
-      onDown: (message) => void own.hear(message),
+      onDown: (message) => {
+        if ("status" in message) showStatus(renderStatus(message.status, ctx.ui.theme));
+        else void own.hear(message);
+      },
       onUp: (from, message) => leader?.hearMember(from, message),
       onError: warn,
     });

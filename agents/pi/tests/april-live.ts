@@ -85,7 +85,7 @@ async function play(ctx: ExtensionContext, { sessions = ALL, steps, check }: Sce
     writeNotes: () => {},
     save: () => {},
     turnOff: () => {},
-    showStatus: () => {},
+    show: () => {},
     warn: (text) => void lines.push(`  ! ${text}`),
   };
   const speaker = {

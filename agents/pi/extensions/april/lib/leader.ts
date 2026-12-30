@@ -22,7 +22,7 @@ import { dropEcho, findFixed, type Fixed, isCalled, stripName, summarize, toSpea
 import { findFolder, type Opening } from "./rex.ts";
 import { describeNow, describeQuestion, describeSelf, type NamedSession, NEWS, TOOLS, toPrompt } from "./self.ts";
 import { Speaker, type SpeakerEvents } from "./speaker.ts";
-import type { Answer, Down, Output, SessionState, Up } from "./types.ts";
+import type { Answer, Down, Output, SessionState, Status, Up } from "./types.ts";
 import { matchOptions, normalizeWords } from "./words.ts";
 
 export interface Host {
@@ -41,7 +41,8 @@ export interface Host {
   writeNotes(notes: string[]): void;
   save(conversation: Conversation): void;
   turnOff(): void;
-  showStatus(text: string): void;
+  /** In all sessions. */
+  show(status: Status): void;
   warn(message: string): void;
 }
 
@@ -80,6 +81,8 @@ interface Turn {
   /** Whether she was waiting for an answer, and whether to a permission. */
   wasExpecting: boolean;
   wasForPermission: boolean;
+  /** The question of an agent that these words cut off. */
+  cutQuestion?: News;
   /** The permission that these words answer without the name. */
   permission?: { member: string; id: number };
   thinking?: { text: string; stop: AbortController };
@@ -150,10 +153,15 @@ export class Leader {
   /** For when she has finished speaking. */
   private later: Later[] = [];
   private isClosed = false;
+  private isStarting = true;
   /** The sessions as she has last seen them, because meanwhile one can leave or ask something else. */
   private seen: ReturnType<Leader["listSessions"]> = [];
   /** Where something went in this turn. */
   private reached = new Set<string>();
+  /** The question of an agent that she tells, until she has said all of it. */
+  private telling: News | undefined;
+  /** The sessions whose question she has answered in this turn. */
+  private answered = new Set<string>();
   /** The sessions whose open question she was reminded of in this turn. */
   private hinted = new Set<string>();
 
@@ -161,7 +169,7 @@ export class Leader {
     this.host = host;
     this.parts = parts;
     this.conversation = saved ?? { messages: [], language: "en", microphone: "mac" };
-    this.speaker = parts.speak({ onIdle: () => this.onSilence(), onError: (message) => host.warn(message) });
+    this.speaker = parts.speak({ onSay: (text) => this.showStatus(text), onIdle: () => this.onSilence(), onError: (message) => host.warn(message) });
     this.mind = new Mind(
       {
         stream: (context, signal) => host.stream(context, signal),
@@ -205,7 +213,9 @@ export class Leader {
       }
     } else if ("state" in message) {
       const before = this.sessions.get(member)?.prompt?.id;
+      const isNew = !this.sessions.has(member);
       this.sessions.set(member, message.state);
+      if (isNew) this.showStatus();
       if (before !== message.state.prompt?.id) this.onPrompt(member, message.state);
     } else if ("learned" in message) {
       this.listenAgain(`I will listen for ${message.learned}.`);
@@ -220,11 +230,15 @@ export class Leader {
   // --- the ear ---
 
   private listen(): ReturnType<Parts["listen"]> {
-    this.host.showStatus("April: waking up...");
+    this.isStarting = true;
+    this.showStatus();
     const { language, microphone } = this.conversation;
     return this.parts.listen({ locale: LOCALES[language], words: this.host.listWords(), microphone }, {
-      onReady: () => this.host.showStatus("April"),
-      onStatus: (text) => this.host.showStatus(`April: ${text}`),
+      onReady: () => {
+        this.isStarting = false;
+        this.showStatus();
+      },
+      onStatus: (text) => this.host.show({ mode: "starting", text }),
       onWake: () => this.onWake(),
       onPartial: (text) => this.onWords(text, false),
       onUtterance: (text) => this.onWords(text, true),
@@ -273,8 +287,8 @@ export class Leader {
   }
 
   private onWake(): void {
-    const own = normalizeWords(this.speaker.lately).split(" ");
-    if (this.isSkipping || own.some((word) => word === "april" || word === "apríl")) {
+    // Also as in "April's", which the ear takes for her name too.
+    if (this.isSkipping || /apr[ií]l/i.test(this.speaker.lately)) {
       this.isSkipping = true;
       return;
     }
@@ -296,11 +310,13 @@ export class Leader {
     // First, so that the silence that follows starts nothing new.
     this.turn = turn;
     turn.unsaid = this.speaker.stop();
+    turn.cutQuestion = this.telling;
+    this.telling = undefined;
     // Without a "close", which would cut these words. The ear closes by itself after them.
     clearTimeout(this.closing);
     this.window = "shut";
     this.isReading = false;
-    this.host.showStatus("April: listening");
+    this.showStatus();
     return turn;
   }
 
@@ -316,7 +332,7 @@ export class Leader {
     const text = turn.isNamed ? stripName(turn.heard, false) : heard.trim();
     if (normalizeWords(text) !== normalizeWords(turn.text)) turn.changedAt = Date.now();
     turn.text = text;
-    this.host.showStatus(`April: ${text.slice(-80)}`);
+    this.showStatus();
     clearTimeout(this.settling);
     if (isOver) this.consider(turn);
     else this.settling = setTimeout(() => this.consider(turn), SETTLE_MS);
@@ -335,6 +351,7 @@ export class Leader {
     turn.thinking?.stop.abort();
     const stop = new AbortController();
     turn.thinking = { text, stop };
+    this.showStatus();
     const fixed = this.findCommand(turn);
     const task = fixed ? this.followFixed(turn, fixed) : this.isLocal ? this.passOn(turn) : this.think(turn, stop);
     task.catch((error: Error) => this.host.warn(error.message));
@@ -365,6 +382,7 @@ export class Leader {
         this.said = turn.heard;
         this.reached.clear();
         this.hinted.clear();
+        this.answered.clear();
       } else {
         this.resume(turn);
       }
@@ -387,12 +405,20 @@ export class Leader {
       if (silent.length > 0) this.tell(`That went to ${silent.join(" and ")}.`);
       else if (done.length > 0 && !said) this.tell("Done.");
     }
+    if (turn.cutQuestion && this.busy === stop && !said.includes("?")) this.askAgain(turn.cutQuestion);
     this.finish(stop, said);
   }
 
+  /** After whatever the user wanted first, if nobody has answered it meanwhile. */
+  private askAgain(item: News): void {
+    const isOpen = this.sessions.get(item.member)?.prompt?.id === item.prompt;
+    if (isOpen && !this.answered.has(item.member)) this.news.push(item);
+  }
+
   /** It was not for her, so what it interrupted goes on. */
-  private resume({ unsaid, later, wasExpecting, wasForPermission }: Turn): void {
+  private resume({ unsaid, later, wasExpecting, wasForPermission, cutQuestion }: Turn): void {
     unsaid.forEach((line) => this.speaker.say(line));
+    this.telling = cutQuestion;
     this.later = [...later, ...this.later];
     if (!wasExpecting) return;
     this.window = "armed";
@@ -445,7 +471,7 @@ export class Leader {
     clearTimeout(this.settling);
     this.turn = undefined;
     if (!turn.isOver) this.skipRest();
-    this.host.showStatus("April");
+    this.showStatus();
   }
 
   /** The ear ends what it is at, and the words of that are dropped. */
@@ -575,7 +601,9 @@ export class Leader {
     if (!item) return;
     const stop = new AbortController();
     this.busy = stop;
+    this.showStatus();
     this.isForPermission = item.permission !== undefined;
+    this.telling = item.prompt === undefined || item.permission ? undefined : item;
     if (item.permission) {
       this.permission = { member: item.member, id: item.prompt as number };
       this.isReading = true;
@@ -703,6 +731,7 @@ export class Leader {
     this.sessions.set(member, { ...latest, usedAt: Date.now() });
     switch (name) {
       case "send":
+        if (this.answered.has(member)) return { text: "Not sent: the answer has reached it, and that is enough." };
         // An agent that asks reads nothing else before it has the answer.
         if (state.prompt?.question && given.interrupt !== true && !this.hinted.has(member)) {
           this.hinted.add(member);
@@ -738,15 +767,37 @@ export class Leader {
     const fault = findFault(answer, state.prompt);
     if (fault) return { text: fault, isError: true };
     this.host.down(member, { answer, prompt: state.prompt.id });
+    this.answered.add(member);
     return { text: "Answered." };
   }
 
   // --- the voice ---
 
+  /** sentence: what she says now. */
+  private showStatus(sentence?: string): void {
+    if (this.isClosed) return;
+    this.host.show(this.describeStatus(sentence));
+  }
+
+  private describeStatus(sentence?: string): Status {
+    if (this.isStarting) return { mode: "starting" };
+    if (this.turn) return { mode: this.isDeciding(this.turn) ? "thinking" : "listening", text: this.turn.text };
+    if (sentence) return { mode: "speaking", text: sentence };
+    if (this.speaker.isBusy) return { mode: "speaking" };
+    if (this.busy) return { mode: "thinking" };
+    return { mode: this.window === "open" ? "waiting" : "idle" };
+  }
+
+  private isDeciding({ thinking, text }: Turn): boolean {
+    return thinking !== undefined && normalizeWords(thinking.text) === normalizeWords(text);
+  }
+
   private onSilence(): void {
+    this.showStatus();
     // The ear has heard her own name, and would not notice that of the user until a long pause.
     if (this.isSkipping && !this.turn) this.skipRest();
     this.isReading = false;
+    if (!this.turn && !this.busy) this.telling = undefined;
     if (this.turn || this.busy) return;
     this.runLater();
     if (this.window !== "armed") {
@@ -759,6 +810,7 @@ export class Leader {
       if (this.speaker.isBusy) return;
       this.window = "open";
       this.listener.send("open");
+      this.showStatus();
       this.closing = setTimeout(() => {
         this.shut();
         this.goOn();
@@ -774,5 +826,6 @@ export class Leader {
     clearTimeout(this.closing);
     if (this.window === "open") this.listener.send("close");
     this.window = "shut";
+    this.showStatus();
   }
 }

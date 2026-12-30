@@ -56,7 +56,7 @@ test("April across two sessions", { skip: missing }, async (t) => {
   await t.test("she is on in both, and a word without her name reaches nobody", async () => {
     await sleep(500);
     await type(a, "start april");
-    await until(() => /\nApril/.test(a.screen()) && /\nApril/.test(b.screen()), "April in both", 10_000);
+    await until(() => /\u25cf April/.test(a.screen()) && /\u25cf April/.test(b.screen()), "April in both", 10_000);
     hear("we should buy milk");
     hear("we fly in April");
     await sleep(3_500);
@@ -96,7 +96,7 @@ test("April across two sessions", { skip: missing }, async (t) => {
   await t.test("off in one is off in both, and the conversation is gone", async () => {
     assert.equal(existsSync(join(folder, "conversation.json")), true);
     await type(b, "stop april");
-    await until(() => !/\nApril/.test(a.screen()) && !/\nApril/.test(b.screen()), "no April", 8_000);
+    await until(() => !/\u25cf April/.test(a.screen()) && !/\u25cf April/.test(b.screen()), "no April", 8_000);
     await sleep(300);
     assert.equal(existsSync(join(folder, "conversation.json")), false);
   });

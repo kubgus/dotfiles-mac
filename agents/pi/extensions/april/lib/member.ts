@@ -96,7 +96,7 @@ export class Member {
     }, 0);
   }
 
-  async hear(message: Down): Promise<void> {
+  async hear(message: Exclude<Down, { status: unknown }>): Promise<void> {
     if ("stop" in message) {
       if (!this.isRunning) return;
       this.isStopping = true;

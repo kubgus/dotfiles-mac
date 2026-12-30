@@ -47,7 +47,14 @@ export interface Answer {
   isCancel?: boolean;
 }
 
+/** What April is doing, for the line in every session. text: the words of whoever speaks. */
+export interface Status {
+  mode: "starting" | "idle" | "listening" | "thinking" | "speaking" | "waiting";
+  text?: string;
+}
+
 export type Down =
+  | { status: Status }
   | { stop: true }
   /** What April made of it, and the user's own words. */
   | { message: string; said: string }

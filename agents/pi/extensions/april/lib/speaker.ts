@@ -12,6 +12,7 @@ import { splitSentences } from "./phrases.ts";
 const LATE_MS = 1_500;
 
 export interface SpeakerEvents {
+  onSay(sentence: string): void;
   onIdle(): void;
   onError(message: string): void;
 }
@@ -80,6 +81,7 @@ export class Speaker {
         if (this.lines[0] !== line) continue;
         this.lines.shift();
         this.current = line.text;
+        this.events.onSay(line.text);
         await this.play(path);
         this.said = [...this.said.slice(-3), { text: line.text, endedAt: Date.now() }];
         rmSync(path, { force: true });
