@@ -2,10 +2,17 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""Write settings.toml into the macOS preferences, only where they differ."""
+"""Write settings.toml into the macOS preferences, only where they differ.
 
+  apply.py          settings.toml -> this Mac
+  apply.py --save   this Mac -> settings.toml, for the settings that are listed there
+"""
+
+import json
 import plistlib
+import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -52,7 +59,50 @@ def apply_shortcuts(wanted: dict) -> bool:
     return is_changed
 
 
-def main() -> None:
+def read_shortcut(entry: dict) -> list | bool:
+    return entry["value"]["parameters"] if entry.get("enabled") else False
+
+
+def read_current(settings: dict) -> dict:
+    """What this Mac has for each setting in the file, in the type that the file uses."""
+    current = {}
+    for table, wanted in settings.items():
+        if table == "shortcuts":
+            entries = read_domain(SHORTCUTS).get("AppleSymbolicHotKeys", {})
+            current[table] = {n: read_shortcut(entries[n]) for n in wanted if n in entries}
+            continue
+        found = read_domain(table)
+        current[table] = {k: type(v)(found[k]) for k, v in wanted.items() if k in found}
+    return current
+
+
+def save(text: str) -> str:
+    """Replace the values in place, line by line, as comments and order have to stay."""
+    settings = tomllib.loads(text)
+    current = read_current(settings)
+    table, lines = "", []
+    for line in text.splitlines():
+        if header := re.fullmatch(r'\["?([^"\]]+)"?\]', line):
+            table = header[1]
+        elif entry := re.fullmatch(r'"?([^"=\s]+)"? = .*', line):
+            key = entry[1]
+            old = settings[table][key]
+            if key not in current[table]:
+                print(f"macos: {table} {key} is not set on this Mac, so it stays {old}")
+            elif current[table][key] != old:
+                print(f"macos: {table} {key}: {old} -> {current[table][key]}")
+                value = json.dumps(current[table][key], ensure_ascii=False)
+                line = f"{line.split(' = ')[0]} = {value}"
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+def main(arguments: list[str]) -> None:
+    if arguments == ["--save"]:
+        SETTINGS.write_text(save(SETTINGS.read_text()))
+        return
+    if arguments:
+        sys.exit(__doc__)
     settings = tomllib.loads(SETTINGS.read_text())
     is_changed = apply_shortcuts(settings.pop("shortcuts", {}))
     for domain, wanted in settings.items():
@@ -65,4 +115,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])
