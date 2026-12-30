@@ -72,7 +72,7 @@ addTap(at: .cgAnnotatedSessionEventTap, .tailAppendEventTap, .listenOnly) { _, t
 }
 
 // Below 1 the desktop shows through, to bystanders too. Near 0, clicks would pass through it.
-let backgroundOpacity = 0.85
+let backgroundOpacity = 0.7
 
 struct LockView: View {
     @State private var isHeld = false
