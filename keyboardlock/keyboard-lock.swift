@@ -93,9 +93,8 @@ struct LockView: View {
                 .background(alignment: .leading) {
                     Color.white.opacity(0.35).frame(width: isHeld ? 260 : 0)
                 }
-                .background(.white.opacity(0.12))
+                .background(Color(white: 0.12))
                 .clipShape(.capsule)
-                .opacity(0.9)
                 .animation(isHeld ? .linear(duration: 5) : nil, value: isHeld)
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 let left = Duration.seconds(max(0, deadline.timeIntervalSinceNow))
